@@ -33,7 +33,7 @@ object LauncherNav {
         INITIAL_ORDER.firstOrNull { it in available } ?: BentoCard.ALL_APPS
 
     // Moves between parent bento cards: UP/DOWN stays in column; LEFT/RIGHT moves across columns
-    // picking the available card closest in row. Wraps on fresh press (wrap=true), clamps on repeat (wrap=false).
+    // resetting to the start (top) card of the target column. Wraps on fresh press (wrap=true), clamps on repeat (wrap=false).
     fun stepCard(
         current: BentoCard,
         dir: NavDir,
@@ -64,12 +64,12 @@ object LauncherNav {
                 if (targetIdx == curIdx && !wrap) return cur
                 val targetCol = availCols[targetIdx]
                 val colCards = BentoCard.entries.filter { it.col == targetCol && it in available }
-                colCards.minByOrNull { kotlin.math.abs(it.row - cur.row) } ?: cur
+                colCards.firstOrNull() ?: cur
             }
         }
     }
 
-    // Wraps across columns (used by L1/R1 pane stepping).
+    // Wraps across columns (used by L1/R1 pane stepping), resetting to the start card of the target column.
     fun stepPane(current: BentoCard, delta: Int, available: Set<BentoCard>): BentoCard {
         if (available.isEmpty()) return current
         val cur = if (current in available) current else initialCard(available)
@@ -77,7 +77,7 @@ object LauncherNav {
         repeat(3) {
             val colCards = BentoCard.entries.filter { it.col == col && it in available }
             if (colCards.isNotEmpty()) {
-                return colCards.minBy { kotlin.math.abs(it.row - cur.row) }
+                return colCards.first()
             }
             col = (col + delta + 3) % 3
         }

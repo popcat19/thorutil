@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -43,13 +44,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
-import dev.popcat19.thorutil.pmd.PmdButton
+import dev.popcat19.thorutil.pmd.LocalPmdSubBack
 import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdIconButton
 import dev.popcat19.thorutil.pmd.PmdTextField
 import kotlin.math.roundToInt
 
@@ -81,7 +84,11 @@ fun NumberSetting(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
         ) {
-            PmdButton("−", onClick = { onChange(snap(value - step)) })
+            PmdIconButton(
+                painter = painterResource(R.drawable.ic_tabler_minus),
+                contentDescription = "Decrease $label",
+                onClick = { onChange(snap(value - step)) },
+            )
             PmdTextField(
                 value = text,
                 onValueChange = { t ->
@@ -93,7 +100,11 @@ fun NumberSetting(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.width(88.dp),
             )
-            PmdButton("+", onClick = { onChange(snap(value + step)) })
+            PmdIconButton(
+                painter = painterResource(R.drawable.ic_tabler_plus),
+                contentDescription = "Increase $label",
+                onClick = { onChange(snap(value + step)) },
+            )
         }
         if (slider) {
             PmdFlatSlider(
@@ -116,6 +127,7 @@ private fun PmdFlatSlider(
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
+    val subBack = LocalPmdSubBack.current
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val interaction = remember { MutableInteractionSource() }
@@ -123,22 +135,45 @@ private fun PmdFlatSlider(
     val focused = rawFocused && allowFocus
     val hovered by interaction.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
+    var adjusting by remember { mutableStateOf(false) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     val span = (range.endInclusive - range.start).coerceAtLeast(1e-6f)
     val frac = ((value - range.start) / span).coerceIn(0f, 1f)
     val handleColor = when {
         !enabled -> p.base03
-        dragging || focused -> p.base07
+        dragging || focused || adjusting -> p.base07
         hovered -> p.base05
         else -> p.base06
     }
     val fillColor = if (enabled) p.base06 else p.base03
     val frameShape = RoundedCornerShape(PmdDimen.radius0md)
-    // PMD editable slider: rail stays borderless in every state; keyboard/gamepad focus puts a 2dp inset base06 ring (8dp radius) on the enclosing row wrapper.
-    val frameOutline: Color? = if (enabled && focused && !dragging) p.base06 else null
+    // PMD editable slider: rail stays borderless in every state; keyboard/gamepad focus puts a 2dp inset base06 ring (base07 while locked in adjusting) on the enclosing row wrapper.
+    val frameOutline: Color? = when {
+        !enabled || dragging -> null
+        adjusting && focused -> p.base07
+        focused -> p.base06
+        else -> null
+    }
     val handleW = with(density) { 4.dp.toPx() }
     val usable = (trackWidthPx - handleW).coerceAtLeast(1f)
     val handleX = (frac * usable).roundToInt()
+
+    LaunchedEffect(focused, enabled) {
+        if (!focused || !enabled) adjusting = false
+    }
+
+    DisposableEffect(subBack, adjusting) {
+        val handler: () -> Boolean = {
+            if (adjusting) {
+                adjusting = false
+                true
+            } else {
+                false
+            }
+        }
+        if (adjusting) subBack?.push(handler)
+        onDispose { subBack?.remove(handler) }
+    }
 
     fun updateAt(x: Float) {
         if (!enabled) return
@@ -155,8 +190,6 @@ private fun PmdFlatSlider(
             .padding(horizontal = PmdDimen.space0sm)
             .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
             .focusProperties { canFocus = allowFocus && enabled }
-            .hoverable(interactionSource = interaction, enabled = enabled)
-            .focusable(enabled = allowFocus && enabled, interactionSource = interaction)
             .onPreviewKeyEvent { ev ->
                 if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
@@ -168,9 +201,23 @@ private fun PmdFlatSlider(
                         onValueChange(value + step)
                         true
                     }
+                    Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
+                        adjusting = !adjusting
+                        true
+                    }
+                    Key.Escape, Key.Back, Key.ButtonB -> {
+                        if (adjusting) {
+                            adjusting = false
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     else -> false
                 }
             }
+            .hoverable(interactionSource = interaction, enabled = enabled)
+            .focusable(enabled = allowFocus && enabled, interactionSource = interaction)
             .pointerInput(range, enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures { offset ->

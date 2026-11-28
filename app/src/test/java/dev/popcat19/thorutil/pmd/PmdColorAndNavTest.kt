@@ -54,10 +54,10 @@ class PmdColorAndNavTest {
         // Held repeat clamps at edges instead of spinning endlessly
         assertEquals(SettingsCardId.CHANGELOG, SettingsNav.stepCard(SettingsCardId.CHANGELOG, SettingsNavDir.DOWN, all, wrap = false))
         assertEquals(SettingsCardId.PRIVILEGE, SettingsNav.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.LEFT, all, wrap = false))
-        // Right from System row 1 (THEME) lands on Display row 1 (ROTATION)
-        assertEquals(SettingsCardId.ROTATION, SettingsNav.stepCard(SettingsCardId.THEME, SettingsNavDir.RIGHT, all))
-        // Right from Display row 4 (VOLUME) into Controls (rows 0..2) picks nearest row (MOUSE_MAP row 2)
-        assertEquals(SettingsCardId.MOUSE_MAP, SettingsNav.stepCard(SettingsCardId.VOLUME, SettingsNavDir.RIGHT, all))
+        // Right from System row 1 (THEME) resets to start of Display pane (PIN row 0)
+        assertEquals(SettingsCardId.PIN, SettingsNav.stepCard(SettingsCardId.THEME, SettingsNavDir.RIGHT, all))
+        // Right from Display row 4 (VOLUME) into Controls resets to start of Controls pane (AYN row 0)
+        assertEquals(SettingsCardId.AYN, SettingsNav.stepCard(SettingsCardId.VOLUME, SettingsNavDir.RIGHT, all))
     }
 
     @Test
@@ -67,7 +67,7 @@ class PmdColorAndNavTest {
         assertEquals(SettingsCardId.AUTOLAUNCH, SettingsNav.stepPane(SettingsCardId.PRIVILEGE, -1, all))
         // R1 from Tools wraps to System
         assertEquals(SettingsCardId.PRIVILEGE, SettingsNav.stepPane(SettingsCardId.AUTOLAUNCH, 1, all))
-        // R1 from System row 1 lands on Display row 1
-        assertEquals(SettingsCardId.ROTATION, SettingsNav.stepPane(SettingsCardId.THEME, 1, all))
+        // R1 from System row 1 resets to start of Display pane (PIN row 0)
+        assertEquals(SettingsCardId.PIN, SettingsNav.stepPane(SettingsCardId.THEME, 1, all))
     }
 }

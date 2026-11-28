@@ -89,8 +89,7 @@ object SettingsNav {
                 if (targetIdx == curPaneIdx && !wrap) return current
                 val targetPane = panes[targetIdx]
                 val col = cardsInPane(targetPane, available)
-                if (col.isEmpty()) return current
-                col.minByOrNull { kotlin.math.abs(it.row - current.row) } ?: col.first()
+                col.firstOrNull() ?: current
             }
         }
     }
@@ -105,6 +104,6 @@ object SettingsNav {
         val curIdx = panes.indexOf(current.pane).coerceAtLeast(0)
         val nextPane = panes[(curIdx + delta).mod(panes.size)]
         val col = cardsInPane(nextPane, available)
-        return col.minByOrNull { kotlin.math.abs(it.row - current.row) } ?: col.firstOrNull() ?: current
+        return col.firstOrNull() ?: current
     }
 }

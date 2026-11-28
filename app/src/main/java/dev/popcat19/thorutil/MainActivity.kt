@@ -64,6 +64,7 @@ import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherCard
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
+import dev.popcat19.thorutil.pmd.LocalPmdSubBack
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdBentoCard
 import dev.popcat19.thorutil.pmd.PmdButton
@@ -71,6 +72,7 @@ import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdCardFocus
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdSubBackRegistry
 import dev.popcat19.thorutil.pmd.PmdTheme
 import dev.popcat19.thorutil.pmd.PmdThemeCard
 import dev.popcat19.thorutil.pmd.SettingsCardId
@@ -95,6 +97,7 @@ class MainActivity : ComponentActivity() {
     private val selectedCard = mutableStateOf(SettingsCardId.PRIVILEGE)
     private val enterCardSignal = mutableIntStateOf(0)
     private val exitCardSignal = mutableIntStateOf(0)
+    private val subBackRegistry = PmdSubBackRegistry()
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var stickHeldDir: SettingsNavDir? = null
     private var stickRepeatTask: Runnable? = null
@@ -143,11 +146,14 @@ class MainActivity : ComponentActivity() {
             val palette = remember(effectiveHue, dark) { PmdColor.generate(effectiveHue, dark = dark) }
 
             PmdTheme(palette) {
-                BackHandler(enabled = navLevel.value == SettingsNavLevel.INSIDE) {
-                    navLevel.value = SettingsNavLevel.CARDS
-                    exitCardSignal.intValue++
-                }
-                SettingsBentoScreen(
+                CompositionLocalProvider(LocalPmdSubBack provides subBackRegistry) {
+                    BackHandler(enabled = navLevel.value == SettingsNavLevel.INSIDE) {
+                        if (!subBackRegistry.consume()) {
+                            navLevel.value = SettingsNavLevel.CARDS
+                            exitCardSignal.intValue++
+                        }
+                    }
+                    SettingsBentoScreen(
                     openChangelogSignal = openChangelogSignal.intValue,
                     uiActive = uiActive.value,
                     navLevel = navLevel.value,
@@ -195,6 +201,7 @@ class MainActivity : ComponentActivity() {
                         LauncherActivity.refreshThemeIfLive()
                     },
                 )
+                }
             }
         }
     }
@@ -280,13 +287,15 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
-        // B / Escape pops from INSIDE back to CARDS without closing the app.
+        // B / Escape first backs out of any active text field / numstep editor; only pops INSIDE -> CARDS when none is active.
         if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_ESCAPE) {
             if (navLevel.value == SettingsNavLevel.INSIDE) {
                 if (isDown && event.repeatCount == 0) {
                     stopKeyRepeat()
-                    navLevel.value = SettingsNavLevel.CARDS
-                    exitCardSignal.intValue++
+                    if (!subBackRegistry.consume()) {
+                        navLevel.value = SettingsNavLevel.CARDS
+                        exitCardSignal.intValue++
+                    }
                 }
                 return true
             }
@@ -599,6 +608,7 @@ private fun SettingsBentoScreen(
                                         else -> PmdCardFocus.NONE
                                     }
                                     val allowInnerFocus = navLevel == SettingsNavLevel.INSIDE && isSelected
+                                    val dimSibling = navLevel == SettingsNavLevel.INSIDE && !isSelected
                                     val requester = cardRequesters.getValue(cardId)
 
                                     Box(
@@ -618,6 +628,7 @@ private fun SettingsBentoScreen(
                                         CompositionLocalProvider(LocalPmdAllowFocus provides allowInnerFocus) {
                                             PmdBentoCard(
                                                 focusState = cardFocus,
+                                                dimmed = dimSibling,
                                                 onSelectCard = {
                                                     if (!isSelected || navLevel == SettingsNavLevel.CARDS) {
                                                         onSelectCard(cardId, true)

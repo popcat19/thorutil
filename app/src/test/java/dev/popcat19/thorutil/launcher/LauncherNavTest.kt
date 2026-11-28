@@ -16,9 +16,9 @@ class LauncherNavTest {
         assertEquals(BentoCard.FAVORITES, LauncherNav.initialCard(all))
         assertEquals(BentoCard.FREQUENT, LauncherNav.stepCard(BentoCard.FAVORITES, NavDir.DOWN, all))
         assertEquals(BentoCard.FAVORITES, LauncherNav.stepCard(BentoCard.FREQUENT, NavDir.UP, all))
-        // Row-matched left/right jumps across columns.
+        // Left/right jumps across columns reset to the start (top) card of the target column.
         assertEquals(BentoCard.MEDIA, LauncherNav.stepCard(BentoCard.FAVORITES, NavDir.LEFT, all))
-        assertEquals(BentoCard.RUNNING, LauncherNav.stepCard(BentoCard.FREQUENT, NavDir.LEFT, all))
+        assertEquals(BentoCard.MEDIA, LauncherNav.stepCard(BentoCard.FREQUENT, NavDir.LEFT, all))
         assertEquals(BentoCard.ALL_APPS, LauncherNav.stepCard(BentoCard.FAVORITES, NavDir.RIGHT, all))
         assertEquals(BentoCard.ALL_APPS, LauncherNav.stepCard(BentoCard.FREQUENT, NavDir.RIGHT, all))
         // Fresh tap wraps across columns and within a column.

@@ -831,10 +831,13 @@ open class LauncherActivity : Activity() {
     private fun updateSelectionVisuals(scrollToActive: Boolean = false) {
         ensureValidSelection()
 
+        val insideAny = navLevel == NavLevel.INSIDE
+        clockCard.alpha = if (insideAny) 0.48f else 1f
         for (card in BentoCard.entries) {
             val view = cardView(card)
             val header = cardHeader(card)
             val isTarget = card == selectedCard
+            view.alpha = if (insideAny && !isTarget) 0.48f else 1f
             when {
                 isTarget && navLevel == NavLevel.CARDS -> {
                     view.background = cardBg(bg = pmd.base01Argb, stroke = pmd.base06Argb)
