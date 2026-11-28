@@ -1,12 +1,10 @@
 package dev.popcat19.thorutil
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,8 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdPillToggle
@@ -37,21 +37,16 @@ fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val p = LocalPmdPalette.current
+    val allowFocus = LocalPmdAllowFocus.current
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
+    val rawFocused by interaction.collectIsFocusedAsState()
+    val focused = rawFocused && allowFocus
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radius0md)
-    val rowBg: Color? = when {
-        !enabled -> null
-        focused -> p.base02
-        hovered -> p.base02
-        else -> null
-    }
+    // PMD labeled choice row: transparent rest/hover, +2dp inset base06 focus ring (8dp radius); inner pill shows its focused state too.
     val rowOutline: Color? = when {
         !enabled || pressed -> null
-        focused -> p.base07
-        hovered -> p.base05
+        focused -> p.base06
         else -> null
     }
 
@@ -59,8 +54,8 @@ fun SwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .then(if (rowBg != null) Modifier.background(rowBg, shape) else Modifier)
             .then(if (rowOutline != null) Modifier.border(PmdDimen.stroke0xs, rowOutline, shape) else Modifier)
+            .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
                 enabled = enabled,

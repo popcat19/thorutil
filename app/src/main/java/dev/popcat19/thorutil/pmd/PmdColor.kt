@@ -278,4 +278,12 @@ data class PmdPalette(
     val base05Argb: Int get() = base05.toArgb()
     val base06Argb: Int get() = base06.toArgb()
     val base07Argb: Int get() = base07.toArgb()
+    val base08Argb: Int get() = base08.toArgb()
+    val base09Argb: Int get() = base09.toArgb()
+    val base0AArgb: Int get() = base0A.toArgb()
+    val base0BArgb: Int get() = base0B.toArgb()
+    val base0CArgb: Int get() = base0C.toArgb()
+    val base0DArgb: Int get() = base0D.toArgb()
+    val base0EArgb: Int get() = base0E.toArgb()
+    val base0FArgb: Int get() = base0F.toArgb()
 }

@@ -3,8 +3,6 @@ package dev.popcat19.thorutil
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,11 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherSwitch
+import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDimen
-import dev.popcat19.thorutil.pmd.PmdPillToggle
+import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.recents.RecentsOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -33,7 +33,8 @@ import kotlinx.coroutines.withContext
 fun ExportCard(onImported: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val picked = remember { mutableStateListOf(*Export.Section.entries.toTypedArray()) }
+    val allSections = Export.Section.entries
+    val picked = remember { mutableStateListOf(*allSections.toTypedArray()) }
 
     fun say(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
 
@@ -66,6 +67,7 @@ fun ExportCard(onImported: () -> Unit = {}) {
                     if (!Prefs.aynScreenLock(ctx)) AynActions.unlock(ctx, notify = false)
                     if (!Prefs.recentsOverlay(ctx)) RecentsOverlay.dismiss()
                     LauncherSwitch.sync(ctx)
+                    LauncherActivity.refreshThemeIfLive()
                     n
                 }
             }
@@ -77,23 +79,48 @@ fun ExportCard(onImported: () -> Unit = {}) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Text("Config", style = MaterialTheme.typography.titleMedium)
-        Export.Section.entries.forEach { s ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+        ) {
+            Text("Config", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            PmdBadge("${picked.size}/${allSections.size}")
+        }
+        Text(
+            "Select sections to include when backing up or restoring ThorUtil preferences.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+            PmdButton(
+                "Select all",
+                enabled = picked.size < allSections.size,
+                onClick = {
+                    picked.clear()
+                    picked.addAll(allSections)
+                },
+            )
+            PmdButton(
+                "Clear",
+                enabled = picked.isNotEmpty(),
+                onClick = { picked.clear() },
+            )
+        }
+        PmdDivider()
+        allSections.forEach { s ->
             val on = s in picked
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { if (on) picked.remove(s) else picked.add(s) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-            ) {
-                PmdPillToggle(checked = on, onCheckedChange = { if (it) picked.add(s) else picked.remove(s) })
-                Text(s.label, style = MaterialTheme.typography.bodyMedium)
+            SwitchRow(
+                title = s.label,
+                checked = on,
+            ) { checked ->
+                if (checked) {
+                    if (s !in picked) picked.add(s)
+                } else {
+                    picked.remove(s)
+                }
             }
         }
+        PmdDivider()
         Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
             PmdButton("Export", style = PmdButtonStyle.CTA, enabled = picked.isNotEmpty(), onClick = {
                 save.launch("thorutil-config.json")

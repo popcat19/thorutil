@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
 import kotlin.math.max
 
@@ -43,17 +44,22 @@ object RecentsPrompts {
         glyph: PromptGlyph,
         compact: Boolean = false,
         palette: PmdPalette? = null,
+        muted: Boolean = false,
     ): TextView {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val size = dp(if (compact) 17 else 19)
         val fill = when {
             palette == null -> glyph.fillColor
+            muted && glyph.face -> palette.base03Argb
+            muted -> palette.base00Argb
             glyph.face -> palette.base06Argb
             else -> palette.base02Argb
         }
         val fg = when {
             palette == null -> glyph.textColor
+            muted && glyph.face -> palette.base00Argb
+            muted -> palette.base03Argb
             glyph.face -> palette.base00Argb
             else -> palette.base06Argb
         }
@@ -61,7 +67,7 @@ object RecentsPrompts {
             text = glyph.label
             gravity = Gravity.CENTER
             includeFontPadding = false
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = PmdFonts.fredokaTypeface(ctx, 700)
             setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
                 when {
@@ -82,7 +88,11 @@ object RecentsPrompts {
                 background = GradientDrawable().apply {
                     setColor(fill)
                     cornerRadius = dp(if (palette != null) 8 else 5).toFloat()
-                    if (palette == null) setStroke(max(1, dp(1)), 0x38FFFFFF)
+                    if (palette == null) {
+                        setStroke(max(1, dp(1)), 0x38FFFFFF)
+                    } else if (muted) {
+                        setStroke(dp(2), palette.base03Argb)
+                    }
                 }
                 val hPad = dp(if (compact) 5 else 6)
                 setPadding(hPad, 0, hPad, 0)
@@ -98,19 +108,25 @@ object RecentsPrompts {
     fun buildPromptChip(ctx: Context, prompt: ActionPrompt, palette: PmdPalette? = null): LinearLayout {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
-        val labelColor = prompt.accentColor ?: palette?.base05Argb ?: 0xDCE2E8F0.toInt()
+        val labelColor = when {
+            palette != null && prompt.muted -> palette.base03Argb
+            prompt.accentColor != null -> prompt.accentColor
+            palette != null -> palette.base05Argb
+            else -> 0xDCE2E8F0.toInt()
+        }
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = false
             isFocusableInTouchMode = false
-            alpha = if (prompt.muted) 0.45f else 1f
-            addView(buildGlyphBadge(ctx, prompt.glyph, palette = palette))
+            alpha = if (palette == null && prompt.muted) 0.45f else 1f
+            addView(buildGlyphBadge(ctx, prompt.glyph, palette = palette, muted = prompt.muted))
             addView(
                 TextView(ctx).apply {
                     text = prompt.label
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTextColor(labelColor)
+                    typeface = PmdFonts.fredokaTypeface(ctx, 500)
                     maxLines = 1
                     isFocusable = false
                     isFocusableInTouchMode = false

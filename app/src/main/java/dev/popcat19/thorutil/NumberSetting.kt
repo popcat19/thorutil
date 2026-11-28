@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -41,9 +42,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
@@ -108,39 +111,37 @@ private fun PmdFlatSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     step: Float,
+    enabled: Boolean = true,
     onValueChange: (Float) -> Unit,
 ) {
     val p = LocalPmdPalette.current
+    val allowFocus = LocalPmdAllowFocus.current
     val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val rawFocused by interaction.collectIsFocusedAsState()
+    val focused = rawFocused && allowFocus
     val hovered by interaction.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     val span = (range.endInclusive - range.start).coerceAtLeast(1e-6f)
     val frac = ((value - range.start) / span).coerceIn(0f, 1f)
     val handleColor = when {
+        !enabled -> p.base03
         dragging || focused -> p.base07
         hovered -> p.base05
         else -> p.base06
     }
-    val fillColor = when {
-        dragging || focused -> p.base07
-        hovered -> p.base05
-        else -> p.base06
-    }
+    val fillColor = if (enabled) p.base06 else p.base03
     val frameShape = RoundedCornerShape(PmdDimen.radius0md)
-    val frameOutline: Color? = when {
-        dragging -> p.base07
-        focused -> p.base06
-        hovered -> p.base05
-        else -> null
-    }
-    val handleW = with(density) { (if (dragging || focused) 6.dp else 4.dp).toPx() }
+    // PMD editable slider: rail stays borderless in every state; keyboard/gamepad focus puts a 2dp inset base06 ring (8dp radius) on the enclosing row wrapper.
+    val frameOutline: Color? = if (enabled && focused && !dragging) p.base06 else null
+    val handleW = with(density) { 4.dp.toPx() }
     val usable = (trackWidthPx - handleW).coerceAtLeast(1f)
     val handleX = (frac * usable).roundToInt()
 
     fun updateAt(x: Float) {
+        if (!enabled) return
         val f = ((x - handleW * 0.5f) / usable).coerceIn(0f, 1f)
         onValueChange(range.start + f * span)
     }
@@ -148,15 +149,16 @@ private fun PmdFlatSlider(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(24.dp)
             .clip(frameShape)
             .then(if (frameOutline != null) Modifier.border(PmdDimen.stroke0xs, frameOutline, frameShape) else Modifier)
             .padding(horizontal = PmdDimen.space0sm)
             .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .hoverable(interactionSource = interaction)
-            .focusable(interactionSource = interaction)
+            .focusProperties { canFocus = allowFocus && enabled }
+            .hoverable(interactionSource = interaction, enabled = enabled)
+            .focusable(enabled = allowFocus && enabled, interactionSource = interaction)
             .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
                     Key.DirectionLeft -> {
                         onValueChange(value - step)
@@ -169,14 +171,25 @@ private fun PmdFlatSlider(
                     else -> false
                 }
             }
-            .pointerInput(range) {
-                detectTapGestures { offset -> updateAt(offset.x) }
+            .pointerInput(range, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    updateAt(offset.x)
+                    focusManager.clearFocus(force = false)
+                }
             }
-            .pointerInput(range) {
+            .pointerInput(range, enabled) {
+                if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = { dragging = true },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
+                    onDragEnd = {
+                        dragging = false
+                        focusManager.clearFocus(force = false)
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        focusManager.clearFocus(force = false)
+                    },
                 ) { change, _ ->
                     change.consume()
                     updateAt(change.position.x)
@@ -184,29 +197,36 @@ private fun PmdFlatSlider(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        val railShape = RoundedCornerShape(PmdDimen.radius0md)
+        val railShape = RoundedCornerShape(PmdDimen.radiusPill)
+        val fillShape = RoundedCornerShape(
+            topStart = PmdDimen.radiusPill,
+            bottomStart = PmdDimen.radiusPill,
+            topEnd = 0.dp,
+            bottomEnd = 0.dp,
+        )
+        val handleShape = RoundedCornerShape(PmdDimen.radiusPill)
+        // 6dp borderless pill rail (outer radius-px-max, inner fill edge 0dp square under the 4x16 pill handle).
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(railShape)
                 .background(p.base02, railShape),
-        )
-        Box(
-            Modifier
-                .fillMaxWidth(frac.coerceAtLeast(0f))
-                .height(6.dp)
-                .clip(railShape)
-                .background(fillColor, railShape),
-        )
-        // Flat PMD handle: 4dp x 16dp rest (base06), hover (base05), 6dp x 18dp focus/drag (base07);
-        // outer 2dp focus/hover outline gives unmistakable gamepad focus cue while the rail stays borderless.
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(frac.coerceAtLeast(0f))
+                    .height(6.dp)
+                    .background(fillColor, fillShape),
+            )
+        }
         Box(
             Modifier
                 .offset { IntOffset(handleX, 0) }
-                .width(if (dragging || focused) 6.dp else 4.dp)
-                .height(if (dragging || focused) 18.dp else 16.dp)
-                .background(handleColor),
+                .width(4.dp)
+                .height(16.dp)
+                .clip(handleShape)
+                .background(handleColor, handleShape),
         )
     }
 }

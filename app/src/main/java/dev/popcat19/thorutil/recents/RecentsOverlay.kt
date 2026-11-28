@@ -33,6 +33,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.widget.doAfterTextChanged
 import dev.popcat19.thorutil.Bg
+import dev.popcat19.thorutil.PinMode
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.Rotation
@@ -45,6 +46,9 @@ import dev.popcat19.thorutil.launcher.LauncherApp
 import dev.popcat19.thorutil.launcher.LauncherApps
 import dev.popcat19.thorutil.launcher.LauncherStore
 import dev.popcat19.thorutil.launcher.LauncherUsage
+import dev.popcat19.thorutil.pmd.PmdColor
+import dev.popcat19.thorutil.pmd.PmdFonts
+import dev.popcat19.thorutil.pmd.PmdPalette
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.max
@@ -91,12 +95,19 @@ object RecentsOverlay {
     private var scrollView: ScrollView? = null
     private var listContainer: LinearLayout? = null
     private var searchRowView: LinearLayout? = null
+    private var searchPromptView: TextView? = null
     private var searchInput: EditText? = null
     private var searchClearBtn: ImageButton? = null
-    private var tabViews: Map<RecentsTab, TextView> = emptyMap()
+    private var tabViews: Map<RecentsTab, LinearLayout> = emptyMap()
+    private var tabLabelViews: Map<RecentsTab, TextView> = emptyMap()
+    private var tabMetaViews: Map<RecentsTab, TextView> = emptyMap()
     private var clearBtn: TextView? = null
     private var footerView: PromptFlowLayout? = null
     private var rowViews: List<View> = emptyList()
+    private var pmd: PmdPalette = PmdColor.generate(PmdColor.DEFAULT_HUE, dark = true)
+    private var isDualPane = false
+    private var imeOpenedAt = 0L
+    private var imeShowSeq = 0L
 
     private var overlayDisplay = AynActions.TOP
     private var activeTab = RecentsTab.TOP
@@ -497,19 +508,37 @@ object RecentsOverlay {
 
     private fun openImeOnMain() {
         val ed = searchInput ?: return
+        val app = appCtx ?: ed.context.applicationContext
         cancelClearConfirm()
         imeActive = true
         imeWasVisible = false
+        imeOpenedAt = android.os.SystemClock.uptimeMillis()
+        val seq = ++imeShowSeq
         ed.isFocusable = true
         ed.isFocusableInTouchMode = true
         ed.requestFocus()
         ed.setSelection(ed.text.length)
         updateSearchStyle()
         updateHeaderAndFooter()
-        ed.post {
-            val imm = ed.context.getSystemService(InputMethodManager::class.java)
-            imm?.restartInput(ed)
-            imm?.showSoftInput(ed, InputMethodManager.SHOW_IMPLICIT)
+
+        fun showNow() {
+            if (!openFlag || !imeActive || imeShowSeq != seq) return
+            val cur = searchInput ?: return
+            if (!cur.hasFocus()) cur.requestFocus()
+            val imm = cur.context.getSystemService(InputMethodManager::class.java)
+            imm?.restartInput(cur)
+            // Explicit flag 0 (not SHOW_IMPLICIT) ensures soft IME appears even with gamepad/hard-keyboard present.
+            imm?.showSoftInput(cur, 0)
+            cur.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+        }
+
+        ed.post { showNow() }
+        // Rebind Odin's cached mImeInputTargetForSecond so pinned-screen IME never routes to a stale background window.
+        if (PinMode.current(app) != PinMode.OFF) {
+            Bg.post {
+                PinMode.rebindIme(app)
+                main.postDelayed({ showNow() }, 80L)
+            }
         }
     }
 
@@ -518,9 +547,11 @@ object RecentsOverlay {
         val root = rootView
         imeActive = false
         imeWasVisible = false
+        imeShowSeq++
         if (ed != null) {
             val imm = ed.context.getSystemService(InputMethodManager::class.java)
             imm?.hideSoftInputFromWindow(ed.windowToken, 0)
+            ed.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
             ed.clearFocus()
             ed.isFocusable = false
             ed.isFocusableInTouchMode = false
@@ -661,6 +692,7 @@ object RecentsOverlay {
         fun dp(v: Int) = (v * dm.density).toInt()
 
         appCtx = app
+        pmd = PmdColor.resolve(app)
         overlayDisplay = displayId
         activeTab = if (displayId == AynActions.BOTTOM) RecentsTab.BOTTOM else RecentsTab.TOP
         allTasks = tasks
@@ -717,7 +749,14 @@ object RecentsOverlay {
                 return true
             }
         }.apply {
-            setBackgroundColor(0xB3000000.toInt())
+            setBackgroundColor(
+                Color.argb(
+                    216,
+                    Color.red(pmd.base00Argb),
+                    Color.green(pmd.base00Argb),
+                    Color.blue(pmd.base00Argb),
+                ),
+            )
             isClickable = false
             isFocusable = true
             isFocusableInTouchMode = true
@@ -731,7 +770,9 @@ object RecentsOverlay {
                 }
                 if (vis) {
                     imeWasVisible = true
-                } else if (imeWasVisible && imeActive) {
+                } else if (imeWasVisible && imeActive &&
+                    android.os.SystemClock.uptimeMillis() - imeOpenedAt >= 350L
+                ) {
                     imeWasVisible = false
                     closeImeOnMain()
                 }
@@ -739,28 +780,48 @@ object RecentsOverlay {
             }
         }
 
-        val panelW = min((dm.widthPixels * 0.92f).toInt(), dp(540))
-        val maxPanelH = (dm.heightPixels * 0.88f).toInt()
-        val defaultMaxListH = (min(maxPanelH, dp(640)) - dp(196)).coerceAtLeast(dp(120))
+        val dualPane = dm.widthPixels >= dp(600)
+        isDualPane = dualPane
+        val panelW = if (dualPane) {
+            min((dm.widthPixels * 0.90f).toInt(), dp(780))
+        } else {
+            min((dm.widthPixels * 0.92f).toInt(), dp(540))
+        }
+        val targetPanelH = if (dualPane) {
+            min((dm.heightPixels * 0.78f).toInt(), dp(440))
+        } else {
+            min((dm.heightPixels * 0.74f).toInt(), dp(540))
+        }
 
-        val panel = LinearLayout(wctx).apply {
+        // Fixed clamped panel height prevents vertical layout shifting across tab switches, task closes, and search typing.
+        val panel = object : LinearLayout(wctx) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val rootH = (scrim.measuredHeight.takeIf { it > 0 } ?: dm.heightPixels) - imeBottomInset
+                val maxH = (rootH - dp(24)).coerceAtLeast(dp(200))
+                val fixedH = min(targetPanelH, maxH)
+                super.onMeasure(
+                    widthMeasureSpec,
+                    MeasureSpec.makeMeasureSpec(fixedH, MeasureSpec.EXACTLY),
+                )
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             noFocus()
             background = GradientDrawable().apply {
-                setColor(0xF414171D.toInt())
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), 0x33FFFFFF)
+                setColor(pmd.base01Argb)
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(2), pmd.base06Argb)
             }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(12), dp(12), dp(12), dp(10))
             layoutParams = FrameLayout.LayoutParams(
                 panelW,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
+                targetPanelH,
                 Gravity.CENTER,
             )
         }
 
-        // Row 1: Title, Clear all, Close.
+        // Title bar elements (hosted in left sidebar on dual-pane, or top row on narrow portrait).
         val titleRow = LinearLayout(wctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -768,43 +829,53 @@ object RecentsOverlay {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(6) }
+            ).apply { bottomMargin = dp(8) }
         }
         val titleView = TextView(wctx).apply {
             text = "Recents"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(pmd.base06Argb)
+            typeface = PmdFonts.fredokaTypeface(wctx, 600)
             noFocus()
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleRow.addView(titleView)
 
         val clearView = TextView(wctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(Color.WHITE)
-            setPadding(dp(9), dp(5), dp(9), dp(5))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(pmd.base06Argb)
+            typeface = PmdFonts.fredokaTypeface(wctx, 500)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             maxLines = 1
             noFocus()
             setOnClickListener {
                 cancelClearConfirm()
                 triggerClearAll(app)
             }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { marginEnd = dp(6) }
+            layoutParams = if (dualPane) {
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(8) }
+            } else {
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = dp(6) }
+            }
         }
-        titleRow.addView(clearView)
+        if (!dualPane) titleRow.addView(clearView)
 
         val closeOverlayBtn = ImageButton(wctx).apply {
             setImageResource(R.drawable.ic_pip_close)
+            imageTintList = ColorStateList.valueOf(pmd.base05Argb)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0x24FFFFFF)
+                setColor(pmd.base02Argb)
             }
-            val p = dp(5)
+            val p = dp(6)
             setPadding(p, p, p, p)
             contentDescription = "Close recents"
             noFocus()
@@ -812,15 +883,18 @@ object RecentsOverlay {
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
         }
         titleRow.addView(closeOverlayBtn)
-        panel.addView(titleRow)
 
-        // Row 2: Fuzzel-style search bar (`>` prompt + EditText + inline clear button).
+        // PMD input shell (`base00`, 8dp radius, 2dp base02 rest / base06 active).
         val searchBox = LinearLayout(wctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             noFocus()
-            setPadding(dp(10), dp(6), dp(6), dp(6))
+            setPadding(dp(10), dp(7), dp(6), dp(7))
             setOnClickListener { openImeOnMain() }
+            setOnTouchListener { _, ev ->
+                if (ev.actionMasked == MotionEvent.ACTION_UP && !imeActive) openImeOnMain()
+                false
+            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -829,8 +903,8 @@ object RecentsOverlay {
         val promptMark = TextView(wctx).apply {
             text = ">"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(0xFF60A5FA.toInt())
-            typeface = Typeface.MONOSPACE
+            setTextColor(pmd.base04Argb)
+            typeface = PmdFonts.firaCodeTypeface(wctx, 600)
             noFocus()
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -848,16 +922,21 @@ object RecentsOverlay {
                 return super.onKeyPreIme(keyCode, event)
             }
         }.apply {
-            hint = "Search tasks & apps (L2 / type)"
+            hint = if (dualPane) "Search (L2 / type)" else "Search tasks & apps (L2 / type)"
             isSingleLine = true
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTextColor(Color.WHITE)
-            setHintTextColor(0x78FFFFFF)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = PmdFonts.fredokaTypeface(wctx, 500)
+            setTextColor(pmd.base05Argb)
+            setHintTextColor(pmd.base04Argb)
             background = null
             setPadding(0, 0, 0, 0)
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             noFocus()
             setOnClickListener { openImeOnMain() }
+            setOnTouchListener { _, ev ->
+                if (ev.actionMasked == MotionEvent.ACTION_UP && !imeActive) openImeOnMain()
+                false
+            }
             doAfterTextChanged { editable ->
                 val q = editable?.toString() ?: ""
                 if (q != searchQuery) {
@@ -883,11 +962,11 @@ object RecentsOverlay {
 
         val clearQueryBtn = ImageButton(wctx).apply {
             setImageResource(R.drawable.ic_pip_close)
-            imageTintList = ColorStateList.valueOf(0xCCFFFFFF.toInt())
+            imageTintList = ColorStateList.valueOf(pmd.base05Argb)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0x1EFFFFFF)
+                setColor(pmd.base02Argb)
             }
             val p = dp(4)
             setPadding(p, p, p, p)
@@ -898,28 +977,56 @@ object RecentsOverlay {
             layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(6) }
         }
         searchBox.addView(clearQueryBtn)
-        panel.addView(searchBox)
 
-        // Row 3: Equal-width Top / Bottom / All tab pills.
-        val tabsRow = LinearLayout(wctx).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // Joined segmented tabs (vertical stack in dual-pane sidebar; horizontal row in narrow portrait).
+        val tabsContainer = LinearLayout(wctx).apply {
+            orientation = if (dualPane) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             noFocus()
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8) }
+            ).apply {
+                if (!dualPane) bottomMargin = dp(8)
+            }
         }
-        val builtTabs = LinkedHashMap<RecentsTab, TextView>()
+        val builtTabs = LinkedHashMap<RecentsTab, LinearLayout>()
+        val builtTabLabels = LinkedHashMap<RecentsTab, TextView>()
+        val builtTabMetas = LinkedHashMap<RecentsTab, TextView>()
         val entries = RecentsTab.entries
         entries.forEachIndexed { i, tab ->
-            val tv = TextView(wctx).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(5), dp(8), dp(5))
+            val labelTv = TextView(wctx).apply {
+                text = tab.label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 noFocus()
+                layoutParams = if (dualPane) {
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                } else {
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+            }
+            val metaTv = TextView(wctx).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = PmdFonts.firaCodeTypeface(wctx, 600)
+                maxLines = 1
+                noFocus()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { marginStart = dp(6) }
+            }
+            val tabRow = LinearLayout(wctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = if (dualPane) Gravity.CENTER_VERTICAL else Gravity.CENTER
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                noFocus()
+                addView(labelTv)
+                addView(metaTv)
                 setOnClickListener {
                     cancelClearConfirm()
                     if (activeTab != tab) {
@@ -928,14 +1035,24 @@ object RecentsOverlay {
                         rebuildList(keepSelection = false)
                     }
                 }
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (i < entries.lastIndex) marginEnd = dp(6)
+                layoutParams = if (dualPane) {
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        if (i < entries.lastIndex) bottomMargin = dp(4)
+                    }
+                } else {
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (i < entries.lastIndex) marginEnd = dp(4)
+                    }
                 }
             }
-            builtTabs[tab] = tv
-            tabsRow.addView(tv)
+            builtTabs[tab] = tabRow
+            builtTabLabels[tab] = labelTv
+            builtTabMetas[tab] = metaTv
+            tabsContainer.addView(tabRow)
         }
-        panel.addView(tabsRow)
 
         val listBox = LinearLayout(wctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -945,29 +1062,73 @@ object RecentsOverlay {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
             )
         }
-        val scroller = object : ScrollView(wctx) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val rootH = (scrim.measuredHeight.takeIf { it > 0 } ?: dm.heightPixels) - imeBottomInset
-                val dynamicMax = min(defaultMaxListH, (rootH - dp(215)).coerceAtLeast(dp(96)))
-                super.onMeasure(
-                    widthMeasureSpec,
-                    MeasureSpec.makeMeasureSpec(dynamicMax, MeasureSpec.AT_MOST),
-                )
-            }
-        }.apply {
+        val scroller = ScrollView(wctx).apply {
             isVerticalScrollBarEnabled = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             noFocus()
             addView(listBox)
+            layoutParams = if (dualPane) {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            } else {
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+        }
+
+        if (dualPane) {
+            val leftW = min((panelW * 0.34f).toInt(), dp(252))
+            val leftPane = LinearLayout(wctx).apply {
+                orientation = LinearLayout.VERTICAL
+                noFocus()
+                layoutParams = LinearLayout.LayoutParams(leftW, LinearLayout.LayoutParams.MATCH_PARENT)
+                addView(titleRow)
+                addView(searchBox)
+                addView(tabsContainer)
+                addView(View(wctx).apply {
+                    noFocus()
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                })
+                addView(clearView)
+            }
+            val vDivider = View(wctx).apply {
+                setBackgroundColor(pmd.base02Argb)
+                noFocus()
+                layoutParams = LinearLayout.LayoutParams(dp(2), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+                    marginStart = dp(10)
+                    marginEnd = dp(10)
+                }
+            }
+            val bodyRow = LinearLayout(wctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                noFocus()
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                addView(leftPane)
+                addView(vDivider)
+                addView(scroller)
+            }
+            panel.addView(bodyRow)
+        } else {
+            panel.addView(titleRow)
+            panel.addView(searchBox)
+            panel.addView(tabsContainer)
+            panel.addView(scroller)
+        }
+
+        val hDivider = View(wctx).apply {
+            setBackgroundColor(pmd.base02Argb)
+            noFocus()
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
+                dp(2),
+            ).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(6)
+            }
         }
-        panel.addView(scroller)
+        panel.addView(hDivider)
 
-        val footer = PromptFlowLayout(wctx, dp(10), dp(5)).apply {
-            setPadding(dp(2), dp(8), dp(2), 0)
+        val footer = PromptFlowLayout(wctx, dp(10), dp(4)).apply {
+            minimumHeight = dp(22)
+            setPadding(dp(2), 0, dp(2), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1001,9 +1162,12 @@ object RecentsOverlay {
             scrollView = scroller
             listContainer = listBox
             searchRowView = searchBox
+            searchPromptView = promptMark
             searchInput = edit
             searchClearBtn = clearQueryBtn
             tabViews = builtTabs
+            tabLabelViews = builtTabLabels
+            tabMetaViews = builtTabMetas
             clearBtn = clearView
             footerView = footer
             openFlag = true
@@ -1047,12 +1211,16 @@ object RecentsOverlay {
         scrollView = null
         listContainer = null
         searchRowView = null
+        searchPromptView = null
         searchInput = null
         searchClearBtn = null
         tabViews = emptyMap()
+        tabLabelViews = emptyMap()
+        tabMetaViews = emptyMap()
         clearBtn = null
         footerView = null
         rowViews = emptyList()
+        imeShowSeq++
         allTasks = emptyList()
         installedApps = emptyList()
         usageScores = emptyMap()
@@ -1105,13 +1273,14 @@ object RecentsOverlay {
         val d = box.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         box.background = GradientDrawable().apply {
-            setColor(if (imeActive) 0x2B3B82F6 else 0x1AFFFFFF)
-            cornerRadius = dp(10).toFloat()
+            setColor(pmd.base00Argb)
+            cornerRadius = dp(8).toFloat()
             setStroke(
-                max(1, dp(if (imeActive) 2 else 1)),
-                if (imeActive) 0xFF60A5FA.toInt() else 0x2AFFFFFF,
+                dp(2),
+                if (imeActive) pmd.base06Argb else pmd.base02Argb,
             )
         }
+        searchPromptView?.setTextColor(if (imeActive) pmd.base06Argb else pmd.base04Argb)
     }
 
     private fun rebuildList(keepSelection: Boolean) {
@@ -1148,7 +1317,8 @@ object RecentsOverlay {
                     }
                 }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(0x99FFFFFF.toInt())
+                typeface = PmdFonts.fredokaTypeface(wctx, 500)
+                setTextColor(pmd.base04Argb)
                 gravity = Gravity.CENTER
                 noFocus()
                 setPadding(dp(14), dp(22), dp(14), dp(22))
@@ -1161,7 +1331,7 @@ object RecentsOverlay {
                     gravity = Gravity.CENTER_VERTICAL
                     minimumHeight = dp(44)
                     noFocus()
-                    setPadding(dp(8), dp(5), dp(6), dp(5))
+                    setPadding(dp(10), dp(6), dp(8), dp(6))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1197,9 +1367,10 @@ object RecentsOverlay {
                     }
                 }
                 val titleTv = TextView(wctx).apply {
-                    text = RecentsSearch.highlightLabel(item.label, item.matchIndices)
+                    text = RecentsSearch.highlightLabel(item.label, item.matchIndices, pmd.base07Argb)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTextColor(Color.WHITE)
+                    typeface = PmdFonts.fredokaTypeface(wctx, 500)
+                    setTextColor(pmd.base05Argb)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     noFocus()
@@ -1215,9 +1386,9 @@ object RecentsOverlay {
                         if (isAppLocked) parts.add("Locked")
                         if (isOnLockedScreen) parts.add("Screen locked")
                         val color = when {
-                            isAppLocked || isOnLockedScreen -> 0xFFFBBF24.toInt()
-                            task.visible -> 0xFF4ADE80.toInt()
-                            else -> 0x99FFFFFF.toInt()
+                            isAppLocked || isOnLockedScreen -> pmd.base07Argb
+                            task.visible -> pmd.base06Argb
+                            else -> pmd.base04Argb
                         }
                         parts.joinToString(" · ") to color
                     }
@@ -1227,13 +1398,14 @@ object RecentsOverlay {
                         parts.add("App · Launch on $launchTargetName")
                         if (item.pkg in favoritePkgs) parts.add("★")
                         if (targetLocked) parts.add("Screen locked")
-                        val color = if (targetLocked) 0xFFFBBF24.toInt() else 0x8893C5FD.toInt()
+                        val color = if (targetLocked) pmd.base07Argb else pmd.base04Argb
                         parts.joinToString(" · ") to color
                     }
                 }
                 val subTv = TextView(wctx).apply {
                     text = subText
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = PmdFonts.fredokaTypeface(wctx, 500)
                     setTextColor(subColor)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -1243,12 +1415,14 @@ object RecentsOverlay {
                 textCol.addView(subTv)
                 row.addView(textCol)
 
+                // PMD nested button step-down: inside base02 rows, ordinary icon buttons step down to base01;
+                // active uses base06/base00, danger uses base01/base06/+2dp base07, disabled uses base00/base03/+2dp base03 (opacity 1).
                 fun actionBtn(
                     iconRes: Int,
                     desc: String,
                     tint: Int,
                     bg: Int,
-                    alphaVal: Float = 1f,
+                    stroke: Int? = null,
                     onClick: () -> Unit,
                 ): ImageButton = ImageButton(wctx).apply {
                     setImageResource(iconRes)
@@ -1257,14 +1431,14 @@ object RecentsOverlay {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(bg)
+                        if (stroke != null) setStroke(dp(2), stroke)
                     }
                     val p = dp(5)
                     setPadding(p, p, p, p)
-                    alpha = alphaVal
                     contentDescription = desc
                     noFocus()
                     layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
-                        marginStart = dp(3)
+                        marginStart = dp(4)
                     }
                     setOnClickListener {
                         cancelClearConfirm()
@@ -1284,34 +1458,34 @@ object RecentsOverlay {
                             actionBtn(
                                 iconRes = if (isAppLocked) R.drawable.ic_recents_lock else R.drawable.ic_recents_unlock,
                                 desc = if (isAppLocked) "Unlock app" else "Lock app",
-                                tint = if (isAppLocked) 0xFFFBBF24.toInt() else 0xCCFFFFFF.toInt(),
-                                bg = if (isAppLocked) 0x33FBBF24 else 0x1EFFFFFF,
+                                tint = if (isAppLocked) pmd.base00Argb else pmd.base05Argb,
+                                bg = if (isAppLocked) pmd.base06Argb else pmd.base01Argb,
                             ) { triggerLock(app, task) },
                         )
                         row.addView(
                             actionBtn(
                                 iconRes = R.drawable.ic_recents_move,
                                 desc = "Move screen",
-                                tint = 0xE6FFFFFF.toInt(),
-                                bg = 0x1EFFFFFF,
-                                alphaVal = if (moveBlocked) 0.3f else 1f,
+                                tint = if (moveBlocked) pmd.base03Argb else pmd.base05Argb,
+                                bg = if (moveBlocked) pmd.base00Argb else pmd.base01Argb,
+                                stroke = if (moveBlocked) pmd.base03Argb else null,
                             ) { triggerMove(app, task) },
                         )
                         row.addView(
                             actionBtn(
                                 iconRes = R.drawable.ic_recents_info,
                                 desc = "App info",
-                                tint = 0xE6FFFFFF.toInt(),
-                                bg = 0x1EFFFFFF,
+                                tint = pmd.base05Argb,
+                                bg = pmd.base01Argb,
                             ) { triggerAppInfo(app, task.pkg) },
                         )
                         row.addView(
                             actionBtn(
                                 iconRes = R.drawable.ic_pip_close,
                                 desc = "Close app",
-                                tint = 0xFFF87171.toInt(),
-                                bg = 0x26EF4444,
-                                alphaVal = if (closeBlocked) 0.25f else 1f,
+                                tint = if (closeBlocked) pmd.base03Argb else pmd.base06Argb,
+                                bg = if (closeBlocked) pmd.base00Argb else pmd.base01Argb,
+                                stroke = if (closeBlocked) pmd.base03Argb else pmd.base07Argb,
                             ) { triggerClose(app, task) },
                         )
                     }
@@ -1322,17 +1496,17 @@ object RecentsOverlay {
                             actionBtn(
                                 iconRes = R.drawable.ic_recents_move,
                                 desc = "Launch on other screen",
-                                tint = 0xE6FFFFFF.toInt(),
-                                bg = 0x1EFFFFFF,
-                                alphaVal = if (otherBlocked) 0.3f else 1f,
+                                tint = if (otherBlocked) pmd.base03Argb else pmd.base05Argb,
+                                bg = if (otherBlocked) pmd.base00Argb else pmd.base01Argb,
+                                stroke = if (otherBlocked) pmd.base03Argb else null,
                             ) { triggerLaunchApp(app, item.app, other) },
                         )
                         row.addView(
                             actionBtn(
                                 iconRes = R.drawable.ic_recents_info,
                                 desc = "App info",
-                                tint = 0xE6FFFFFF.toInt(),
-                                bg = 0x1EFFFFFF,
+                                tint = pmd.base05Argb,
+                                bg = pmd.base01Argb,
                             ) { triggerAppInfo(app, item.pkg) },
                         )
                     }
@@ -1356,13 +1530,14 @@ object RecentsOverlay {
         rowViews.forEachIndexed { idx, row ->
             val selected = idx == selectedIndex
             row.background = GradientDrawable().apply {
-                setColor(if (selected) 0x383B82F6 else 0x10FFFFFF)
-                cornerRadius = dp(10).toFloat()
-                if (selected) setStroke(dp(2), 0xFF60A5FA.toInt())
+                setColor(pmd.base02Argb)
+                cornerRadius = dp(12).toFloat()
+                if (selected) setStroke(dp(2), pmd.base06Argb)
             }
             val textCol = (row as? LinearLayout)?.getChildAt(1) as? LinearLayout
             val titleTv = textCol?.getChildAt(0) as? TextView
-            titleTv?.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            titleTv?.setTextColor(if (selected) pmd.base06Argb else pmd.base05Argb)
+            titleTv?.typeface = PmdFonts.fredokaTypeface(wctx, if (selected) 600 else 500)
         }
     }
 
@@ -1376,7 +1551,13 @@ object RecentsOverlay {
         val bottomCount = allTasks.count { it.display == AynActions.BOTTOM }
         val allCount = allTasks.size
 
-        for ((tab, tv) in tabViews) {
+        val outerR = dp(16).toFloat()
+        val innerR = dp(8).toFloat()
+        val tabs = RecentsTab.entries
+        tabs.forEachIndexed { idx, tab ->
+            val container = tabViews[tab] ?: return@forEachIndexed
+            val labelTv = tabLabelViews[tab] ?: return@forEachIndexed
+            val metaTv = tabMetaViews[tab] ?: return@forEachIndexed
             val count = when (tab) {
                 RecentsTab.TOP -> topCount
                 RecentsTab.BOTTOM -> bottomCount
@@ -1388,29 +1569,67 @@ object RecentsOverlay {
                 else -> ""
             }
             val selected = tab == activeTab
-            tv.text = "${tab.label} ($count)$lockTag"
-            tv.setTextColor(if (selected) Color.WHITE else 0xCCFFFFFF.toInt())
-            tv.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            tv.background = GradientDrawable().apply {
-                setColor(if (selected) 0xFF3B82F6.toInt() else 0x20FFFFFF)
-                cornerRadius = dp(9).toFloat()
+            labelTv.text = tab.label
+            labelTv.setTextColor(if (selected) pmd.base00Argb else pmd.base05Argb)
+            labelTv.typeface = PmdFonts.fredokaTypeface(wctx, if (selected) 600 else 500)
+            metaTv.text = "$count$lockTag"
+            metaTv.setTextColor(if (selected) pmd.base00Argb else pmd.base04Argb)
+            val radii = if (isDualPane) {
+                when {
+                    idx == 0 -> floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR)
+                    idx == tabs.lastIndex -> floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR)
+                    else -> floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR)
+                }
+            } else {
+                when {
+                    idx == 0 -> floatArrayOf(outerR, outerR, innerR, innerR, innerR, innerR, outerR, outerR)
+                    idx == tabs.lastIndex -> floatArrayOf(innerR, innerR, outerR, outerR, outerR, outerR, innerR, innerR)
+                    else -> floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR)
+                }
+            }
+            container.background = GradientDrawable().apply {
+                setColor(if (selected) pmd.base06Argb else pmd.base02Argb)
+                cornerRadii = radii
             }
         }
 
         clearBtn?.let { btn ->
             val canClear = clearableCount() > 0
             btn.text = if (clearConfirmPending) "Confirm (R2/R3)" else "Clear all"
-            btn.alpha = if (canClear || clearConfirmPending) 1f else 0.35f
+            btn.alpha = 1f
+            val bg: Int
+            val fg: Int
+            val stroke: Int
+            when {
+                clearConfirmPending -> {
+                    bg = pmd.base07Argb
+                    fg = pmd.base00Argb
+                    stroke = pmd.base00Argb
+                }
+                canClear -> {
+                    bg = pmd.base01Argb
+                    fg = pmd.base06Argb
+                    stroke = pmd.base07Argb
+                }
+                else -> {
+                    bg = pmd.base00Argb
+                    fg = pmd.base03Argb
+                    stroke = pmd.base03Argb
+                }
+            }
+            btn.setTextColor(fg)
+            btn.typeface = PmdFonts.fredokaTypeface(wctx, 500)
             btn.background = GradientDrawable().apply {
-                setColor(if (clearConfirmPending) 0xCCDC2626.toInt() else 0x38EF4444)
-                cornerRadius = dp(9).toFloat()
+                setColor(bg)
+                cornerRadius = dp(40).toFloat()
+                setStroke(dp(2), stroke)
             }
         }
 
         footerView?.let { fv ->
             fv.removeAllViews()
             for (p in footerPrompts()) {
-                val chip = RecentsPrompts.buildPromptChip(fv.context, p)
+                val chip = RecentsPrompts.buildPromptChip(fv.context, p, palette = pmd)
                 if (p.glyph == PromptGlyph.L2L3) {
                     chip.setOnClickListener { toggleImeOnMain() }
                 } else if (p.glyph == PromptGlyph.B) {
@@ -1422,7 +1641,7 @@ object RecentsOverlay {
     }
 
     private fun footerPrompts(): List<ActionPrompt> {
-        val danger = 0xFFFCA5A5.toInt()
+        val danger = pmd.base07Argb
         if (clearConfirmPending) {
             return listOf(
                 ActionPrompt(PromptGlyph.R2R3, "Confirm clear ${clearableCount()}", accentColor = danger),
@@ -1484,13 +1703,18 @@ object RecentsOverlay {
             val pad = (10 * scroller.resources.displayMetrics.density).toInt()
             val top = row.top
             val bottom = row.bottom
-            val refTop = if (!instant && scrollAnim?.isRunning == true) (scrollTargetY ?: scroller.scrollY) else scroller.scrollY
+            val animRunning = !instant && scrollAnim?.isRunning == true
+            val refTop = if (animRunning) (scrollTargetY ?: scroller.scrollY) else scroller.scrollY
             val refBottom = refTop + scroller.height
             val target = when {
+                selectedIndex == 0 -> 0
+                selectedIndex == rowViews.lastIndex -> maxScroll
                 top - pad < refTop -> (top - pad).coerceIn(0, maxScroll)
                 bottom + pad > refBottom -> (bottom + pad - scroller.height).coerceIn(0, maxScroll)
                 else -> return@post
             }
+            if (animRunning && scrollTargetY == target) return@post
+            if (!animRunning && scroller.scrollY == target) return@post
             scrollAnim?.cancel()
             scrollTargetY = target
             if (allowMotion) {

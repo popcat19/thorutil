@@ -18,6 +18,7 @@ object Export {
         RECENTS("recents", "Recents"),
         LAUNCHER("launcher", "Home Screen"),
         AUTOLAUNCH("autolaunch", "Boot & Background Apps"),
+        THEME("theme", "PMD Theme"),
     }
 
     private val sections = mapOf(
@@ -69,6 +70,9 @@ object Export {
         "launcher_tags" to Section.LAUNCHER,
         "launcher_ime_dismiss" to Section.LAUNCHER,
         "autolaunch_apps" to Section.AUTOLAUNCH,
+        "pmd_hue_mode" to Section.THEME,
+        "pmd_hue_deg" to Section.THEME,
+        "pmd_dark" to Section.THEME,
     )
 
     private val floats = setOf(

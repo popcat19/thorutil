@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +62,7 @@ import dev.popcat19.thorutil.ayn.AynCard
 import dev.popcat19.thorutil.feedback.FeedbackCard
 import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherCard
+import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdBentoCard
@@ -183,6 +186,12 @@ class MainActivity : ComponentActivity() {
                     onDarkChange = { d ->
                         dark = d
                         Prefs.setPmdDark(ctx, d)
+                        LauncherActivity.refreshThemeIfLive()
+                    },
+                    onReloadTheme = {
+                        inheritM3 = Prefs.pmdInheritM3Hue(ctx)
+                        manualHue = Prefs.pmdHueDeg(ctx)
+                        dark = Prefs.pmdDark(ctx)
                         LauncherActivity.refreshThemeIfLive()
                     },
                 )
@@ -380,12 +389,14 @@ private fun SettingsBentoScreen(
     onInheritM3Change: (Boolean) -> Unit,
     onManualHueChange: (Int) -> Unit,
     onDarkChange: (Boolean) -> Unit,
+    onReloadTheme: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val p = LocalPmdPalette.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val stripScroll = rememberScrollState()
+    val rootFocusRequester = remember { FocusRequester() }
 
     var backend by remember { mutableStateOf(Priv.Backend.NONE) }
     var tick by remember { mutableIntStateOf(0) }
@@ -418,21 +429,29 @@ private fun SettingsBentoScreen(
             Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    LaunchedEffect(selectedCard.pane) {
-        paneOffsets[selectedCard.pane]?.let { x ->
-            val targetX = (x - 16).coerceAtLeast(0).coerceAtMost(stripScroll.maxValue)
-            if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
-            else stripScroll.scrollTo(targetX)
+    LaunchedEffect(selectedCard.pane, stripScroll.maxValue) {
+        val panes = SettingsPane.entries
+        val targetX = when (selectedCard.pane) {
+            panes.first() -> 0
+            panes.last() -> stripScroll.maxValue
+            else -> paneOffsets[selectedCard.pane]?.let { (it - 16).coerceIn(0, stripScroll.maxValue) } ?: return@LaunchedEffect
         }
+        if (stripScroll.value == targetX) return@LaunchedEffect
+        if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
+        else stripScroll.scrollTo(targetX)
     }
     LaunchedEffect(selectedCard) {
-        val paneScroll = paneScrolls[selectedCard.pane]
-        val cardY = cardOffsets[selectedCard]
-        if (paneScroll != null && cardY != null) {
-            val targetY = (cardY - 12).coerceAtLeast(0).coerceAtMost(paneScroll.maxValue)
-            if (allowMotion) paneScroll.animateScrollTo(targetY, tween(durationMillis = 160))
-            else paneScroll.scrollTo(targetY)
+        val paneScroll = paneScrolls[selectedCard.pane] ?: return@LaunchedEffect
+        val paneCards = SettingsCardId.entries.filter { it.pane == selectedCard.pane }.sortedBy { it.row }
+        val targetY = if (selectedCard == paneCards.firstOrNull()) {
+            0
+        } else {
+            val cardY = cardOffsets[selectedCard] ?: return@LaunchedEffect
+            (cardY - 12).coerceIn(0, paneScroll.maxValue)
         }
+        if (paneScroll.value == targetY) return@LaunchedEffect
+        if (allowMotion) paneScroll.animateScrollTo(targetY, tween(durationMillis = 160))
+        else paneScroll.scrollTo(targetY)
     }
 
     // Entering a card transfers focus strictly into that card's FocusRequester group.
@@ -445,10 +464,12 @@ private fun SettingsBentoScreen(
         }
     }
 
-    // Leaving a card clears inner focus cleanly.
-    LaunchedEffect(exitCardSignal) {
-        if (exitCardSignal > 0) {
+    // Leaving a card (or starting in CARDS mode) parks focus on the non-visual root sink so Android
+    // never bounces focus back to a nested card control in non-touch gamepad mode.
+    LaunchedEffect(navLevel, exitCardSignal) {
+        if (navLevel == SettingsNavLevel.CARDS) {
             focusManager.clearFocus(force = true)
+            runCatching { rootFocusRequester.requestFocus() }
         }
     }
 
@@ -456,12 +477,14 @@ private fun SettingsBentoScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(p.base00)
+            .focusRequester(rootFocusRequester)
+            .focusable()
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(PmdDimen.space0md),
         verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
     ) {
-        // Top PMD flat navbar: title, privilege status badge, pane tabs, and live hue badge.
+        // Top PMD flat navbar: title, surfaceless priv status (critical border only when missing), pane pills, surfaceless hue readout.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -479,11 +502,13 @@ private fun SettingsBentoScreen(
                     Priv.Backend.NONE -> "NO PRIV"
                 },
                 critical = backend == Priv.Backend.NONE,
+                surface = false,
             )
             if (pending.isNotEmpty()) {
                 PmdButton(
                     text = "${pending.size} new",
                     style = PmdButtonStyle.CTA,
+                    modifier = Modifier.focusProperties { canFocus = false },
                     onClick = {
                         showAllChangelog = false
                         showChangelog = true
@@ -506,7 +531,7 @@ private fun SettingsBentoScreen(
                     )
                 }
             }
-            PmdBadge(text = "${p.hue}°")
+            PmdBadge(text = "${p.hue}°", surface = false)
         }
 
         // Niri-style horizontal bento strip: each column is a domain pane with vertical card stack.
@@ -534,6 +559,15 @@ private fun SettingsBentoScreen(
                             },
                         verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                     ) {
+                        val paneCards = SettingsCardId.entries
+                            .filter { it.pane == pane }
+                            .sortedBy { it.row }
+                        val paneTotal = paneCards.size
+                        val paneCurrent = if (selectedCard.pane == pane) {
+                            (paneCards.indexOf(selectedCard).coerceAtLeast(0)) + 1
+                        } else {
+                            1
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -547,7 +581,7 @@ private fun SettingsBentoScreen(
                                 color = if (selectedCard.pane == pane) p.base06 else p.base04,
                                 modifier = Modifier.weight(1f),
                             )
-                            PmdBadge("${SettingsCardId.entries.count { it.pane == pane }}")
+                            PmdBadge("$paneCurrent/$paneTotal")
                         }
 
                         Column(
@@ -557,10 +591,7 @@ private fun SettingsBentoScreen(
                                 .verticalScroll(vScroll),
                             verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                         ) {
-                            SettingsCardId.entries
-                                .filter { it.pane == pane }
-                                .sortedBy { it.row }
-                                .forEach { cardId ->
+                            paneCards.forEach { cardId ->
                                     val isSelected = selectedCard == cardId
                                     val cardFocus = when {
                                         isSelected && navLevel == SettingsNavLevel.INSIDE -> PmdCardFocus.CARD_ACTIVE
@@ -577,51 +608,54 @@ private fun SettingsBentoScreen(
                                                 cardOffsets[cardId] = coords.positionInParent().y.toInt()
                                             }
                                             .focusRequester(requester)
-                                            .focusGroup()
                                             .focusProperties {
                                                 canFocus = allowInnerFocus
-                                                if (allowInnerFocus) {
-                                                    // Strict inner scoping: D-pad cannot escape the active card; B pops out.
-                                                    exit = { FocusRequester.Cancel }
-                                                }
-                                            },
+                                                enter = { if (allowInnerFocus) FocusRequester.Default else FocusRequester.Cancel }
+                                                exit = { if (allowInnerFocus) FocusRequester.Cancel else FocusRequester.Default }
+                                            }
+                                            .focusGroup(),
                                     ) {
-                                        PmdBentoCard(
-                                            focusState = cardFocus,
-                                            onSelectCard = {
-                                                if (!isSelected || navLevel == SettingsNavLevel.CARDS) {
-                                                    onSelectCard(cardId, true)
-                                                }
-                                            },
-                                        ) {
-                                            CardSlot(
-                                                cardId = cardId,
-                                                backend = backend,
-                                                pendingCount = pending.size,
-                                                prefsEpoch = prefsEpoch,
-                                                uiActive = uiActive,
-                                                inheritM3 = inheritM3,
-                                                m3SeedHue = m3SeedHue,
-                                                manualHue = manualHue,
-                                                dark = dark,
-                                                onRequestShizuku = {
-                                                    runCatching { if (Shizuku.pingBinder()) Shizuku.requestPermission(1) }
-                                                    scope.launch { delay(1500); tick++ }
+                                        CompositionLocalProvider(LocalPmdAllowFocus provides allowInnerFocus) {
+                                            PmdBentoCard(
+                                                focusState = cardFocus,
+                                                onSelectCard = {
+                                                    if (!isSelected || navLevel == SettingsNavLevel.CARDS) {
+                                                        onSelectCard(cardId, true)
+                                                    }
                                                 },
-                                                onRecheckPriv = { Priv.recheck(); tick++ },
-                                                onOpenChangelog = { all ->
-                                                    showAllChangelog = all
-                                                    showChangelog = true
-                                                },
-                                                onDismissPending = {
-                                                    Changelog.markSeen(ctx, pending)
-                                                    prefsEpoch++
-                                                },
-                                                onImported = { prefsEpoch++ },
-                                                onInheritM3Change = onInheritM3Change,
-                                                onManualHueChange = onManualHueChange,
-                                                onDarkChange = onDarkChange,
-                                            )
+                                            ) {
+                                                CardSlot(
+                                                    cardId = cardId,
+                                                    backend = backend,
+                                                    pendingCount = pending.size,
+                                                    prefsEpoch = prefsEpoch,
+                                                    uiActive = uiActive,
+                                                    inheritM3 = inheritM3,
+                                                    m3SeedHue = m3SeedHue,
+                                                    manualHue = manualHue,
+                                                    dark = dark,
+                                                    onRequestShizuku = {
+                                                        runCatching { if (Shizuku.pingBinder()) Shizuku.requestPermission(1) }
+                                                        scope.launch { delay(1500); tick++ }
+                                                    },
+                                                    onRecheckPriv = { Priv.recheck(); tick++ },
+                                                    onOpenChangelog = { all ->
+                                                        showAllChangelog = all
+                                                        showChangelog = true
+                                                    },
+                                                    onDismissPending = {
+                                                        Changelog.markSeen(ctx, pending)
+                                                        prefsEpoch++
+                                                    },
+                                                    onImported = {
+                                                        prefsEpoch++
+                                                        onReloadTheme()
+                                                    },
+                                                    onInheritM3Change = onInheritM3Change,
+                                                    onManualHueChange = onManualHueChange,
+                                                    onDarkChange = onDarkChange,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -641,7 +675,11 @@ private fun SettingsBentoScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
         ) {
-            PmdBadge(if (navLevel == SettingsNavLevel.CARDS) "CARDS" else "INSIDE")
+            PmdBadge(
+                text = if (navLevel == SettingsNavLevel.CARDS) "CARDS" else "INSIDE",
+                surface = false,
+                accent = p.base06,
+            )
             Text(
                 text = if (navLevel == SettingsNavLevel.CARDS) {
                     "${selectedCard.pane.title} · ${selectedCard.title}  |  D-pad/Stick card · A enter · L1/R1 pane"
