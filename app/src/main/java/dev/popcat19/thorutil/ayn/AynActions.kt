@@ -14,6 +14,7 @@ import dev.popcat19.thorutil.brightness.BrightnessLink
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
 import dev.popcat19.thorutil.recents.RecentsOverlay
+import dev.popcat19.thorutil.recents.RecentsTasks
 
 // Shell-side actions. screen_focus_lock steers gamepad keys only (Odin Settings maps it
 // to persist.sys.input.dispaly for inputflinger). Touch never moves pad focus, but the
@@ -298,8 +299,15 @@ object AynActions {
         val cat = if (d == BOTTOM) "android.intent.category.SECONDARY_HOME" else "android.intent.category.HOME"
         Log.i(TAG, "home -> $d ($cat)")
         val comp = resolveHomeComponent(ctx, cat)
+        // Top display: pass MAIN + HOME so Android places the task in mActivityType=home (Quickstep parity).
+        // Bottom display: AYN's ROM hardcodes launcher3 for SECONDARY_HOME and moves third-party SECONDARY_HOME
+        // intents to display 0, so launch LauncherSecondaryActivity directly on display 4 instead.
         val r = if (comp != null) {
-            Priv.sh("am start --display $d -f 0x10200000 -n '$comp'")
+            if (d == TOP) {
+                Priv.sh("am start --display $d -a android.intent.action.MAIN -c $cat -f 0x10200000 -n '$comp'")
+            } else {
+                Priv.sh("am start --display $d -f 0x10200000 -n '$comp'")
+            }
         } else {
             Priv.sh("am start --display $d -a android.intent.action.MAIN -c $cat -f 0x10200000")
         }
@@ -309,6 +317,26 @@ object AynActions {
         }
         PipFix.nudge()
         if (display != null) Feedback.show(ctx, FeedbackType.HOME, "Home: ${name(d)}", d == TOP, d)
+    }
+
+    // Replaces stock Quickstep SecondaryDisplayLauncher on display 4 when ThorUtil Home is active.
+    // Only triggers if SecondaryDisplayLauncher actually holds bottom focus so BDSA/Odin/apps are untouched.
+    fun ensureBottomHomeIfQuickstep(ctx: Context): Boolean {
+        if (!Prefs.launcherHome(ctx)) return false
+        val focus = Priv.sh("dumpsys window displays | grep -E 'Display: mDisplayId=|mCurrentFocus='").out
+        var d = -1
+        var quickstepBottom = false
+        for (line in focus.lines()) {
+            Regex("mDisplayId=(\\d+)").find(line)?.let { d = it.groupValues[1].toInt() }
+            if (d == BOTTOM && line.contains("mCurrentFocus=")) {
+                quickstepBottom = line.contains("SecondaryDisplayLauncher")
+                break
+            }
+        }
+        if (!quickstepBottom) return false
+        val comp = "${ctx.packageName}/.launcher.LauncherSecondaryActivity"
+        Log.i(TAG, "bottom quickstep detected -> launching $comp on $BOTTOM")
+        return Priv.sh("am start --display $BOTTOM -f 0x10200000 -n '$comp'").code == 0
     }
 
     private fun resolveHomeComponent(ctx: Context, cat: String): String? {
@@ -378,7 +406,7 @@ object AynActions {
         return d
     }
 
-    data class Task(val rootId: Int, val display: Int, val component: String)
+    data class Task(val rootId: Int, val display: Int, val component: String, val visible: Boolean = false)
 
     // Standard (non-home) root tasks in z-order, top first, per `am stack list`.
     fun tasks(): List<Task> {
@@ -400,7 +428,12 @@ object AynActions {
                 standard = ACT_STANDARD.containsMatchIn(line) && !line.contains("mWindowingMode=pinned")
             }
             val t = task.find(line) ?: continue
-            if (standard && root >= 0 && res.none { it.rootId == root }) res.add(Task(root, display, t.groupValues[1]))
+            if (!line.contains("topActivity=")) continue
+            val comp = t.groupValues[1]
+            if (RecentsTasks.isHomeComponent(comp)) continue
+            if (standard && root >= 0 && res.none { it.rootId == root }) {
+                res.add(Task(root, display, comp, visible = line.contains("visible=true")))
+            }
         }
         return res
     }
@@ -436,8 +469,11 @@ object AynActions {
     }
 
     fun prevApp(display: Int): Boolean {
-        val prev = tasks().filter { it.display == display }.getOrNull(1) ?: return false
-        val comp = prev.component.filter { it.isLetterOrDigit() || it in "._/$" }
+        val list = tasks().filter { it.display == display }
+        // If an app is currently visible on this display, switch to the previous one behind it;
+        // if we are on Home (no non-home app visible), reopen the most recent app like Quickstep.
+        val target = if (list.firstOrNull()?.visible == true) list.getOrNull(1) else list.firstOrNull()
+        val comp = target?.component?.filter { it.isLetterOrDigit() || it in "._/$" } ?: return false
         return Priv.sh("am start --display $display -f 0x10200000 -n '$comp'").code == 0
     }
 }

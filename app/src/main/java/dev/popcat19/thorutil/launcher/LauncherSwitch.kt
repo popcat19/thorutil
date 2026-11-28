@@ -6,8 +6,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 import dev.popcat19.thorutil.Bg
+import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
+import dev.popcat19.thorutil.ayn.AynActions
 
 // Enable/disable is fully revertable: enabling records the current default Home, disabling
 // restores it (set-home-activity), disables both ThorUtil home activities and returns Home.
@@ -27,6 +29,8 @@ object LauncherSwitch {
         Prefs.setLauncherHome(app, on)
         if (on) {
             applyComponents(app, true)
+            KeeperService.sync(app)
+            Bg.post { AynActions.ensureBottomHomeIfQuickstep(app) }
         } else {
             Bg.post { restore(app) }
         }

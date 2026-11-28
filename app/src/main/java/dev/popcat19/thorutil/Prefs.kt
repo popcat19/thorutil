@@ -56,6 +56,7 @@ object Prefs {
     private const val LAUNCHER_TAGS = "launcher_tags"
     private const val LAUNCHER_PREV_HOME = "launcher_prev_home"
     private const val LAUNCHER_IME_DISMISS = "launcher_ime_dismiss"
+    private const val LAUNCHER_USAGE = "launcher_usage"
     private const val RECENTS_LOCKED_PKGS = "recents_locked_pkgs"
     private const val AUTOLAUNCH_APPS = "autolaunch_apps"
     private const val CHANGELOG_SEEN = "changelog_seen"
@@ -239,6 +240,9 @@ object Prefs {
 
     fun launcherImeDismiss(ctx: Context) = sp(ctx).getBoolean(LAUNCHER_IME_DISMISS, false)
     fun setLauncherImeDismiss(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(LAUNCHER_IME_DISMISS, v).apply()
+
+    fun launcherUsage(ctx: Context): String = sp(ctx).getString(LAUNCHER_USAGE, "{}") ?: "{}"
+    fun setLauncherUsage(ctx: Context, v: String) = sp(ctx).edit().putString(LAUNCHER_USAGE, v).apply()
 
     fun recentsLockedPackages(ctx: Context): Set<String> {
         val raw = sp(ctx).getString(RECENTS_LOCKED_PKGS, "") ?: ""

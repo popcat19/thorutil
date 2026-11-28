@@ -33,7 +33,7 @@ fun LauncherCard(epoch: Int) {
             Text("Gamepad home screen", style = MaterialTheme.typography.titleMedium)
             SwitchRow(
                 title = "ThorUtil home",
-                subtitle = "Clock, app search and a D-pad navigable app grid on each display. Makes ThorUtil selectable as a Home app; pick it in the system Home picker to use it.",
+                subtitle = "Clock, app search, favorites, frequent apps row, and a D-pad navigable app grid on each display. Makes ThorUtil selectable as a Home app; pick it in the system Home picker to use it.",
                 checked = enabled,
             ) { on ->
                 enabled = on

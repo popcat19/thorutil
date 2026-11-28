@@ -14,6 +14,8 @@ data class LauncherApp(
     val icon: Drawable,
 )
 
+data class FuzzyMatch(val score: Int, val indices: IntArray)
+
 object LauncherApps {
     fun load(ctx: Context): List<LauncherApp> {
         val pm = ctx.packageManager
@@ -30,34 +32,67 @@ object LauncherApps {
         return out.sortedBy { it.label.lowercase() }
     }
 
-    // Subsequence match: substring, prefix, consecutive and word-start hits score higher. Null = no match.
-    fun score(label: String, query: String): Int? {
+    // Subsequence match with matched char indices for highlight spans.
+    // Prefix and contiguous word/substring hits score highest. Null = no match.
+    fun match(label: String, query: String): FuzzyMatch? {
         val q = query.lowercase().trim()
-        if (q.isEmpty()) return 0
+        if (q.isEmpty()) return FuzzyMatch(0, IntArray(0))
         val l = label.lowercase()
-        if (l.startsWith(q)) return 2000 - l.length
-        var s = if (l.contains(q)) 50 else 0
+        val sub = l.indexOf(q)
+        if (sub >= 0) {
+            val idx = IntArray(q.length) { sub + it }
+            val s = if (sub == 0) {
+                2000 - l.length
+            } else {
+                val wordStart = l[sub - 1] == ' ' || l[sub - 1] == '-' || l[sub - 1] == '_' || l[sub - 1] == '.'
+                (if (wordStart) 950 else 750) - sub
+            }
+            return FuzzyMatch(s, idx)
+        }
+        val idx = IntArray(q.length)
+        var s = 0
         var from = 0
         var prev = -2
-        for (c in q) {
-            val i = l.indexOf(c, from)
+        for (k in q.indices) {
+            val i = l.indexOf(q[k], from)
             if (i < 0) return null
+            idx[k] = i
             s += if (i == prev + 1) 8 else 1
-            if (i == 0 || l[i - 1] == ' ') s += 6
+            if (i == 0 || l[i - 1] == ' ' || l[i - 1] == '-' || l[i - 1] == '_' || l[i - 1] == '.') s += 6
             prev = i
             from = i + 1
         }
-        return s
+        return FuzzyMatch(s, idx)
     }
 
-    fun filter(apps: List<LauncherApp>, query: String): List<LauncherApp> {
+    // Matches label first, falling back to package name (lower score, no label highlights).
+    fun matchApp(label: String, pkg: String, query: String): FuzzyMatch? {
+        match(label, query)?.let { return it }
+        val q = query.lowercase().trim()
+        if (q.isEmpty()) return FuzzyMatch(0, IntArray(0))
+        val pm = match(pkg, q) ?: return null
+        return FuzzyMatch((pm.score / 4) - 200, IntArray(0))
+    }
+
+    fun score(label: String, query: String): Int? = match(label, query)?.score
+
+    fun filter(
+        apps: List<LauncherApp>,
+        query: String,
+        usageScores: Map<String, Double> = emptyMap(),
+    ): List<LauncherApp> {
         if (query.isBlank()) return apps
-        return apps.mapNotNull { a -> score(a.label, query)?.let { a to it } }
-            .sortedWith(compareByDescending<Pair<LauncherApp, Int>> { it.second }.thenBy { it.first.label.lowercase() })
+        return apps.mapNotNull { a -> matchApp(a.label, a.pkg, query)?.let { a to it.score } }
+            .sortedWith(
+                compareByDescending<Pair<LauncherApp, Int>> { it.second }
+                    .thenByDescending { usageScores[it.first.pkg] ?: 0.0 }
+                    .thenBy { it.first.label.lowercase() },
+            )
             .map { it.first }
     }
 
-    fun launch(app: LauncherApp, display: Int) {
+    fun launch(app: LauncherApp, display: Int, ctx: Context? = null) {
+        if (ctx != null) LauncherUsage.record(ctx, app.pkg)
         val comp = app.component.flattenToShortString().filter { it.isLetterOrDigit() || it in "._/$" }
         Bg.post { Priv.sh("am start --display $display -f 0x10200000 -n '$comp'") }
     }

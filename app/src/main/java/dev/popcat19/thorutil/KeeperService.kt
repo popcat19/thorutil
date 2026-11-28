@@ -20,6 +20,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
+import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
 import dev.popcat19.thorutil.recents.RecentsOverlay
@@ -42,6 +43,7 @@ class KeeperService : Service() {
     private val enforceLate = Runnable { enforce("screen-late") }
     private val imeRebind = Runnable { rebindIme("trigger") }
     private val imeRebindSettle = Runnable { rebindIme("settle") }
+    private val bottomHomeCheck = Runnable { AynActions.ensureBottomHomeIfQuickstep(this) }
     private val fanModeChange = Runnable { FanDaemon.onModeChanged(this) }
     private var lastRot = ""
     private var watchTick = 0
@@ -201,6 +203,10 @@ class KeeperService : Service() {
         secondResumeObserver = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
                 PipFix.nudge(300)
+                if (Prefs.launcherHome(this@KeeperService)) {
+                    handler.removeCallbacks(bottomHomeCheck)
+                    handler.postDelayed(bottomHomeCheck, 150)
+                }
                 if (!Prefs.imeRebindFix(this@KeeperService)) return
                 handler.removeCallbacks(imeRebind)
                 handler.postDelayed(imeRebind, 500)
@@ -234,7 +240,7 @@ class KeeperService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        handler.post { enforce("start"); syncLock("start") }
+        handler.post { enforce("start"); syncLock("start"); AynActions.ensureBottomHomeIfQuickstep(this) }
         val rot = Prefs.rotation(this)
         Rotation.apply(this, rot)
         handler.post { Rotation.syncForceLandscape(this, rot) }
@@ -245,7 +251,12 @@ class KeeperService : Service() {
         // Boot: Shizuku can come up after us, so retry a few times once per service lifetime.
         if (!bootRetriesScheduled) {
             bootRetriesScheduled = true
-            for (delay in longArrayOf(5000, 15000, 30000)) handler.postDelayed({ enforce("boot") }, delay)
+            for (delay in longArrayOf(5000, 15000, 30000)) {
+                handler.postDelayed({
+                    enforce("boot")
+                    AynActions.ensureBottomHomeIfQuickstep(this)
+                }, delay)
+            }
             val interactive = getSystemService(PowerManager::class.java).isInteractive
             if (Prefs.fanManaged(this)) handler.post { FanDaemon.setScreenOff(!interactive) }
             if (Prefs.perfAdaptive(this)) handler.post { PerfDaemon.setScreenOff(!interactive) }
@@ -333,7 +344,8 @@ class KeeperService : Service() {
             Prefs.lockSuspend(ctx) || Prefs.rotation(ctx) != RotationMode.AUTO ||
             Prefs.rotationHint(ctx) || Prefs.pipFixMode(ctx) != PipFixMode.OFF ||
             Prefs.volumeLink(ctx) || Prefs.daemonOnBoot(ctx) ||
-            Prefs.fanManaged(ctx) || Prefs.perfAdaptive(ctx) || AutoLaunch.hasKeepAlive(ctx)
+            Prefs.fanManaged(ctx) || Prefs.perfAdaptive(ctx) || Prefs.launcherHome(ctx) ||
+            AutoLaunch.hasKeepAlive(ctx)
 
         fun sync(ctx: Context) {
             val i = Intent(ctx, KeeperService::class.java)

@@ -25,6 +25,7 @@ enum class PromptGlyph(
     DPAD("D-pad", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
     START("Start", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
     SELECT("Select", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
+    L2L3("L2/L3", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
     R2R3("R2/R3", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
 }
 

@@ -54,5 +54,39 @@ object LauncherStore {
         Prefs.setLauncherTags(ctx, o.toString())
     }
 
+    // Keeps up to 48 entries; exponential half-life decay + recency boost.
+    fun recordLaunch(ctx: Context, pkg: String) {
+        if (pkg.isBlank()) return
+        val now = System.currentTimeMillis()
+        val o = runCatching { JSONObject(Prefs.launcherUsage(ctx)) }.getOrElse { JSONObject() }
+        val prev = o.optJSONObject(pkg)
+        val prevCount = prev?.optInt("c", 0) ?: 0
+        o.put(pkg, JSONObject().put("c", prevCount + 1).put("t", now))
+        if (o.length() > 48) {
+            val entries = ArrayList<Pair<String, Long>>(o.length())
+            for (k in o.keys()) entries.add(k to (o.optJSONObject(k)?.optLong("t", 0L) ?: 0L))
+            entries.sortByDescending { it.second }
+            val trimmed = JSONObject()
+            for ((k, _) in entries.take(48)) o.optJSONObject(k)?.let { trimmed.put(k, it) }
+            Prefs.setLauncherUsage(ctx, trimmed.toString())
+        } else {
+            Prefs.setLauncherUsage(ctx, o.toString())
+        }
+    }
+
+    fun localUsage(ctx: Context): Map<String, Pair<Int, Long>> {
+        val raw = Prefs.launcherUsage(ctx)
+        if (raw.isBlank() || raw == "{}") return emptyMap()
+        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyMap()
+        val out = HashMap<String, Pair<Int, Long>>(o.length())
+        for (k in o.keys()) {
+            val e = o.optJSONObject(k) ?: continue
+            val c = e.optInt("c", 0)
+            val t = e.optLong("t", 0L)
+            if (c > 0 || t > 0L) out[k] = c to t
+        }
+        return out
+    }
+
     fun allTags(tags: Map<String, Set<String>>): List<String> = tags.values.flatten().toSortedSet().toList()
 }

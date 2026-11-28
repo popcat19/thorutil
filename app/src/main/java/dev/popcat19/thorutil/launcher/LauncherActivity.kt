@@ -2,48 +2,106 @@ package dev.popcat19.thorutil.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.GridView
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import androidx.core.widget.doAfterTextChanged
 import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.R
+import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.recents.ActionPrompt
 import dev.popcat19.thorutil.recents.PromptFlowLayout
 import dev.popcat19.thorutil.recents.PromptGlyph
 import dev.popcat19.thorutil.recents.RecentsPrompts
+import dev.popcat19.thorutil.recents.RecentsSearch
+import dev.popcat19.thorutil.recents.RecentsTask
+import dev.popcat19.thorutil.recents.RecentsTasks
+import java.util.EnumMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import kotlin.math.max
 
 open class LauncherActivity : Activity() {
     private var all: List<LauncherApp> = emptyList()
     private var shown: List<LauncherApp> = emptyList()
+    private var usageScores: Map<String, Double> = emptyMap()
+    private var favApps: List<LauncherApp> = emptyList()
+    private var freqApps: List<LauncherApp> = emptyList()
+    private var visibleTasks: List<RecentsTask> = emptyList()
+    private var display = 0
+
+    @Volatile private var imeUp = false
+    @Volatile private var imeActive = false
+    private var imeWasVisible = false
+
+    // Two-level stratified navigation: parent bento cards first, then strict-scope inner contents.
+    @Volatile private var navLevel = NavLevel.CARDS
+    private var selectedCard = BentoCard.FAVORITES
+    private val innerIndex = EnumMap<BentoCard, Int>(BentoCard::class.java).apply {
+        put(BentoCard.MEDIA, 1) // Default to Play/Pause when entering Media.
+    }
+
+    private lateinit var rootView: LinearLayout
+    private lateinit var stripScroll: HorizontalScrollView
+    private lateinit var leftPane: ScrollView
+    private lateinit var midPane: ScrollView
+    private lateinit var rightCard: LinearLayout
     private lateinit var grid: GridView
     private lateinit var search: EditText
-    private var display = 0
-    @Volatile private var imeUp = false
-    private var favApps: List<LauncherApp> = emptyList()
-    private lateinit var favRow: LinearLayout
-    private lateinit var favScroll: HorizontalScrollView
-    private lateinit var favLabel: TextView
-    private lateinit var mediaBox: LinearLayout
+    private lateinit var searchBox: LinearLayout
+    private lateinit var searchClearBtn: ImageButton
+    private lateinit var footer: PromptFlowLayout
+
+    private lateinit var favCard: LinearLayout
+    private lateinit var favHeader: TextView
+    private lateinit var favGrid: LinearLayout
+    private lateinit var freqCard: LinearLayout
+    private lateinit var freqHeader: TextView
+    private lateinit var freqGrid: LinearLayout
+    private lateinit var mediaCard: LinearLayout
+    private lateinit var mediaHeader: TextView
     private lateinit var mediaTitle: TextView
     private lateinit var mediaBtns: List<ImageView>
+    private lateinit var tasksCard: LinearLayout
+    private lateinit var tasksHeader: TextView
+    private lateinit var tasksList: LinearLayout
+    private lateinit var appsHeader: TextView
+
+    private var favCells: List<View> = emptyList()
+    private var freqCells: List<View> = emptyList()
+    private var taskRows: List<View> = emptyList()
+
     private var mediaOk = false
-    private val mediaHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var mediaPlaying = false
+    private var mediaHoldUntil = 0L
+    private var stickDir: NavDir? = null
+    private val mediaHandler = Handler(Looper.getMainLooper())
+    // Separate thread so transport commands never queue behind app loading or shell calls on Bg.
+    private val mediaExec = Executors.newSingleThreadExecutor()
     private val mediaPoll = object : Runnable {
         override fun run() {
             mediaRefresh()
@@ -52,18 +110,84 @@ open class LauncherActivity : Activity() {
     }
 
     companion object {
-        private val live = java.util.concurrent.ConcurrentHashMap<Int, LauncherActivity>()
+        private val live = ConcurrentHashMap<Int, LauncherActivity>()
+        private const val COL_GAP_DP = 10
+        private const val CARD_RADIUS_DP = 14
+        private const val CARD_BG = 0xE6141820.toInt()
+        private const val CARD_BG_SELECTED = 0xEE182336.toInt()
+        private const val CARD_BG_ACTIVE = 0xEB151D2B.toInt()
+        private const val CARD_STROKE = 0x22FFFFFF
+        private const val CARD_STROKE_ACTIVE = 0x8860A5FA.toInt()
+        private const val ACCENT = 0xFF60A5FA.toInt()
+        private const val HEADER_REST = 0x99CBD5E1.toInt()
+        private const val HEADER_SELECTED = 0xFF93C5FD.toInt()
+        private const val ITEM_REST_BG = 0x10FFFFFF
+        private const val ITEM_SELECTED_BG = 0x383B82F6
 
-        // True when the home on that display had the keyboard up and closed it, so Back must not propagate.
+        // Consumes pad Back when IME is open, search has text, or navigation is stratified inside a card.
         fun consumeBack(display: Int): Boolean {
             val a = live[display] ?: return false
-            if (!a.imeUp) return false
-            a.runOnUiThread { a.dismissIme() }
+            val hasWork = a.imeUp || a.imeActive || a.navLevel == NavLevel.INSIDE || a.hasSearchQuery()
+            if (!hasWork) return false
+            a.runOnUiThread { a.handleBack() }
             return true
+        }
+
+        fun refreshTasksIfLive(tasks: List<RecentsTask>) {
+            for (a in live.values) {
+                a.runOnUiThread { a.renderTasks(tasks) }
+            }
         }
     }
 
+    private fun hasSearchQuery(): Boolean = ::search.isInitialized && search.text.isNotEmpty()
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun favCols(): Int = if (display == AynActions.BOTTOM) 3 else 4
+
+    private fun View.noFocus() {
+        isFocusable = false
+        isFocusableInTouchMode = false
+        defaultFocusHighlightEnabled = false
+    }
+
+    private fun cardBg(bg: Int = CARD_BG, stroke: Int = CARD_STROKE, strokeDp: Int = 1, radiusDp: Int = CARD_RADIUS_DP) =
+        GradientDrawable().apply {
+            setColor(bg)
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(max(1, dp(strokeDp)), stroke)
+        }
+
+    private fun itemBg(selected: Boolean, restingBg: Int = ITEM_REST_BG, radiusDp: Int = 10) =
+        GradientDrawable().apply {
+            setColor(if (selected) ITEM_SELECTED_BG else restingBg)
+            cornerRadius = dp(radiusDp).toFloat()
+            if (selected) setStroke(max(1, dp(2)), ACCENT)
+        }
+
+    private fun sectionLabel(title: String): TextView = TextView(this).apply {
+        text = title.uppercase()
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        setTextColor(HEADER_REST)
+        typeface = Typeface.DEFAULT_BOLD
+        letterSpacing = 0.08f
+        noFocus()
+        setPadding(dp(2), 0, 0, dp(6))
+    }
+
+    private fun bentoCard(bottomMarginDp: Int = 0): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = cardBg()
+        noFocus()
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            if (bottomMarginDp > 0) bottomMargin = dp(bottomMarginDp)
+        }
+    }
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = shown.size
@@ -73,19 +197,34 @@ open class LauncherActivity : Activity() {
             val row = (v as? LinearLayout) ?: LinearLayout(this@LauncherActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(4), dp(8), dp(4), dp(8))
-                addView(ImageView(context).apply { layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) })
+                noFocus()
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+                addView(ImageView(context).apply {
+                    noFocus()
+                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { bottomMargin = dp(4) }
+                })
                 addView(TextView(context).apply {
                     gravity = Gravity.CENTER
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    textSize = 11f
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     setTextColor(Color.WHITE)
+                    noFocus()
                 })
             }
             val a = shown[i]
+            val q = search.text.toString()
+            val match = if (q.isNotBlank()) LauncherApps.matchApp(a.label, a.pkg, q) else null
             (row.getChildAt(0) as ImageView).setImageDrawable(a.icon)
-            (row.getChildAt(1) as TextView).text = a.label
+            (row.getChildAt(1) as TextView).text = if (match != null && match.indices.isNotEmpty()) {
+                RecentsSearch.highlightLabel(a.label, match.indices)
+            } else {
+                a.label
+            }
+            val isSelected = navLevel == NavLevel.INSIDE &&
+                selectedCard == BentoCard.ALL_APPS &&
+                innerIdx(BentoCard.ALL_APPS) == i
+            row.background = itemBg(selected = isSelected, restingBg = 0x00000000)
             return row
         }
     }
@@ -94,165 +233,325 @@ open class LauncherActivity : Activity() {
         super.onCreate(b)
         @Suppress("DEPRECATION")
         display = windowManager.defaultDisplay.displayId
-        val root = LinearLayout(this).apply {
+
+        val dm = resources.displayMetrics
+        val padH = dp(16)
+        val availW = (dm.widthPixels - padH * 2).coerceAtLeast(dp(360))
+        val colGap = dp(COL_GAP_DP)
+        // Niri-style 2-pane viewport with horizontal scrolling strip:
+        // Left (Clock+Media+Running) + Mid (Favorites+Frequent) fill the first viewport with a subtle
+        // edge peek of Right (Search+All Apps).
+        val leftColW = (availW * 0.39f).toInt().coerceIn(dp(230), dp(410))
+        val midColW = (availW - leftColW - colGap - dp(20)).coerceIn(dp(260), dp(530))
+        val rightColW = (availW * 0.56f).toInt().coerceIn(dp(340), dp(620))
+
+        rootView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xF0080B10.toInt())
-            setPadding(dp(24), dp(20), dp(24), dp(12))
+            setBackgroundColor(0xF5080B10.toInt())
+            setPadding(padH, dp(12), padH, dp(8))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            defaultFocusHighlightEnabled = false
         }
-        val clockCol = LinearLayout(this).apply {
+
+        // Column 0: Clock + Media + Running Tasks.
+        val leftInner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            noFocus()
+        }
+        val clockCard = bentoCard(bottomMarginDp = 10).apply {
             addView(TextClock(context).apply {
                 format12Hour = "h:mm"
                 format24Hour = "H:mm"
-                textSize = 44f
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
+                typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
+                noFocus()
             })
             addView(TextClock(context).apply {
                 format12Hour = "EEEE, MMM d"
                 format24Hour = "EEEE, MMM d"
-                textSize = 14f
-                setTextColor(0xB3FFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(0xB3CBD5E1.toInt())
+                noFocus()
             })
         }
+        leftInner.addView(clockCard)
+
+        mediaHeader = sectionLabel("Media")
         mediaTitle = TextView(this).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            textSize = 12f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(Color.WHITE)
-            isFocusable = true
-            background = focusBg()
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            noFocus()
+            setPadding(dp(6), dp(4), dp(6), dp(4))
             setOnClickListener {
+                selectCardAndEnter(BentoCard.MEDIA, 0)
                 if (!mediaOk) LauncherMedia.openListenerSettings(this@LauncherActivity) else mediaAct(true) { LauncherMedia.playPause(it) }
             }
         }
         mediaBtns = listOf(
-            mediaBtn(R.drawable.ic_media_prev) { LauncherMedia.previous(it) },
-            mediaBtn(R.drawable.ic_media_play, true) { LauncherMedia.playPause(it) },
-            mediaBtn(R.drawable.ic_media_next) { LauncherMedia.next(it) },
+            mediaBtn(0, R.drawable.ic_media_prev) { LauncherMedia.previous(it) },
+            mediaBtn(1, R.drawable.ic_media_play, true) { LauncherMedia.playPause(it) },
+            mediaBtn(2, R.drawable.ic_media_next) { LauncherMedia.next(it) },
         )
-        mediaBox = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        mediaCard = bentoCard(bottomMarginDp = 10).apply {
             visibility = View.GONE
+            setOnClickListener { selectCardAndEnter(BentoCard.MEDIA) }
+            addView(mediaHeader)
             addView(mediaTitle)
-            for (b in mediaBtns) addView(b)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(16) }
-        }
-        root.addView(
-            LinearLayout(this).apply {
+            addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(clockCol)
-                addView(mediaBox)
-            },
-        )
-        search = EditText(this).apply {
-            hint = "Search apps"
-            isSingleLine = true
-            setTextColor(Color.WHITE)
-            setHintTextColor(0x80FFFFFF.toInt())
-            background = GradientDrawable().apply {
-                setColor(0x22FFFFFF)
-                cornerRadius = dp(14).toFloat()
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                noFocus()
+                setPadding(0, dp(4), 0, 0)
+                for (btn in mediaBtns) addView(btn)
+            })
+        }
+        leftInner.addView(mediaCard)
+
+        tasksHeader = sectionLabel("Running")
+        tasksList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            noFocus()
+        }
+        tasksCard = bentoCard().apply {
+            setOnClickListener { if (visibleTasks.isNotEmpty()) selectCardAndEnter(BentoCard.RUNNING) }
+            addView(tasksHeader)
+            addView(tasksList)
+        }
+        leftInner.addView(tasksCard)
+
+        leftPane = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            noFocus()
+            addView(leftInner)
+            layoutParams = LinearLayout.LayoutParams(leftColW, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                marginEnd = colGap
             }
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
-            doAfterTextChanged { applyFilter() }
-            setOnEditorActionListener { _, _, _ ->
-                shown.firstOrNull()?.let { launchApp(it) }
-                true
+        }
+
+        // Column 1: Favorites + Frequent bento cards.
+        val midInner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            noFocus()
+        }
+        favHeader = sectionLabel("Favorites")
+        favGrid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            noFocus()
+        }
+        favCard = bentoCard(bottomMarginDp = 10).apply {
+            visibility = View.GONE
+            setOnClickListener { if (favApps.isNotEmpty()) selectCardAndEnter(BentoCard.FAVORITES) }
+            addView(favHeader)
+            addView(favGrid)
+        }
+        midInner.addView(favCard)
+
+        freqHeader = sectionLabel("Frequent")
+        freqGrid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            noFocus()
+        }
+        freqCard = bentoCard().apply {
+            visibility = View.GONE
+            setOnClickListener { if (freqApps.isNotEmpty()) selectCardAndEnter(BentoCard.FREQUENT) }
+            addView(freqHeader)
+            addView(freqGrid)
+        }
+        midInner.addView(freqCard)
+
+        midPane = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            noFocus()
+            addView(midInner)
+            layoutParams = LinearLayout.LayoutParams(midColW, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                marginEnd = colGap
             }
+        }
+
+        // Column 2: Inline fuzzel-style search + All Apps grid.
+        rightCard = bentoCard().apply {
+            setOnClickListener { selectCardAndEnter(BentoCard.ALL_APPS) }
+            layoutParams = LinearLayout.LayoutParams(rightColW, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        searchBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            noFocus()
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+            setOnClickListener { enterSearchWithIme() }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(16); bottomMargin = dp(12) }
+            ).apply { bottomMargin = dp(8) }
         }
-        root.addView(search)
+        searchBox.addView(TextView(this).apply {
+            text = ">"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(ACCENT)
+            typeface = Typeface.MONOSPACE
+            noFocus()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(7) }
+        })
+        search = object : EditText(this) {
+            override fun onKeyPreIme(keyCode: Int, event: KeyEvent?): Boolean {
+                if (keyCode == KeyEvent.KEYCODE_BACK && event?.action == KeyEvent.ACTION_UP && (imeActive || imeUp)) {
+                    dismissIme()
+                    return true
+                }
+                return super.onKeyPreIme(keyCode, event)
+            }
+        }.apply {
+            hint = "Search apps (Y / type)"
+            isSingleLine = true
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(Color.WHITE)
+            setHintTextColor(0x78FFFFFF)
+            background = null
+            setPadding(0, 0, 0, 0)
+            noFocus()
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setOnClickListener { enterSearchWithIme() }
+            doAfterTextChanged { ed ->
+                val q = ed?.toString() ?: ""
+                searchClearBtn.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
+                innerIndex[BentoCard.ALL_APPS] = 0
+                applyFilter()
+                if (q.isNotEmpty()) {
+                    selectedCard = BentoCard.ALL_APPS
+                    navLevel = NavLevel.INSIDE
+                    updateSelectionVisuals(scrollToActive = true)
+                }
+            }
+            setOnEditorActionListener { _, _, _ ->
+                shown.getOrNull(innerIdx(BentoCard.ALL_APPS))?.let { launchApp(it) }
+                true
+            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        searchBox.addView(search)
+        searchClearBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_pip_close)
+            imageTintList = ColorStateList.valueOf(0xCCFFFFFF.toInt())
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x1EFFFFFF)
+            }
+            val p = dp(4)
+            setPadding(p, p, p, p)
+            contentDescription = "Clear search"
+            visibility = View.GONE
+            noFocus()
+            setOnClickListener {
+                search.text.clear()
+                dismissIme()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(6) }
+        }
+        searchBox.addView(searchClearBtn)
+        updateSearchStyle()
+        rightCard.addView(searchBox)
+
+        appsHeader = sectionLabel("All apps")
+        rightCard.addView(appsHeader)
+
         grid = GridView(this).apply {
             numColumns = GridView.AUTO_FIT
-            columnWidth = dp(100)
-            verticalSpacing = dp(6)
+            columnWidth = dp(88)
+            verticalSpacing = dp(4)
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
-            defaultFocusHighlightEnabled = false
-            selector = GradientDrawable().apply {
-                setColor(0x38FFFFFF)
-                cornerRadius = dp(12).toFloat()
-            }
-            val activeSel = selector
-            setOnFocusChangeListener { _, has ->
-                selector = if (has) activeSel else android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-            }
+            noFocus()
+            selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             adapter = this@LauncherActivity.adapter
-            setOnItemClickListener { _, _, i, _ -> shown.getOrNull(i)?.let { launchApp(it) } }
+            setOnItemClickListener { _, _, i, _ ->
+                selectCardAndEnter(BentoCard.ALL_APPS, i)
+                shown.getOrNull(i)?.let { launchApp(it) }
+            }
             setOnItemLongClickListener { _, _, i, _ ->
+                selectCardAndEnter(BentoCard.ALL_APPS, i)
                 shown.getOrNull(i)?.let { showMenu(it) }
                 true
             }
             setOnTouchListener { _, ev ->
-                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-                    if (search.hasFocus()) dismissIme()
-                    if (this@LauncherActivity.display == dev.popcat19.thorutil.ayn.AynActions.BOTTOM) LauncherIme.dismissOther(this@LauncherActivity)
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    if (imeActive || imeUp) dismissIme()
+                    if (this@LauncherActivity.display == AynActions.BOTTOM) LauncherIme.dismissOther(this@LauncherActivity)
                 }
                 false
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        favRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        favScroll = HorizontalScrollView(this).apply {
+        rightCard.addView(grid)
+
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            noFocus()
+            addView(leftPane)
+            addView(midPane)
+            addView(rightCard)
+        }
+        stripScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            visibility = View.GONE
-            addView(favRow)
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            isFillViewport = true
+            noFocus()
+            addView(strip)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        favLabel = TextView(this).apply {
-            text = "Favorites"
-            textSize = 11f
-            setTextColor(0x99FFFFFF.toInt())
-            visibility = View.GONE
-            setPadding(dp(4), 0, 0, dp(4))
+        rootView.addView(stripScroll)
+
+        footer = PromptFlowLayout(this, dp(12), dp(4)).apply {
+            setPadding(0, dp(6), 0, 0)
+            noFocus()
         }
-        root.addView(favLabel)
-        root.addView(favScroll)
-        root.addView(grid)
-        val footer = PromptFlowLayout(this, dp(14), dp(4)).apply {
-            setPadding(0, dp(8), 0, 0)
-            for (p in listOf(
-                ActionPrompt(PromptGlyph.A, "Open"),
-                ActionPrompt(PromptGlyph.X, "Options"),
-                ActionPrompt(PromptGlyph.Y, "Search"),
-                ActionPrompt(PromptGlyph.B, "Clear"),
-            )) addView(
-                RecentsPrompts.buildPromptChip(context, p).apply {
-                    setPadding(dp(8), dp(8), dp(8), dp(8))
-                    setOnClickListener { onPrompt(p.label) }
-                },
-            )
-        }
-        root.addView(footer)
-        setContentView(root)
-        root.setOnClickListener { if (search.hasFocus() || imeUp) dismissIme() }
-        root.isFocusable = false
-        root.isFocusableInTouchMode = false
-        root.defaultFocusHighlightEnabled = false
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            imeUp = insets.isVisible(android.view.WindowInsets.Type.ime())
+        rootView.addView(footer)
+        setContentView(rootView)
+
+        rootView.setOnClickListener { if (imeActive || imeUp) dismissIme() }
+        rootView.setOnApplyWindowInsetsListener { v, insets ->
+            val vis = insets.isVisible(android.view.WindowInsets.Type.ime())
+            imeUp = vis
+            if (vis) {
+                imeWasVisible = true
+            } else if (imeWasVisible && imeActive) {
+                imeWasVisible = false
+                dismissIme()
+            }
             v.onApplyWindowInsets(insets)
         }
-        grid.requestFocus()
+        rootView.requestFocus()
+        updateFooter()
     }
 
     override fun onResume() {
         super.onResume()
         live[display] = this
-        search.text.clear()
+        if (search.text.isNotEmpty()) search.text.clear()
+        dismissIme()
+        navLevel = NavLevel.CARDS
         mediaHandler.removeCallbacks(mediaPoll)
         mediaHandler.post(mediaPoll)
         Bg.post {
             val list = LauncherApps.load(applicationContext)
+            val scores = LauncherUsage.scores(applicationContext)
+            val tasks = RecentsTasks.query(applicationContext)
             runOnUiThread {
                 all = list
+                usageScores = scores
+                renderTasks(tasks)
                 applyFilter()
+                selectedCard = LauncherNav.initialCard(availableCards())
+                navLevel = NavLevel.CARDS
+                updateSelectionVisuals(scrollToActive = true)
             }
         }
     }
@@ -260,93 +559,437 @@ open class LauncherActivity : Activity() {
     override fun onPause() {
         if (live[display] === this) live.remove(display)
         imeUp = false
+        imeActive = false
         mediaHandler.removeCallbacks(mediaPoll)
         super.onPause()
     }
 
+    private fun availableCards(): Set<BentoCard> {
+        val out = HashSet<BentoCard>(5)
+        if (mediaCard.visibility == View.VISIBLE) out.add(BentoCard.MEDIA)
+        if (visibleTasks.isNotEmpty()) out.add(BentoCard.RUNNING)
+        if (favApps.isNotEmpty()) out.add(BentoCard.FAVORITES)
+        if (freqApps.isNotEmpty()) out.add(BentoCard.FREQUENT)
+        out.add(BentoCard.ALL_APPS)
+        return out
+    }
+
+    private fun cardItemCount(card: BentoCard): Int = when (card) {
+        BentoCard.MEDIA -> if (mediaOk) mediaBtns.size else 1
+        BentoCard.RUNNING -> visibleTasks.size
+        BentoCard.FAVORITES -> favApps.size
+        BentoCard.FREQUENT -> freqApps.size
+        BentoCard.ALL_APPS -> shown.size
+    }
+
+    private fun innerIdx(card: BentoCard): Int {
+        val count = cardItemCount(card)
+        if (count <= 0) return 0
+        val defaultIdx = if (card == BentoCard.MEDIA && mediaOk) 1 else 0
+        return (innerIndex[card] ?: defaultIdx).coerceIn(0, count - 1)
+    }
+
+    private fun setInnerIdx(card: BentoCard, idx: Int) {
+        val count = cardItemCount(card)
+        innerIndex[card] = if (count <= 0) 0 else idx.coerceIn(0, count - 1)
+    }
+
+    private fun cardView(card: BentoCard): LinearLayout = when (card) {
+        BentoCard.MEDIA -> mediaCard
+        BentoCard.RUNNING -> tasksCard
+        BentoCard.FAVORITES -> favCard
+        BentoCard.FREQUENT -> freqCard
+        BentoCard.ALL_APPS -> rightCard
+    }
+
+    private fun cardHeader(card: BentoCard): TextView = when (card) {
+        BentoCard.MEDIA -> mediaHeader
+        BentoCard.RUNNING -> tasksHeader
+        BentoCard.FAVORITES -> favHeader
+        BentoCard.FREQUENT -> freqHeader
+        BentoCard.ALL_APPS -> appsHeader
+    }
+
+    private fun columnView(col: Int): View = when (col) {
+        0 -> leftPane
+        1 -> midPane
+        else -> rightCard
+    }
+
+    private fun ensureValidSelection() {
+        val avail = availableCards()
+        if (selectedCard !in avail) {
+            selectedCard = LauncherNav.initialCard(avail)
+            navLevel = NavLevel.CARDS
+        } else if (navLevel == NavLevel.INSIDE && cardItemCount(selectedCard) == 0 && selectedCard != BentoCard.ALL_APPS) {
+            navLevel = NavLevel.CARDS
+        }
+    }
+
+    private fun selectCardAndEnter(card: BentoCard, idx: Int? = null) {
+        if (card !in availableCards()) return
+        selectedCard = card
+        if (idx != null) setInnerIdx(card, idx)
+        navLevel = NavLevel.INSIDE
+        updateSelectionVisuals(scrollToActive = true)
+    }
+
+    private fun scrollColumnIntoView(col: View) {
+        stripScroll.post {
+            val viewW = stripScroll.width
+            if (viewW <= 0) return@post
+            val curX = stripScroll.scrollX
+            val margin = dp(6)
+            if (col.left < curX) {
+                stripScroll.smoothScrollTo((col.left - margin).coerceAtLeast(0), 0)
+            } else if (col.right > curX + viewW) {
+                stripScroll.smoothScrollTo((col.right - viewW + margin).coerceAtLeast(0), 0)
+            }
+        }
+    }
+
+    private fun scrollCardVerticallyIfNeeded(card: BentoCard) {
+        val scroller = when (card.col) {
+            0 -> leftPane
+            1 -> midPane
+            else -> return
+        }
+        val target: View = if (navLevel == NavLevel.INSIDE) {
+            when (card) {
+                BentoCard.RUNNING -> taskRows.getOrNull(innerIdx(card)) ?: cardView(card)
+                BentoCard.FAVORITES -> favCells.getOrNull(innerIdx(card)) ?: cardView(card)
+                BentoCard.FREQUENT -> freqCells.getOrNull(innerIdx(card)) ?: cardView(card)
+                else -> cardView(card)
+            }
+        } else {
+            cardView(card)
+        }
+        scroller.post {
+            val rect = android.graphics.Rect(0, 0, target.width, target.height)
+            scroller.offsetDescendantRectToMyCoords(target, rect)
+            val curY = scroller.scrollY
+            val h = scroller.height
+            if (h <= 0) return@post
+            val pad = dp(8)
+            if (rect.top < curY + pad) {
+                scroller.smoothScrollTo(0, (rect.top - pad).coerceAtLeast(0))
+            } else if (rect.bottom > curY + h - pad) {
+                scroller.smoothScrollTo(0, (rect.bottom - h + pad).coerceAtLeast(0))
+            }
+        }
+    }
+
+    private fun updateSelectionVisuals(scrollToActive: Boolean = false) {
+        ensureValidSelection()
+
+        for (card in BentoCard.entries) {
+            val view = cardView(card)
+            val header = cardHeader(card)
+            val isTarget = card == selectedCard
+            when {
+                isTarget && navLevel == NavLevel.CARDS -> {
+                    view.background = cardBg(bg = CARD_BG_SELECTED, stroke = ACCENT, strokeDp = 2)
+                    header.setTextColor(HEADER_SELECTED)
+                }
+                isTarget && navLevel == NavLevel.INSIDE -> {
+                    view.background = cardBg(bg = CARD_BG_ACTIVE, stroke = CARD_STROKE_ACTIVE, strokeDp = 2)
+                    header.setTextColor(ACCENT)
+                }
+                else -> {
+                    view.background = cardBg(bg = CARD_BG, stroke = CARD_STROKE, strokeDp = 1)
+                    header.setTextColor(HEADER_REST)
+                }
+            }
+        }
+
+        val mediaInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.MEDIA
+        val mediaSel = innerIdx(BentoCard.MEDIA)
+        mediaTitle.background = itemBg(selected = mediaInside && !mediaOk, restingBg = 0x00000000)
+        mediaBtns.forEachIndexed { idx, btn ->
+            btn.background = itemBg(selected = mediaInside && mediaOk && idx == mediaSel, restingBg = 0x00000000)
+        }
+
+        val runInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.RUNNING
+        val runSel = innerIdx(BentoCard.RUNNING)
+        taskRows.forEachIndexed { idx, row ->
+            row.background = itemBg(selected = runInside && idx == runSel, restingBg = 0x12FFFFFF)
+        }
+
+        val favInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.FAVORITES
+        val favSel = innerIdx(BentoCard.FAVORITES)
+        favCells.forEachIndexed { idx, cell ->
+            cell.background = itemBg(selected = favInside && idx == favSel, restingBg = ITEM_REST_BG)
+        }
+
+        val freqInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.FREQUENT
+        val freqSel = innerIdx(BentoCard.FREQUENT)
+        freqCells.forEachIndexed { idx, cell ->
+            cell.background = itemBg(selected = freqInside && idx == freqSel, restingBg = ITEM_REST_BG)
+        }
+
+        adapter.notifyDataSetChanged()
+        if (scrollToActive) {
+            scrollColumnIntoView(columnView(selectedCard.col))
+            if (selectedCard == BentoCard.ALL_APPS && navLevel == NavLevel.INSIDE && shown.isNotEmpty()) {
+                val idx = innerIdx(BentoCard.ALL_APPS)
+                grid.post { grid.smoothScrollToPosition(idx) }
+            } else {
+                scrollCardVerticallyIfNeeded(selectedCard)
+            }
+        }
+        updateFooter()
+    }
+
+    private fun updateFooter() {
+        footer.removeAllViews()
+        val prompts = when (navLevel) {
+            NavLevel.CARDS -> listOf(
+                ActionPrompt(PromptGlyph.A, "Enter"),
+                ActionPrompt(PromptGlyph.L1R1, "Pane"),
+                ActionPrompt(PromptGlyph.Y, "Search"),
+            )
+            NavLevel.INSIDE -> buildList {
+                val primary = if (selectedCard == BentoCard.MEDIA) "Trigger" else "Open"
+                add(ActionPrompt(PromptGlyph.A, primary))
+                if (selectedCard != BentoCard.MEDIA) {
+                    add(ActionPrompt(PromptGlyph.X, "Options"))
+                }
+                add(ActionPrompt(PromptGlyph.L1R1, "Pane"))
+                add(ActionPrompt(PromptGlyph.Y, if (imeActive) "Hide KB" else "Search"))
+                val backLabel = when {
+                    imeActive || imeUp -> "Hide KB"
+                    selectedCard == BentoCard.ALL_APPS && search.text.isNotEmpty() -> "Clear"
+                    else -> "Cards"
+                }
+                add(ActionPrompt(PromptGlyph.B, backLabel))
+            }
+        }
+        for (p in prompts) {
+            footer.addView(
+                RecentsPrompts.buildPromptChip(this, p).apply {
+                    noFocus()
+                    setPadding(dp(6), dp(4), dp(6), dp(4))
+                    setOnClickListener { onPrompt(p.label) }
+                },
+            )
+        }
+    }
+
+    private fun updateSearchStyle() {
+        searchBox.background = GradientDrawable().apply {
+            setColor(if (imeActive) 0x2B3B82F6 else 0x1AFFFFFF)
+            cornerRadius = dp(10).toFloat()
+            setStroke(max(1, dp(if (imeActive) 2 else 1)), if (imeActive) ACCENT else 0x2AFFFFFF)
+        }
+    }
+
     private fun applyFilter() {
         val q = search.text.toString()
-        val list = LauncherApps.filter(all, q)
+        val list = LauncherApps.filter(all, q, usageScores)
         if (q.isBlank()) {
             val fav = LauncherStore.favorites(this)
+            val favSet = fav.toHashSet()
             favApps = fav.mapNotNull { p -> all.firstOrNull { it.pkg == p } }
-            shown = list.filter { it.pkg !in fav }
-        } else {
-            favApps = emptyList()
+            freqApps = LauncherUsage.topFrequent(this, all, usageScores, exclude = favSet, limit = 8)
             shown = list
+            appsHeader.text = "ALL APPS (${shown.size})"
+        } else {
+            shown = list
+            appsHeader.text = "MATCHES (${shown.size})"
         }
-        renderFavs()
-        adapter.notifyDataSetChanged()
-        if (shown.isNotEmpty()) grid.setSelection(0)
+        val cols = favCols()
+        favCells = renderBentoGrid(favGrid, favCard, BentoCard.FAVORITES, favApps, cols)
+        freqCells = renderBentoGrid(freqGrid, freqCard, BentoCard.FREQUENT, freqApps, cols)
+        updateSelectionVisuals(scrollToActive = false)
+    }
+
+    private fun renderBentoGrid(
+        container: LinearLayout,
+        card: LinearLayout,
+        cardId: BentoCard,
+        apps: List<LauncherApp>,
+        cols: Int,
+    ): List<View> {
+        container.removeAllViews()
+        if (apps.isEmpty()) {
+            card.visibility = View.GONE
+            return emptyList()
+        }
+        card.visibility = View.VISIBLE
+        val cells = ArrayList<View>(apps.size)
+        val rows = (apps.size + cols - 1) / cols
+        for (r in 0 until rows) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                noFocus()
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (r > 0) topMargin = dp(4)
+                }
+            }
+            for (c in 0 until cols) {
+                val idx = r * cols + c
+                val a = apps.getOrNull(idx)
+                if (a == null) {
+                    row.addView(View(this).apply {
+                        noFocus()
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                    })
+                    continue
+                }
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    noFocus()
+                    setPadding(dp(4), dp(7), dp(4), dp(7))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (c > 0) marginStart = dp(4)
+                    }
+                    addView(ImageView(context).apply {
+                        noFocus()
+                        setImageDrawable(a.icon)
+                        layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { bottomMargin = dp(4) }
+                    })
+                    addView(TextView(context).apply {
+                        text = a.label
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        noFocus()
+                    })
+                    setOnClickListener {
+                        selectCardAndEnter(cardId, idx)
+                        launchApp(a)
+                    }
+                    setOnLongClickListener {
+                        selectCardAndEnter(cardId, idx)
+                        showMenu(a)
+                        true
+                    }
+                }
+                cells.add(cell)
+                row.addView(cell)
+            }
+            container.addView(row)
+        }
+        return cells
+    }
+
+    private fun renderTasks(tasks: List<RecentsTask>) {
+        tasksList.removeAllViews()
+        visibleTasks = tasks.sortedWith(
+            compareByDescending<RecentsTask> { it.display == display }
+                .thenByDescending { it.visible },
+        ).take(6)
+        if (visibleTasks.isEmpty()) {
+            taskRows = emptyList()
+            tasksList.addView(TextView(this).apply {
+                text = "No running apps"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(0x78FFFFFF)
+                noFocus()
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+            })
+            updateSelectionVisuals(scrollToActive = false)
+            return
+        }
+        val rows = ArrayList<View>(visibleTasks.size)
+        visibleTasks.forEachIndexed { idx, task ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                noFocus()
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (idx > 0) topMargin = dp(4)
+                }
+                addView(ImageView(context).apply {
+                    noFocus()
+                    if (task.icon != null) setImageDrawable(task.icon)
+                    else setImageResource(android.R.drawable.sym_def_app_icon)
+                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) }
+                })
+                addView(TextView(context).apply {
+                    text = task.label
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(Color.WHITE)
+                    noFocus()
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(TextView(context).apply {
+                    text = if (task.display == AynActions.BOTTOM) "BOT" else "TOP"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(if (task.visible) 0xFF4ADE80.toInt() else 0x99CBD5E1.toInt())
+                    noFocus()
+                    setPadding(dp(6), dp(2), dp(6), dp(2))
+                    background = GradientDrawable().apply {
+                        setColor(if (task.visible) 0x244ADE80 else 0x18FFFFFF)
+                        cornerRadius = dp(6).toFloat()
+                    }
+                })
+                setOnClickListener {
+                    selectCardAndEnter(BentoCard.RUNNING, idx)
+                    Bg.post { RecentsTasks.open(applicationContext, task) }
+                }
+                setOnLongClickListener {
+                    selectCardAndEnter(BentoCard.RUNNING, idx)
+                    showTaskMenu(task)
+                    true
+                }
+            }
+            rows.add(row)
+            tasksList.addView(row)
+        }
+        taskRows = rows
+        updateSelectionVisuals(scrollToActive = false)
+    }
+
+    private fun showTaskMenu(task: RecentsTask) {
+        val other = if (task.display == AynActions.BOTTOM) "Top" else "Bottom"
+        val items = arrayOf("Switch to ${task.label}", "Move to $other", "Close", "App info")
+        AlertDialog.Builder(this).setTitle(task.label).setItems(items) { _, which ->
+            when (which) {
+                0 -> Bg.post { RecentsTasks.open(applicationContext, task) }
+                1 -> Bg.post {
+                    if (RecentsTasks.move(applicationContext, task) != null) {
+                        val updated = RecentsTasks.query(applicationContext)
+                        refreshTasksIfLive(updated)
+                    }
+                }
+                2 -> {
+                    val lockedDisp = AynActions.lockedDisplay()
+                    val lockedPkgs = dev.popcat19.thorutil.Prefs.recentsLockedPackages(applicationContext)
+                    val canClose = (lockedDisp == null || task.display != lockedDisp) && task.pkg !in lockedPkgs
+                    if (canClose) {
+                        // Optimistic removal so the row disappears immediately even before stack teardown settles.
+                        renderTasks(visibleTasks.filterNot { it.rootId == task.rootId })
+                    }
+                    Bg.post {
+                        RecentsTasks.close(applicationContext, task)
+                        val updated = RecentsTasks.query(applicationContext)
+                        refreshTasksIfLive(updated)
+                    }
+                }
+                3 -> LauncherActions.appInfo(this, task.pkg)
+            }
+        }.show()
     }
 
     private fun launchApp(a: LauncherApp) {
-        if (search.hasFocus()) dismissIme()
-        if (display == dev.popcat19.thorutil.ayn.AynActions.BOTTOM) LauncherIme.dismissOther(this)
-        LauncherApps.launch(a, display)
+        if (imeActive || imeUp) dismissIme()
+        if (display == AynActions.BOTTOM) LauncherIme.dismissOther(this)
+        LauncherApps.launch(a, display, applicationContext)
     }
-
-    private fun renderFavs() {
-        favRow.removeAllViews()
-        val favVis = if (favApps.isEmpty()) View.GONE else View.VISIBLE
-        favScroll.visibility = favVis
-        favLabel.visibility = favVis
-        for (a in favApps) {
-            val cell = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                isFocusable = true
-                defaultFocusHighlightEnabled = false
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                background = StateListDrawable().apply {
-                    addState(
-                        intArrayOf(android.R.attr.state_focused),
-                        GradientDrawable().apply {
-                            setColor(0x38FFFFFF)
-                            setStroke(dp(2), 0xFF8AB4F8.toInt())
-                            cornerRadius = dp(12).toFloat()
-                        },
-                    )
-                }
-                addView(ImageView(context).apply {
-                    setImageDrawable(a.icon)
-                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                })
-                addView(TextView(context).apply {
-                    text = a.label
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    maxWidth = dp(72)
-                    setTextColor(Color.WHITE)
-                })
-                setOnClickListener { launchApp(a) }
-                setOnLongClickListener { showMenu(a); true }
-            }
-            favRow.addView(cell)
-        }
-    }
-
-    private fun favFocused() = ::favRow.isInitialized && favRow.hasFocus()
-
-    private fun mediaFocused() = ::mediaBox.isInitialized && mediaBox.hasFocus()
-
-    private fun focusBg() = StateListDrawable().apply {
-        addState(
-            intArrayOf(android.R.attr.state_focused),
-            GradientDrawable().apply {
-                setColor(0x38FFFFFF)
-                setStroke(dp(2), 0xFF8AB4F8.toInt())
-                cornerRadius = dp(12).toFloat()
-            },
-        )
-    }
-
-    private var mediaPlaying = false
-    private var mediaHoldUntil = 0L
-    // Separate thread so transport commands never queue behind app loading or shell calls on Bg.
-    private val mediaExec = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun mediaRefresh() {
         mediaExec.execute {
@@ -356,8 +999,6 @@ open class LauncherActivity : Activity() {
         }
     }
 
-    // Play/pause flips its icon immediately and sends an explicit command; refreshes are held off
-    // briefly so a stale session state does not flip the icon back.
     private fun mediaAct(toggle: Boolean = false, action: (android.content.Context) -> Unit) {
         val cmd: (android.content.Context) -> Unit = if (toggle) {
             mediaPlaying = !mediaPlaying
@@ -374,92 +1015,61 @@ open class LauncherActivity : Activity() {
         }
     }
 
-    private fun mediaBtn(icon: Int, toggle: Boolean = false, action: (android.content.Context) -> Unit) = ImageView(this).apply {
-        setImageResource(icon)
-        isFocusable = true
-        defaultFocusHighlightEnabled = false
-        background = focusBg()
-        setPadding(dp(10), dp(6), dp(10), dp(6))
-        layoutParams = LinearLayout.LayoutParams(dp(44), dp(36))
-        setOnClickListener { mediaAct(toggle, action) }
-    }
+    private fun mediaBtn(idx: Int, icon: Int, toggle: Boolean = false, action: (android.content.Context) -> Unit) =
+        ImageView(this).apply {
+            setImageResource(icon)
+            noFocus()
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(34)).apply { marginEnd = dp(4) }
+            setOnClickListener {
+                selectCardAndEnter(BentoCard.MEDIA, idx)
+                mediaAct(toggle, action)
+            }
+        }
 
     private fun renderMedia(ok: Boolean, info: MediaInfo?) {
+        val wasVisible = mediaCard.visibility == View.VISIBLE
         mediaOk = ok
         if (!ok) {
-            mediaBox.visibility = View.VISIBLE
+            mediaCard.visibility = View.VISIBLE
             mediaTitle.text = "Enable media access"
             for (b in mediaBtns) b.visibility = View.GONE
+            if (!wasVisible) updateSelectionVisuals(scrollToActive = false)
             return
         }
         if (info == null) {
-            if (mediaFocused()) grid.requestFocus()
-            mediaBox.visibility = View.GONE
+            mediaCard.visibility = View.GONE
+            if (wasVisible) updateSelectionVisuals(scrollToActive = false)
             return
         }
-        mediaBox.visibility = View.VISIBLE
+        mediaCard.visibility = View.VISIBLE
         mediaTitle.text = if (info.artist.isBlank()) info.title else "${info.title} \u00B7 ${info.artist}"
         for (b in mediaBtns) b.visibility = View.VISIBLE
-        if (android.os.SystemClock.uptimeMillis() < mediaHoldUntil) return
-        mediaPlaying = info.playing
-        mediaBtns[1].setImageResource(if (info.playing) R.drawable.ic_media_pause else R.drawable.ic_media_play)
-    }
-
-    // Null falls through to default focus search (left/right inside the row).
-    private fun mediaKey(code: Int): Boolean? = when (code) {
-        KeyEvent.KEYCODE_DPAD_DOWN -> {
-            (if (favRow.childCount > 0) favRow.getChildAt(0) else grid).requestFocus()
-            true
+        if (android.os.SystemClock.uptimeMillis() >= mediaHoldUntil) {
+            mediaPlaying = info.playing
+            mediaBtns[1].setImageResource(if (info.playing) R.drawable.ic_media_pause else R.drawable.ic_media_play)
         }
-        KeyEvent.KEYCODE_DPAD_UP -> true
-        KeyEvent.KEYCODE_BUTTON_A,
-        KeyEvent.KEYCODE_DPAD_CENTER -> {
-            currentFocus?.performClick()
-            true
-        }
-        KeyEvent.KEYCODE_BUTTON_X,
-        KeyEvent.KEYCODE_BUTTON_START -> true
-        else -> null
-    }
-
-    // Null means the key is not handled by the favorites row and falls through to the grid handler.
-    private fun favKey(code: Int): Boolean? {
-        val idx = (0 until favRow.childCount).firstOrNull { favRow.getChildAt(it).hasFocus() } ?: return null
-        return when (code) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                favRow.getChildAt((idx - 1).coerceAtLeast(0)).requestFocus()
-                true
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                favRow.getChildAt((idx + 1).coerceAtMost(favRow.childCount - 1)).requestFocus()
-                true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                grid.requestFocus()
-                true
-            }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                if (mediaBox.visibility == View.VISIBLE) mediaBtns[1].requestFocus()
-                true
-            }
-            KeyEvent.KEYCODE_BUTTON_A,
-            KeyEvent.KEYCODE_DPAD_CENTER -> {
-                favApps.getOrNull(idx)?.let { launchApp(it) }
-                true
-            }
-            KeyEvent.KEYCODE_BUTTON_X,
-            KeyEvent.KEYCODE_BUTTON_START -> {
-                favApps.getOrNull(idx)?.let { showMenu(it) }
-                true
-            }
-            else -> null
-        }
+        if (!wasVisible) updateSelectionVisuals(scrollToActive = false)
     }
 
     private fun ime() = getSystemService(InputMethodManager::class.java)
 
+    private fun enterSearchWithIme() {
+        selectedCard = BentoCard.ALL_APPS
+        navLevel = NavLevel.INSIDE
+        showIme()
+        updateSelectionVisuals(scrollToActive = true)
+    }
+
     private fun showIme() {
+        imeActive = true
+        imeWasVisible = false
+        search.isFocusable = true
+        search.isFocusableInTouchMode = true
         search.requestFocus()
+        search.setSelection(search.text.length)
+        updateSearchStyle()
+        updateFooter()
         search.post {
             ime().restartInput(search)
             ime().showSoftInput(search, InputMethodManager.SHOW_IMPLICIT)
@@ -468,29 +1078,89 @@ open class LauncherActivity : Activity() {
     }
 
     private fun dismissIme() {
+        imeActive = false
+        imeWasVisible = false
         ime().hideSoftInputFromWindow(search.windowToken, 0)
         search.clearFocus()
-        grid.requestFocus()
+        search.noFocus()
+        rootView.requestFocus()
+        updateSearchStyle()
+        updateFooter()
     }
 
-    private fun selectedApp(): LauncherApp? =
-        shown.getOrNull(grid.selectedItemPosition.takeIf { it >= 0 } ?: 0)
+    private fun triggerCurrentItem() {
+        when (selectedCard) {
+            BentoCard.MEDIA -> {
+                if (!mediaOk) {
+                    LauncherMedia.openListenerSettings(this)
+                } else {
+                    mediaBtns.getOrNull(innerIdx(BentoCard.MEDIA))?.performClick()
+                }
+            }
+            BentoCard.RUNNING -> {
+                visibleTasks.getOrNull(innerIdx(BentoCard.RUNNING))?.let { task ->
+                    Bg.post { RecentsTasks.open(applicationContext, task) }
+                }
+            }
+            BentoCard.FAVORITES -> favApps.getOrNull(innerIdx(BentoCard.FAVORITES))?.let { launchApp(it) }
+            BentoCard.FREQUENT -> freqApps.getOrNull(innerIdx(BentoCard.FREQUENT))?.let { launchApp(it) }
+            BentoCard.ALL_APPS -> shown.getOrNull(innerIdx(BentoCard.ALL_APPS))?.let { launchApp(it) }
+        }
+    }
+
+    private fun triggerCurrentOptions() {
+        when (selectedCard) {
+            BentoCard.RUNNING -> visibleTasks.getOrNull(innerIdx(BentoCard.RUNNING))?.let { showTaskMenu(it) }
+            BentoCard.FAVORITES -> favApps.getOrNull(innerIdx(BentoCard.FAVORITES))?.let { showMenu(it) }
+            BentoCard.FREQUENT -> freqApps.getOrNull(innerIdx(BentoCard.FREQUENT))?.let { showMenu(it) }
+            BentoCard.ALL_APPS -> shown.getOrNull(innerIdx(BentoCard.ALL_APPS))?.let { showMenu(it) }
+            BentoCard.MEDIA -> Unit
+        }
+    }
+
+    private fun handleBack() {
+        when {
+            imeActive || imeUp -> dismissIme()
+            selectedCard == BentoCard.ALL_APPS && search.text.isNotEmpty() -> search.text.clear()
+            navLevel == NavLevel.INSIDE -> {
+                navLevel = NavLevel.CARDS
+                updateSelectionVisuals(scrollToActive = true)
+            }
+        }
+    }
 
     private fun onPrompt(label: String) {
         when (label) {
-            "Open" -> selectedApp()?.let { launchApp(it) }
-            "Options" -> selectedApp()?.let { showMenu(it) }
-            "Search" -> showIme()
+            "Enter" -> {
+                navLevel = NavLevel.INSIDE
+                updateSelectionVisuals(scrollToActive = true)
+            }
+            "Open", "Trigger" -> triggerCurrentItem()
+            "Pane" -> {
+                selectedCard = LauncherNav.stepPane(selectedCard, 1, availableCards())
+                navLevel = NavLevel.CARDS
+                updateSelectionVisuals(scrollToActive = true)
+            }
+            "Options" -> triggerCurrentOptions()
+            "Search" -> enterSearchWithIme()
+            "Hide KB" -> dismissIme()
             "Clear" -> {
                 search.text.clear()
                 dismissIme()
+            }
+            "Cards" -> {
+                navLevel = NavLevel.CARDS
+                updateSelectionVisuals(scrollToActive = true)
             }
         }
     }
 
     private fun showMenu(a: LauncherApp) {
         val fav = LauncherStore.isFavorite(this, a.pkg)
+        val other = if (display == AynActions.BOTTOM) "Top" else "Bottom"
+        val otherDisplay = if (display == AynActions.BOTTOM) AynActions.TOP else AynActions.BOTTOM
         val items = ArrayList<String>()
+        items.add("Launch on $other")
         items.add(if (fav) "Unfavorite" else "Favorite")
         if (fav) {
             items.add("Move earlier")
@@ -500,6 +1170,7 @@ open class LauncherActivity : Activity() {
         items.add("Uninstall")
         AlertDialog.Builder(this).setTitle(a.label).setItems(items.toTypedArray()) { _, which ->
             when (items[which]) {
+                "Launch on $other" -> LauncherApps.launch(a, otherDisplay, applicationContext)
                 "Favorite", "Unfavorite" -> {
                     LauncherActions.toggleFavorite(this, a.pkg)
                     applyFilter()
@@ -508,7 +1179,10 @@ open class LauncherActivity : Activity() {
                     LauncherStore.moveFavorite(this, a.pkg, if (items[which] == "Move earlier") -1 else 1)
                     applyFilter()
                     val i = favApps.indexOfFirst { it.pkg == a.pkg }
-                    if (i >= 0) favRow.getChildAt(i)?.requestFocus()
+                    if (i >= 0) {
+                        setInnerIdx(BentoCard.FAVORITES, i)
+                        updateSelectionVisuals(scrollToActive = true)
+                    }
                 }
                 "App info" -> LauncherActions.appInfo(this, a.pkg)
                 "Uninstall" -> LauncherActions.uninstall(this, a.pkg)
@@ -516,63 +1190,226 @@ open class LauncherActivity : Activity() {
         }.show()
     }
 
-    // Clamps at grid edges: no wrap, no focus escape to the search field.
-    private fun moveSelection(code: Int) {
-        val last = shown.lastIndex
-        if (last < 0) return
-        val cols = grid.numColumns.coerceAtLeast(1)
-        val cur = grid.selectedItemPosition.coerceAtLeast(0).coerceAtMost(last)
-        if (code == KeyEvent.KEYCODE_DPAD_UP && cur < cols && favRow.childCount > 0) {
-            favRow.getChildAt(0).requestFocus()
-            return
+    private fun stepInside(dir: NavDir) {
+        val cur = innerIdx(selectedCard)
+        val next = when (selectedCard) {
+            BentoCard.MEDIA -> when (dir) {
+                NavDir.LEFT -> LauncherNav.stepLinear(cur, cardItemCount(BentoCard.MEDIA), -1)
+                NavDir.RIGHT -> LauncherNav.stepLinear(cur, cardItemCount(BentoCard.MEDIA), 1)
+                NavDir.UP, NavDir.DOWN -> cur
+            }
+            BentoCard.RUNNING -> when (dir) {
+                NavDir.UP -> LauncherNav.stepLinear(cur, visibleTasks.size, -1)
+                NavDir.DOWN -> LauncherNav.stepLinear(cur, visibleTasks.size, 1)
+                NavDir.LEFT, NavDir.RIGHT -> cur
+            }
+            BentoCard.FAVORITES -> LauncherNav.stepGrid(cur, favApps.size, favCols(), dir)
+            BentoCard.FREQUENT -> LauncherNav.stepGrid(cur, freqApps.size, favCols(), dir)
+            BentoCard.ALL_APPS -> LauncherNav.stepGrid(cur, shown.size, grid.numColumns.coerceAtLeast(1), dir)
         }
-        if (code == KeyEvent.KEYCODE_DPAD_UP && cur < cols && mediaBox.visibility == View.VISIBLE) {
-            mediaBtns[1].requestFocus()
-            return
+        if (next != cur) {
+            setInnerIdx(selectedCard, next)
+            updateSelectionVisuals(scrollToActive = true)
         }
-        val target = when (code) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (cur % cols == 0) cur else cur - 1
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (cur % cols == cols - 1 || cur == last) cur else cur + 1
-            KeyEvent.KEYCODE_DPAD_UP -> if (cur < cols) cur else cur - cols
-            else -> if (cur + cols <= last) cur + cols else if (cur / cols < last / cols) last else cur
-        }
-        if (target != cur) grid.setSelection(target)
     }
 
-    override fun onKeyDown(code: Int, e: KeyEvent): Boolean =
-        (if (favFocused()) favKey(code) else if (mediaFocused()) mediaKey(code) else null) ?: when (code) {
+    private fun toNavDir(code: Int): NavDir? = when (code) {
+        KeyEvent.KEYCODE_DPAD_UP -> NavDir.UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> NavDir.DOWN
+        KeyEvent.KEYCODE_DPAD_LEFT -> NavDir.LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> NavDir.RIGHT
+        else -> null
+    }
+
+    private fun isPrintableKey(e: KeyEvent): Boolean {
+        if (e.isCtrlPressed || e.isAltPressed || e.isMetaPressed) return false
+        val code = e.keyCode
+        if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            code == KeyEvent.KEYCODE_TAB || code == KeyEvent.KEYCODE_ESCAPE
+        ) return false
+        val ch = e.unicodeChar
+        return ch != 0 && !Character.isISOControl(ch)
+    }
+
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        if ((e.source and InputDevice.SOURCE_CLASS_JOYSTICK) != 0 && e.action == MotionEvent.ACTION_MOVE) {
+            val hatX = e.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val hatY = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            val sx = e.getAxisValue(MotionEvent.AXIS_X)
+            val sy = e.getAxisValue(MotionEvent.AXIS_Y)
+            val dir = resolveStickDir(hatX, hatY, sx, sy, stickDir)
+            if (dir != stickDir) {
+                stickDir = dir
+                if (dir != null) {
+                    if (imeActive) {
+                        if (dir == NavDir.UP || dir == NavDir.DOWN) stepInside(dir)
+                    } else if (navLevel == NavLevel.CARDS) {
+                        val next = LauncherNav.stepCard(selectedCard, dir, availableCards())
+                        if (next != selectedCard) {
+                            selectedCard = next
+                            updateSelectionVisuals(scrollToActive = true)
+                        }
+                    } else {
+                        stepInside(dir)
+                    }
+                }
+            }
+            return true
+        }
+        return super.onGenericMotionEvent(e)
+    }
+
+    private fun resolveStickDir(hatX: Float, hatY: Float, sx: Float, sy: Float, prev: NavDir?): NavDir? {
+        val ahx = kotlin.math.abs(hatX)
+        val ahy = kotlin.math.abs(hatY)
+        if (ahy >= 0.5f || ahx >= 0.5f) {
+            return if (ahy >= ahx) {
+                if (hatY < 0f) NavDir.UP else NavDir.DOWN
+            } else {
+                if (hatX < 0f) NavDir.LEFT else NavDir.RIGHT
+            }
+        }
+        val ax = kotlin.math.abs(sx)
+        val ay = kotlin.math.abs(sy)
+        when (prev) {
+            NavDir.UP -> if (sy <= -0.30f && ay >= ax * 0.7f) return NavDir.UP
+            NavDir.DOWN -> if (sy >= 0.30f && ay >= ax * 0.7f) return NavDir.DOWN
+            NavDir.LEFT -> if (sx <= -0.30f && ax >= ay * 0.7f) return NavDir.LEFT
+            NavDir.RIGHT -> if (sx >= 0.30f && ax >= ay * 0.7f) return NavDir.RIGHT
+            null -> Unit
+        }
+        if (ax < 0.55f && ay < 0.55f) return null
+        return if (ay >= ax) {
+            if (sy < 0f) NavDir.UP else NavDir.DOWN
+        } else {
+            if (sx < 0f) NavDir.LEFT else NavDir.RIGHT
+        }
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val code = e.keyCode
+        // While IME is open, let text editing keys flow to EditText; still intercept gamepad controls & Back.
+        if (imeActive) {
+            if (e.action == KeyEvent.ACTION_DOWN) {
+                when (code) {
+                    KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> {
+                        dismissIme()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_SEARCH -> {
+                        dismissIme()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        toNavDir(code)?.let { stepInside(it) }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_BUTTON_A -> {
+                        triggerCurrentItem()
+                        return true
+                    }
+                }
+            } else if (e.action == KeyEvent.ACTION_UP && (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BUTTON_Y)) {
+                return true
+            }
+            return super.dispatchKeyEvent(e)
+        }
+
+        if (e.action == KeyEvent.ACTION_DOWN && handleKeyDown(code, e)) return true
+        if (e.action == KeyEvent.ACTION_UP && isConsumedNavKey(code)) return true
+        return super.dispatchKeyEvent(e)
+    }
+
+    private fun isConsumedNavKey(code: Int): Boolean = when (code) {
+        KeyEvent.KEYCODE_DPAD_UP,
+        KeyEvent.KEYCODE_DPAD_DOWN,
         KeyEvent.KEYCODE_DPAD_LEFT,
         KeyEvent.KEYCODE_DPAD_RIGHT,
-        KeyEvent.KEYCODE_DPAD_UP,
-        KeyEvent.KEYCODE_DPAD_DOWN -> if (currentFocus === grid) {
-            moveSelection(code)
-            true
-        } else {
-            super.onKeyDown(code, e)
-        }
+        KeyEvent.KEYCODE_BUTTON_L1,
+        KeyEvent.KEYCODE_BUTTON_R1,
+        KeyEvent.KEYCODE_BUTTON_A,
+        KeyEvent.KEYCODE_DPAD_CENTER,
+        KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_NUMPAD_ENTER,
+        KeyEvent.KEYCODE_BUTTON_B,
+        KeyEvent.KEYCODE_ESCAPE,
         KeyEvent.KEYCODE_BUTTON_X,
-        KeyEvent.KEYCODE_BUTTON_START -> {
-            shown.getOrNull(grid.selectedItemPosition)?.let { showMenu(it) }
-            true
-        }
-        KeyEvent.KEYCODE_BUTTON_Y -> {
-            showIme()
-            true
-        }
-        KeyEvent.KEYCODE_BUTTON_B -> {
-            search.text.clear()
-            dismissIme()
-            true
-        }
-        KeyEvent.KEYCODE_BUTTON_A -> if (currentFocus === grid) {
-            shown.getOrNull(grid.selectedItemPosition)?.let { launchApp(it) }
-            true
-        } else {
-            super.onKeyDown(code, e)
-        }
-        else -> super.onKeyDown(code, e)
+        KeyEvent.KEYCODE_BUTTON_START,
+        KeyEvent.KEYCODE_BUTTON_Y,
+        KeyEvent.KEYCODE_SEARCH -> true
+        else -> false
     }
 
-    @Suppress("OVERRIDE_DEPRECATION")
-    override fun onBackPressed() = Unit
+    private fun handleKeyDown(code: Int, e: KeyEvent): Boolean {
+        // Direct hardware/BT typing auto-stratifies into ALL_APPS without opening soft IME.
+        if (e.isCtrlPressed && (code == KeyEvent.KEYCODE_U || code == KeyEvent.KEYCODE_W)) {
+            search.text.clear()
+            return true
+        }
+        if (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL) {
+            val cur = search.text
+            if (cur.isNotEmpty()) cur.delete(cur.length - 1, cur.length)
+            return true
+        }
+        if (isPrintableKey(e)) {
+            selectedCard = BentoCard.ALL_APPS
+            navLevel = NavLevel.INSIDE
+            search.append(String(Character.toChars(e.unicodeChar)))
+            return true
+        }
+
+        if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
+            val delta = if (code == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
+            selectedCard = LauncherNav.stepPane(selectedCard, delta, availableCards())
+            navLevel = NavLevel.CARDS
+            updateSelectionVisuals(scrollToActive = true)
+            return true
+        }
+
+        val dir = toNavDir(code)
+        if (dir != null) {
+            when (navLevel) {
+                NavLevel.CARDS -> {
+                    val next = LauncherNav.stepCard(selectedCard, dir, availableCards())
+                    if (next != selectedCard) {
+                        selectedCard = next
+                        updateSelectionVisuals(scrollToActive = true)
+                    }
+                }
+                NavLevel.INSIDE -> stepInside(dir)
+            }
+            return true
+        }
+
+        return when (code) {
+            KeyEvent.KEYCODE_BUTTON_A,
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                when (navLevel) {
+                    NavLevel.CARDS -> {
+                        if (cardItemCount(selectedCard) > 0 || selectedCard == BentoCard.ALL_APPS) {
+                            navLevel = NavLevel.INSIDE
+                            updateSelectionVisuals(scrollToActive = true)
+                        }
+                    }
+                    NavLevel.INSIDE -> triggerCurrentItem()
+                }
+                true
+            }
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> {
+                handleBack()
+                true
+            }
+            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_START -> {
+                if (navLevel == NavLevel.INSIDE) triggerCurrentOptions()
+                true
+            }
+            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_SEARCH -> {
+                enterSearchWithIme()
+                true
+            }
+            else -> false
+        }
+    }
 }

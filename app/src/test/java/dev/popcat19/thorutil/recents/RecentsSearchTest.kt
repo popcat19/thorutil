@@ -1,0 +1,160 @@
+package dev.popcat19.thorutil.recents
+
+import android.content.ComponentName
+import android.graphics.drawable.ColorDrawable
+import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.launcher.LauncherApp
+import dev.popcat19.thorutil.launcher.LauncherApps
+import dev.popcat19.thorutil.launcher.LauncherUsage
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RecentsSearchTest {
+    private val icon = ColorDrawable(0)
+
+    private fun task(root: Int, display: Int, pkg: String, label: String, visible: Boolean = false) =
+        RecentsTask(
+            rootId = root,
+            taskId = root,
+            display = display,
+            pkg = pkg,
+            component = "$pkg/.Main",
+            visible = visible,
+            label = label,
+            icon = icon,
+        )
+
+    private fun app(pkg: String, label: String) = LauncherApp(
+        pkg = pkg,
+        label = label,
+        component = ComponentName(pkg, "$pkg.Main"),
+        icon = icon,
+    )
+
+    @Test
+    fun fuzzyMatchRankingAndIndices() {
+        val prefix = LauncherApps.match("Firefox", "fire")
+        val word = LauncherApps.match("Retro Arch", "arch")
+        val subseq = LauncherApps.match("Endfield", "efd")
+        val miss = LauncherApps.match("Firefox", "xyz")
+
+        assertNotNull(prefix)
+        assertNotNull(word)
+        assertNotNull(subseq)
+        assertNull(miss)
+        assertArrayEquals(intArrayOf(0, 1, 2, 3), prefix!!.indices)
+        assertArrayEquals(intArrayOf(6, 7, 8, 9), word!!.indices)
+        assertArrayEquals(intArrayOf(0, 3, 7), subseq!!.indices)
+        assertTrue(prefix.score > word.score)
+        assertTrue(word.score > subseq.score)
+    }
+
+    @Test
+    fun packageFallbackMatch() {
+        val m = LauncherApps.matchApp("Browser", "org.mozilla.firefox", "moz")
+        assertNotNull(m)
+        assertEquals(0, m!!.indices.size)
+    }
+
+    @Test
+    fun emptyQueryShowsActiveTabTasksOnly() {
+        val tasks = listOf(
+            task(1, AynActions.TOP, "com.top.a", "TopApp", visible = true),
+            task(2, AynActions.BOTTOM, "com.bot.b", "BotApp", visible = true),
+        )
+        val apps = listOf(app("com.other.c", "OtherApp"))
+
+        val topItems = RecentsSearch.buildItems(tasks, apps, emptyMap(), RecentsTab.TOP, "")
+        assertEquals(1, topItems.size)
+        assertEquals("com.top.a", topItems[0].pkg)
+
+        val botItems = RecentsSearch.buildItems(tasks, apps, emptyMap(), RecentsTab.BOTTOM, "")
+        assertEquals(1, botItems.size)
+        assertEquals("com.bot.b", botItems[0].pkg)
+
+        val allItems = RecentsSearch.buildItems(tasks, apps, emptyMap(), RecentsTab.ALL, "")
+        assertEquals(2, allItems.size)
+    }
+
+    @Test
+    fun searchMixesTasksFirstThenInstalledAppsWithoutDuplicates() {
+        val tasks = listOf(
+            task(1, AynActions.BOTTOM, "com.termux", "Termux"),
+            task(2, AynActions.TOP, "com.top.terminal", "Terminal Top"),
+        )
+        val apps = listOf(
+            app("com.termux", "Termux"),
+            app("com.top.terminal", "Terminal Top"),
+            app("com.terracotta", "Terra"),
+            app("com.terrier", "Terrier"),
+        )
+        val usage = mapOf("com.terrier" to 50.0, "com.terracotta" to 1.0)
+
+        val items = RecentsSearch.buildItems(tasks, apps, usage, RecentsTab.TOP, "ter")
+        assertEquals(4, items.size)
+        // Running tasks first, active tab task prioritized before other-screen task.
+        assertTrue(items[0] is RecentsItem.TaskItem)
+        assertEquals("com.top.terminal", items[0].pkg)
+        assertTrue(items[1] is RecentsItem.TaskItem)
+        assertEquals("com.termux", items[1].pkg)
+        // Non-running apps follow; exact same prefix length tie broken by usage or shorter label.
+        assertTrue(items[2] is RecentsItem.AppItem)
+        assertTrue(items[3] is RecentsItem.AppItem)
+        assertEquals(setOf("com.terracotta", "com.terrier"), setOf(items[2].pkg, items[3].pkg))
+    }
+
+    @Test
+    fun usageParsesWeeklyDumpAndDecay() {
+        val dump = """
+              package=com.termux totalTimeUsed="7:43:05" lastTimeUsed="2026-11-28 02:03:25" appLaunchCount=151 
+              package=com.gryphline.endfield.gp totalTimeUsed="2:51:12" lastTimeUsed="2026-11-28 03:16:40" appLaunchCount=22 
+              package=com.unused totalTimeUsed="00:00" appLaunchCount=0 
+        """.trimIndent()
+        val parsed = LauncherUsage.parseWeeklyDump(dump)
+        assertTrue((parsed["com.termux"] ?: 0.0) > (parsed["com.gryphline.endfield.gp"] ?: 0.0))
+        assertNull(parsed["com.unused"])
+
+        assertEquals(463.0 + 5.0 / 60.0, LauncherUsage.parseMinutes("7:43:05"), 0.01)
+        assertEquals(46.0 + 46.0 / 60.0, LauncherUsage.parseMinutes("46:46"), 0.01)
+
+        val now = 1_000_000_000L
+        val fresh = LauncherUsage.scoreLocal(3, now - 60_000L, now)
+        val old = LauncherUsage.scoreLocal(3, now - 14L * 24 * 3600 * 1000, now)
+        assertTrue(fresh > old * 3.0)
+    }
+
+    @Test
+    fun homeComponentsExcludedFromRecentsAndPrev() {
+        assertTrue(RecentsTasks.isHomeComponent("dev.popcat19.thorutil/dev.popcat19.thorutil.launcher.LauncherActivity"))
+        assertTrue(RecentsTasks.isHomeComponent("dev.popcat19.thorutil/.launcher.LauncherSecondaryActivity"))
+        assertTrue(RecentsTasks.isHomeComponent("com.android.launcher3/.secondarydisplay.SecondaryDisplayLauncher"))
+        assertTrue(!RecentsTasks.isHomeComponent("dev.popcat19.thorutil/.MainActivity"))
+        assertTrue(!RecentsTasks.isHomeComponent("org.mozilla.firefox/.App"))
+    }
+
+    @Test
+    fun parseStackListDropsClosingZombieTasksAndHomeTasks() {
+        val sample = """
+RootTask id=1976 bounds=[0,0][1240,1080] displayId=4 userId=0
+ configuration={1.0 winConfig={ mWindowingMode=fullscreen mActivityType=standard }}
+  taskId=1976: com.android.settings/com.android.settings.Settings bounds=[0,0][1240,1080] userId=0 visible=false
+RootTask id=1971 bounds=[0,0][1240,1080] displayId=4 userId=0
+ configuration={1.0 winConfig={ mWindowingMode=fullscreen mActivityType=standard }}
+  taskId=1971: dev.popcat19.thorutil/dev.popcat19.thorutil.launcher.LauncherSecondaryActivity bounds=[0,0][1240,1080] userId=0 visible=true topActivity=ComponentInfo{dev.popcat19.thorutil/dev.popcat19.thorutil.launcher.LauncherSecondaryActivity}
+RootTask id=1952 bounds=[0,0][1240,1080] displayId=4 userId=0
+ configuration={1.0 winConfig={ mWindowingMode=fullscreen mActivityType=standard }}
+  taskId=1952: com.mixplorer/com.mixplorer.activities.BrowseActivity bounds=[0,0][1240,1080] userId=0 visible=false topActivity=ComponentInfo{com.mixplorer/com.mixplorer.activities.BrowseActivity}
+RootTask id=1954 bounds=[1328,693][1892,1010] displayId=0 userId=0
+ configuration={1.0 winConfig={ mWindowingMode=pinned mActivityType=standard }}
+  taskId=1954: app.morphe.android.youtube/app.morphe.android.youtube.morphe_black_1 bounds=[1328,693][1892,1010] userId=0 visible=true topActivity=ComponentInfo{app.morphe.android.youtube/app.morphe.android.youtube.morphe_black_1}
+        """.trimIndent()
+        val tasks = RecentsTasks.parseStackList(sample)
+        assertEquals(1, tasks.size)
+        assertEquals(1952, tasks[0].rootId)
+        assertEquals("com.mixplorer", tasks[0].pkg)
+    }
+}

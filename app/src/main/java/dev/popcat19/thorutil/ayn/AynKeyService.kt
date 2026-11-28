@@ -27,10 +27,10 @@ class AynKeyService : AccessibilityService() {
     private var held = false
     private var combo = false
     private var homeHeld = false
-    private var lastScopeCode = 0
-    private var lastScopeAt = 0L
-    private var lastBackScopeCode = 0
-    private var lastBackScopeAt = 0L
+    private var pendingScopeCode = 0
+    private var pendingScopeDisplay = 0
+    private var pendingBackScopeCode = 0
+    private var pendingBackScopeDisplay = 0
     private var homeCombo = false
     private var homeTapPending = false
     private var backHeld = false
@@ -97,6 +97,38 @@ class AynKeyService : AccessibilityService() {
         }
     }
 
+    private val homeScopeSingleRun = Runnable {
+        val d = pendingScopeDisplay
+        val had = pendingScopeCode != 0
+        pendingScopeCode = 0
+        if (had) worker.post { AynActions.home(applicationContext, d) }
+    }
+
+    private val backScopeSingleRun = Runnable {
+        val d = pendingBackScopeDisplay
+        val had = pendingBackScopeCode != 0
+        pendingBackScopeCode = 0
+        if (had) worker.post { AynActions.back(applicationContext, d) }
+    }
+
+    private fun flushPendingHomeScope() {
+        if (pendingScopeCode != 0) {
+            main.removeCallbacks(homeScopeSingleRun)
+            val d = pendingScopeDisplay
+            pendingScopeCode = 0
+            worker.post { AynActions.home(applicationContext, d) }
+        }
+    }
+
+    private fun flushPendingBackScope() {
+        if (pendingBackScopeCode != 0) {
+            main.removeCallbacks(backScopeSingleRun)
+            val d = pendingBackScopeDisplay
+            pendingBackScopeCode = 0
+            worker.post { AynActions.back(applicationContext, d) }
+        }
+    }
+
     // Accessibility filters see raw down/up only; repeats come later from the dispatcher.
     private fun startRepeat(code: Int, action: AynAction) {
         stopRepeat()
@@ -135,6 +167,10 @@ class AynKeyService : AccessibilityService() {
         main.removeCallbacks(homeSingleRun)
         main.removeCallbacks(backSingleRun)
         main.removeCallbacks(backHoldRun)
+        main.removeCallbacks(homeScopeSingleRun)
+        main.removeCallbacks(backScopeSingleRun)
+        pendingScopeCode = 0
+        pendingBackScopeCode = 0
         stopRepeat()
         pendingBrightness.set(0)
         RecentsOverlay.dismiss()
@@ -198,6 +234,7 @@ class AynKeyService : AccessibilityService() {
                 }
                 KeyEvent.ACTION_UP -> {
                     homeHeld = false
+                    flushPendingHomeScope()
                     if (!homeCombo) {
                         if (dbl) {
                             homeTapPending = true
@@ -248,6 +285,7 @@ class AynKeyService : AccessibilityService() {
                 KeyEvent.ACTION_UP -> {
                     backHeld = false
                     main.removeCallbacks(backHoldRun)
+                    flushPendingBackScope()
                     if (!backCombo) {
                         if (gest) {
                             backTapPending = true
@@ -274,6 +312,8 @@ class AynKeyService : AccessibilityService() {
             val scoped = Prefs.aynScopedShoulders(applicationContext)
             if (scoped && code == KeyEvent.KEYCODE_BUTTON_THUMBL) {
                 main.removeCallbacks(homeSingleRun)
+                main.removeCallbacks(homeScopeSingleRun)
+                pendingScopeCode = 0
                 homeTapPending = false
                 homeCombo = true
                 swallowed.add(code)
@@ -286,11 +326,17 @@ class AynKeyService : AccessibilityService() {
             homeCombo = true
             homeAt = now
             swallowed.add(code)
-            val again = scoped && code == lastScopeCode && now - lastScopeAt <= SCOPE_DOUBLE_MS
-            lastScopeCode = code
-            lastScopeAt = now
-            worker.post {
-                if (again) AynActions.recentsOn(applicationContext, d) else AynActions.home(applicationContext, d)
+            if (!scoped) {
+                worker.post { AynActions.home(applicationContext, d) }
+            } else if (pendingScopeCode == code) {
+                main.removeCallbacks(homeScopeSingleRun)
+                pendingScopeCode = 0
+                worker.post { AynActions.recentsOn(applicationContext, d) }
+            } else {
+                flushPendingHomeScope()
+                pendingScopeCode = code
+                pendingScopeDisplay = d
+                main.postDelayed(homeScopeSingleRun, SCOPE_DOUBLE_MS)
             }
             return true
         }
@@ -304,17 +350,24 @@ class AynKeyService : AccessibilityService() {
                 backCombo = true
                 backAt = now
                 swallowed.add(code)
-                val again = scopeDisplay != null && code == lastBackScopeCode && now - lastBackScopeAt <= SCOPE_DOUBLE_MS
-                lastBackScopeCode = code
-                lastBackScopeAt = now
-                worker.post {
-                    if (scopeDisplay == null) {
-                        AynActions.run(applicationContext, AynAction.SWAP_WINDOWS)
-                    } else if (again) {
-                        AynActions.run(applicationContext, if (scopeDisplay == AynActions.TOP) AynAction.PREV_APP_TOP else AynAction.PREV_APP_BOTTOM)
-                    } else {
-                        AynActions.back(applicationContext, scopeDisplay)
+                if (scopeDisplay == null) {
+                    main.removeCallbacks(backScopeSingleRun)
+                    pendingBackScopeCode = 0
+                    worker.post { AynActions.run(applicationContext, AynAction.SWAP_WINDOWS) }
+                } else if (pendingBackScopeCode == code) {
+                    main.removeCallbacks(backScopeSingleRun)
+                    pendingBackScopeCode = 0
+                    worker.post {
+                        AynActions.run(
+                            applicationContext,
+                            if (scopeDisplay == AynActions.TOP) AynAction.PREV_APP_TOP else AynAction.PREV_APP_BOTTOM,
+                        )
                     }
+                } else {
+                    flushPendingBackScope()
+                    pendingBackScopeCode = code
+                    pendingBackScopeDisplay = scopeDisplay
+                    main.postDelayed(backScopeSingleRun, SCOPE_DOUBLE_MS)
                 }
                 return true
             }
@@ -391,7 +444,7 @@ class AynKeyService : AccessibilityService() {
         const val REPEAT_MS = 65L
         const val DOUBLE_TAP_MS = 260L
         const val HOLD_MS = 450L
-        const val SCOPE_DOUBLE_MS = 600L
+        const val SCOPE_DOUBLE_MS = 280L
         const val AYN_STALE_MS = 8000L
         const val MOD_STALE_MS = 5000L
         val REPEATING = setOf(AynAction.BRIGHTNESS_UP, AynAction.BRIGHTNESS_DOWN)

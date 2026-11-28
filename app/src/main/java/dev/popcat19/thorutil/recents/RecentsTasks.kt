@@ -9,6 +9,7 @@ import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
+import dev.popcat19.thorutil.launcher.LauncherUsage
 import java.util.concurrent.ConcurrentHashMap
 
 data class RecentsTask(
@@ -28,6 +29,14 @@ object RecentsTasks {
     private val HEAD = Regex("""^RootTask id=(\d+) .*displayId=(\d+)""")
     private val CHILD = Regex("""^\s+taskId=(\d+): (\S+/\S+) """)
     private val ACT_STANDARD = Regex("""\bmActivityType=standard\b""")
+
+    internal fun isHomeComponent(comp: String): Boolean =
+        comp.endsWith("/dev.popcat19.thorutil.launcher.LauncherActivity") ||
+            comp.endsWith("/.launcher.LauncherActivity") ||
+            comp.endsWith("/dev.popcat19.thorutil.launcher.LauncherSecondaryActivity") ||
+            comp.endsWith("/.launcher.LauncherSecondaryActivity") ||
+            comp.endsWith("/com.android.launcher3.secondarydisplay.SecondaryDisplayLauncher") ||
+            comp.endsWith("/.secondarydisplay.SecondaryDisplayLauncher")
 
     private data class AppMeta(val label: String, val icon: Drawable?)
 
@@ -58,9 +67,17 @@ object RecentsTasks {
         }
     }
 
-    fun query(ctx: Context): List<RecentsTask> {
-        val out = Priv.sh("am stack list").out
-        val res = ArrayList<RecentsTask>()
+    internal data class RawTask(
+        val rootId: Int,
+        val taskId: Int,
+        val display: Int,
+        val pkg: String,
+        val component: String,
+        val visible: Boolean,
+    )
+
+    internal fun parseStackList(out: String): List<RawTask> {
+        val res = ArrayList<RawTask>()
         var root = -1
         var display = -1
         var standard = false
@@ -78,26 +95,39 @@ object RecentsTasks {
             if (!standard || root < 0) continue
             if (display != AynActions.TOP && display != AynActions.BOTTOM) continue
             val m = CHILD.find(line) ?: continue
+            // Tasks being torn down by `stack remove` keep a zombie line for ~300-400ms with no
+            // `topActivity=`. Skip them so Recents and Home drop closed tasks immediately.
+            if (!line.contains("topActivity=")) continue
             if (res.any { it.rootId == root }) continue
             val taskId = m.groupValues[1].toInt()
             val comp = m.groupValues[2].filter { it.isLetterOrDigit() || it in "._/$" }
-            if ('/' !in comp) continue
-            val pkg = comp.substringBefore('/')
-            val info = meta(ctx, pkg)
+            if ('/' !in comp || isHomeComponent(comp)) continue
             res.add(
-                RecentsTask(
+                RawTask(
                     rootId = root,
                     taskId = taskId,
                     display = display,
-                    pkg = pkg,
+                    pkg = comp.substringBefore('/'),
                     component = comp,
                     visible = line.contains("visible=true"),
-                    label = info.label,
-                    icon = info.icon,
                 )
             )
         }
         return res
+    }
+
+    fun query(ctx: Context): List<RecentsTask> = parseStackList(Priv.sh("am stack list").out).map { raw ->
+        val info = meta(ctx, raw.pkg)
+        RecentsTask(
+            rootId = raw.rootId,
+            taskId = raw.taskId,
+            display = raw.display,
+            pkg = raw.pkg,
+            component = raw.component,
+            visible = raw.visible,
+            label = info.label,
+            icon = info.icon,
+        )
     }
 
     fun open(ctx: Context, task: RecentsTask): Boolean {
@@ -107,6 +137,7 @@ object RecentsTasks {
             return false
         }
         Log.i(TAG, "open task=${task.taskId} root=${task.rootId} display=${task.display} (${task.pkg})")
+        LauncherUsage.record(ctx, task.pkg)
         val r = Priv.sh("cmd activity task focus ${task.taskId}")
         if (r.code != 0 || r.out.contains("Failed") || r.out.contains("Error:")) {
             Priv.sh("am start --display ${task.display} -f 0x10200000 -n '${task.component}'")
@@ -147,14 +178,17 @@ object RecentsTasks {
         return target
     }
 
-    fun openAppInfo(ctx: Context, task: RecentsTask, display: Int) {
+    fun openAppInfo(ctx: Context, task: RecentsTask, display: Int) =
+        openAppInfoPkg(ctx, task.pkg, display)
+
+    fun openAppInfoPkg(ctx: Context, pkg: String, display: Int) {
         val locked = AynActions.lockedDisplay()
         val target = if (locked != null && display == locked) {
             if (locked == AynActions.BOTTOM) AynActions.TOP else AynActions.BOTTOM
         } else {
             display
         }
-        val safePkg = task.pkg.filter { it.isLetterOrDigit() || it in "._" }
+        val safePkg = pkg.filter { it.isLetterOrDigit() || it in "._" }
         if (safePkg.isEmpty()) return
         Log.i(TAG, "app info pkg=$safePkg display=$target")
         Priv.sh("am start --display $target -a android.settings.APPLICATION_DETAILS_SETTINGS -d 'package:$safePkg' -f 0x10000000")

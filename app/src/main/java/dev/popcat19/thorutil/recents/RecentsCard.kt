@@ -96,7 +96,7 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
             if (enabled) {
                 val trigger = if (homeDouble) "Home 2x" else "AYN + B"
                 Text(
-                    "Trigger: $trigger. D-pad / stick navigate, L1/R1 tabs (Top / Bottom / All), A open, X close, Y lock, Start move screen, Select app info, R2/R3 clear all (2x), B dismiss.",
+                    "Trigger: $trigger. D-pad / stick navigate, L1/R1 tabs (Top / Bottom / All), L2/L3 or type to fuzzy-search running tasks and installed apps, A switch/launch, X close, Y lock/fav, Start move/launch other screen, Select app info, R2/R3 clear all (2x), B back.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
