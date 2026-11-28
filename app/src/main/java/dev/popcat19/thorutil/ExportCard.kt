@@ -10,31 +10,54 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherSwitch
+import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
+import dev.popcat19.thorutil.pmd.PmdQuickAction
+import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.recents.PromptGlyph
 import dev.popcat19.thorutil.recents.RecentsOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ExportCard(onImported: () -> Unit = {}) {
+fun ExportCard(
+    picked: MutableList<Export.Section>,
+    onImported: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val allSections = Export.Section.entries
-    val picked = remember { mutableStateListOf(*allSections.toTypedArray()) }
+    val selectAllRequester = remember { FocusRequester() }
+    val clearRequester = remember { FocusRequester() }
+    var pendingFocus by remember { mutableStateOf<FocusRequester?>(null) }
+
+    LaunchedEffect(pendingFocus) {
+        val target = pendingFocus ?: return@LaunchedEffect
+        withFrameNanos {}
+        runCatching { target.requestFocus() }
+        pendingFocus = null
+    }
 
     fun say(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
 
@@ -78,6 +101,19 @@ fun ExportCard(onImported: () -> Unit = {}) {
         }
     }
 
+    val quickActions = LocalPmdQuickActions.current
+    val hasPicked = picked.isNotEmpty()
+    DisposableEffect(quickActions, hasPicked) {
+        quickActions?.set(
+            SettingsCardId.EXPORT,
+            listOf(
+                PmdQuickAction(PromptGlyph.X, "Export", enabled = hasPicked) { save.launch("thorutil-config.json") },
+                PmdQuickAction(PromptGlyph.Y, "Import", enabled = hasPicked) { open.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            ),
+        )
+        onDispose { quickActions?.clear(SettingsCardId.EXPORT) }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -95,15 +131,21 @@ fun ExportCard(onImported: () -> Unit = {}) {
             PmdButton(
                 "Select all",
                 enabled = picked.size < allSections.size,
+                modifier = Modifier.focusRequester(selectAllRequester),
                 onClick = {
                     picked.clear()
                     picked.addAll(allSections)
+                    pendingFocus = clearRequester
                 },
             )
             PmdButton(
                 "Clear",
                 enabled = picked.isNotEmpty(),
-                onClick = { picked.clear() },
+                modifier = Modifier.focusRequester(clearRequester),
+                onClick = {
+                    picked.clear()
+                    pendingFocus = selectAllRequester
+                },
             )
         }
         PmdDivider()

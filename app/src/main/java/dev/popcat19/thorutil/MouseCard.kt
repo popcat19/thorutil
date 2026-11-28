@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -17,11 +18,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
+import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
+import dev.popcat19.thorutil.pmd.PmdQuickAction
+import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.recents.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,6 +60,32 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         refresh()
     }
 
+    fun applyTuning() {
+        Prefs.setTuning(ctx, dz, ptr, scr)
+        Prefs.setMouseIdleHideSec(ctx, idleSec.roundToInt())
+        act { if (Daemon.state().running) Daemon.restart(ctx) }
+    }
+
+    val quickActions = LocalPmdQuickActions.current
+    DisposableEffect(quickActions, state) {
+        quickActions?.set(
+            SettingsCardId.MOUSE,
+            listOf(
+                PmdQuickAction(PromptGlyph.X, "Apply tuning") { applyTuning() },
+                if (state.running) {
+                    PmdQuickAction(PromptGlyph.Y, if (state.active) "Mouse off" else "Mouse on") {
+                        act { Daemon.toggle() }
+                    }
+                } else {
+                    PmdQuickAction(PromptGlyph.Y, "Start daemon") {
+                        act { Daemon.start(ctx) }
+                    }
+                },
+            ),
+        )
+        onDispose { quickActions?.clear(SettingsCardId.MOUSE) }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -70,15 +102,17 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+            PmdButton(
+                text = when {
+                    !state.running -> "Start daemon"
+                    state.active -> "Mouse off"
+                    else -> "Mouse on"
+                },
+                style = PmdButtonStyle.CTA,
+                onClick = { act { if (state.running) Daemon.toggle() else Daemon.start(ctx) } },
+            )
             if (state.running) {
-                PmdButton(
-                    if (state.active) "Mouse off" else "Mouse on",
-                    style = PmdButtonStyle.CTA,
-                    onClick = { act { Daemon.toggle() } },
-                )
                 PmdButton("Stop daemon", style = PmdButtonStyle.DANGER, onClick = { act { Daemon.stop() } })
-            } else {
-                PmdButton("Start daemon", style = PmdButtonStyle.CTA, onClick = { act { Daemon.start(ctx) } })
             }
         }
         SwitchRow("Keep daemon running", onBoot) {
@@ -125,11 +159,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         NumberSetting("Deadzone", dz, 0f..0.4f, 0.01f, 2) { dz = it }
         NumberSetting("Pointer speed", ptr, 200f..4000f, 50f, 0, "px/s") { ptr = it }
         NumberSetting("Scroll speed", scr, 1f..60f, 1f, 0, "detents/s") { scr = it }
-        PmdButton("Apply tuning", style = PmdButtonStyle.CTA, onClick = {
-            Prefs.setTuning(ctx, dz, ptr, scr)
-            Prefs.setMouseIdleHideSec(ctx, idleSec.roundToInt())
-            act { if (Daemon.state().running) Daemon.restart(ctx) }
-        })
+        PmdButton("Apply tuning", style = PmdButtonStyle.CTA, onClick = { applyTuning() })
     }
 }
 
@@ -137,11 +167,14 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
 fun OdinShortcutRow() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val cardRefocus = LocalPmdCardRefocus.current
     var keys by remember { mutableStateOf<OdinShortcut.Keys?>(null) }
     suspend fun refresh() {
         keys = withContext(Dispatchers.IO) { OdinShortcut.read(ctx) }
     }
     LaunchedEffect(Unit) { refresh() }
+    val hasKeys = keys != null
+    LaunchedEffect(hasKeys) { if (hasKeys) cardRefocus?.invoke() }
     fun act(block: () -> Unit) = scope.launch {
         withContext(Dispatchers.IO) { block() }
         refresh()
@@ -153,10 +186,12 @@ fun OdinShortcutRow() {
         horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
     ) {
         Text("Odin mouse hotkey: ${k.label}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        if (!k.cleared) {
-            PmdButton("Clear", onClick = { act { OdinShortcut.clear(ctx) } })
-        } else if (Prefs.odinKeys(ctx) != null) {
-            PmdButton("Restore", onClick = { act { OdinShortcut.restore(ctx) } })
+        val canRestore = k.cleared && Prefs.odinKeys(ctx) != null
+        if (!k.cleared || canRestore) {
+            PmdButton(
+                text = if (!k.cleared) "Clear" else "Restore",
+                onClick = { act { if (!k.cleared) OdinShortcut.clear(ctx) else OdinShortcut.restore(ctx) } },
+            )
         }
     }
 }

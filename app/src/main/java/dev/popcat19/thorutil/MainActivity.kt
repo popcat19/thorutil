@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,10 +14,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -37,13 +44,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -52,10 +63,13 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.ayn.AynCard
@@ -63,23 +77,33 @@ import dev.popcat19.thorutil.feedback.FeedbackCard
 import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherCard
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
+import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
+import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.LocalPmdSubBack
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdBentoCard
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdCardFocus
+import dev.popcat19.thorutil.pmd.PmdCollapsedCardBody
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdPromptChip
+import dev.popcat19.thorutil.pmd.PmdQuickAction
+import dev.popcat19.thorutil.pmd.PmdQuickActionRegistry
+import dev.popcat19.thorutil.pmd.PmdScroll
 import dev.popcat19.thorutil.pmd.PmdSubBackRegistry
 import dev.popcat19.thorutil.pmd.PmdTheme
 import dev.popcat19.thorutil.pmd.PmdThemeCard
 import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.pmd.SettingsCardSummaries
 import dev.popcat19.thorutil.pmd.SettingsNav
 import dev.popcat19.thorutil.pmd.SettingsNavDir
 import dev.popcat19.thorutil.pmd.SettingsNavLevel
 import dev.popcat19.thorutil.pmd.SettingsPane
+import dev.popcat19.thorutil.pmd.SettingsSummaryDeps
+import dev.popcat19.thorutil.recents.PromptGlyph
 import dev.popcat19.thorutil.recents.RecentsCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -98,11 +122,15 @@ class MainActivity : ComponentActivity() {
     private val enterCardSignal = mutableIntStateOf(0)
     private val exitCardSignal = mutableIntStateOf(0)
     private val subBackRegistry = PmdSubBackRegistry()
+    private val quickActionRegistry = PmdQuickActionRegistry()
+    private var quickActionDispatch: ((PromptGlyph) -> Boolean)? = null
+    private var globalSelectDispatch: (() -> Boolean)? = null
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var stickHeldDir: SettingsNavDir? = null
     private var stickRepeatTask: Runnable? = null
     private var keyRepeatCode = 0
     private var keyRepeatTask: Runnable? = null
+    private var swallowedUpKeyCode = 0
 
     private val allCards = SettingsCardId.entries.toSet()
 
@@ -146,7 +174,10 @@ class MainActivity : ComponentActivity() {
             val palette = remember(effectiveHue, dark) { PmdColor.generate(effectiveHue, dark = dark) }
 
             PmdTheme(palette) {
-                CompositionLocalProvider(LocalPmdSubBack provides subBackRegistry) {
+                CompositionLocalProvider(
+                    LocalPmdSubBack provides subBackRegistry,
+                    LocalPmdQuickActions provides quickActionRegistry,
+                ) {
                     BackHandler(enabled = navLevel.value == SettingsNavLevel.INSIDE) {
                         if (!subBackRegistry.consume()) {
                             navLevel.value = SettingsNavLevel.CARDS
@@ -160,6 +191,9 @@ class MainActivity : ComponentActivity() {
                     selectedCard = selectedCard.value,
                     enterCardSignal = enterCardSignal.intValue,
                     exitCardSignal = exitCardSignal.intValue,
+                    subBackActive = subBackRegistry.hasActive,
+                    inDialog = subBackRegistry.inDialog,
+                    quickActionRegistry = quickActionRegistry,
                     inheritM3 = inheritM3,
                     m3SeedHue = m3SeedHue,
                     manualHue = manualHue,
@@ -178,6 +212,32 @@ class MainActivity : ComponentActivity() {
                         selectedCard.value = first
                         navLevel.value = SettingsNavLevel.CARDS
                         exitCardSignal.intValue++
+                    },
+                    onStepPane = { delta ->
+                        selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, allCards)
+                        if (navLevel.value == SettingsNavLevel.INSIDE) {
+                            navLevel.value = SettingsNavLevel.CARDS
+                            exitCardSignal.intValue++
+                        }
+                    },
+                    onBackAction = {
+                        if (navLevel.value == SettingsNavLevel.INSIDE) {
+                            if (!subBackRegistry.consume()) {
+                                navLevel.value = SettingsNavLevel.CARDS
+                                exitCardSignal.intValue++
+                            }
+                        }
+                    },
+                    onExitToCards = {
+                        if (navLevel.value == SettingsNavLevel.INSIDE) {
+                            subBackRegistry.consume()
+                            navLevel.value = SettingsNavLevel.CARDS
+                            exitCardSignal.intValue++
+                        }
+                    },
+                    onBindQuickDispatch = { focusedDispatch, selectDispatch ->
+                        quickActionDispatch = focusedDispatch
+                        globalSelectDispatch = selectDispatch
                     },
                     onInheritM3Change = { v ->
                         inheritM3 = v
@@ -272,11 +332,21 @@ class MainActivity : ComponentActivity() {
         val isUp = event.action == KeyEvent.ACTION_UP
 
         if (isUp && code == keyRepeatCode) stopKeyRepeat()
+        if (isUp && code == swallowedUpKeyCode && swallowedUpKeyCode != 0) {
+            swallowedUpKeyCode = 0
+            return true
+        }
+
+        // Let modal dialogs (ChangelogDialog, AutoLaunch picker) handle keys unobstructed.
+        if (subBackRegistry.inDialog) {
+            return super.dispatchKeyEvent(event)
+        }
 
         // L1 / R1 always jump panes and return to parent card level.
         if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
             if (isDown && event.repeatCount == 0) {
                 stopKeyRepeat()
+                stopStickRepeat()
                 val delta = if (code == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
                 selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, allCards)
                 if (navLevel.value == SettingsNavLevel.INSIDE) {
@@ -292,14 +362,38 @@ class MainActivity : ComponentActivity() {
             if (navLevel.value == SettingsNavLevel.INSIDE) {
                 if (isDown && event.repeatCount == 0) {
                     stopKeyRepeat()
+                    stopStickRepeat()
                     if (!subBackRegistry.consume()) {
                         navLevel.value = SettingsNavLevel.CARDS
                         exitCardSignal.intValue++
                     }
+                    swallowedUpKeyCode = code
                 }
                 return true
             }
             return super.dispatchKeyEvent(event)
+        }
+
+        // Focused-card quick actions (X / Y / Start) & global Select dispatch directly without leaking unbalanced UP/DOWN events.
+        if (!subBackRegistry.hasActive) {
+            val quickGlyph = when (code) {
+                KeyEvent.KEYCODE_BUTTON_X -> PromptGlyph.X
+                KeyEvent.KEYCODE_BUTTON_Y -> PromptGlyph.Y
+                KeyEvent.KEYCODE_BUTTON_START -> PromptGlyph.START
+                else -> null
+            }
+            if (quickGlyph != null) {
+                if (isDown && event.repeatCount == 0) {
+                    quickActionDispatch?.invoke(quickGlyph)
+                }
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_BUTTON_SELECT) {
+                if (isDown && event.repeatCount == 0) {
+                    globalSelectDispatch?.invoke()
+                }
+                return true
+            }
         }
 
         if (navLevel.value == SettingsNavLevel.CARDS) {
@@ -324,12 +418,11 @@ class MainActivity : ComponentActivity() {
             ) {
                 if (isDown && event.repeatCount == 0) {
                     stopKeyRepeat()
+                    stopStickRepeat()
                     navLevel.value = SettingsNavLevel.INSIDE
                     enterCardSignal.intValue++
+                    swallowedUpKeyCode = code
                 }
-                return true
-            }
-            if (isUp && (code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER)) {
                 return true
             }
         }
@@ -380,7 +473,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsBentoScreen(
     openChangelogSignal: Int,
@@ -389,18 +482,26 @@ private fun SettingsBentoScreen(
     selectedCard: SettingsCardId,
     enterCardSignal: Int,
     exitCardSignal: Int,
+    subBackActive: Boolean,
+    inDialog: Boolean,
+    quickActionRegistry: PmdQuickActionRegistry,
     inheritM3: Boolean,
     m3SeedHue: Int?,
     manualHue: Int,
     dark: Boolean,
     onSelectCard: (SettingsCardId, Boolean) -> Unit,
     onSelectPane: (SettingsPane) -> Unit,
+    onStepPane: (Int) -> Unit,
+    onBackAction: () -> Unit,
+    onExitToCards: () -> Unit,
+    onBindQuickDispatch: (((PromptGlyph) -> Boolean), (() -> Boolean)) -> Unit,
     onInheritM3Change: (Boolean) -> Unit,
     onManualHueChange: (Int) -> Unit,
     onDarkChange: (Boolean) -> Unit,
     onReloadTheme: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    val density = LocalDensity.current
     val p = LocalPmdPalette.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -412,12 +513,117 @@ private fun SettingsBentoScreen(
     var prefsEpoch by remember { mutableIntStateOf(0) }
     var showChangelog by remember { mutableStateOf(false) }
     var showAllChangelog by remember { mutableStateOf(false) }
+    var cardHasFocus by remember { mutableStateOf(false) }
+    var cardRefocusSignal by remember { mutableIntStateOf(0) }
+    val exportPicked = remember { mutableStateListOf(*Export.Section.entries.toTypedArray()) }
+
+    DisposableEffect(ctx) {
+        val sp = Prefs.prefs(ctx)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            prefsEpoch++
+        }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     val pending = remember(prefsEpoch) { Changelog.pending(ctx) }
     val paneOffsets = remember { mutableMapOf<SettingsPane, Int>() }
+    val paneWidths = remember { mutableMapOf<SettingsPane, Int>() }
+    var stripViewportWidth by remember { mutableIntStateOf(0) }
     val paneScrolls = remember { SettingsPane.entries.associateWith { androidx.compose.foundation.ScrollState(0) } }
+    val paneViewportHeights = remember { mutableMapOf<SettingsPane, Int>() }
     val cardOffsets = remember { mutableMapOf<SettingsCardId, Int>() }
+    val cardHeights = remember { mutableMapOf<SettingsCardId, Int>() }
     val cardRequesters = remember { SettingsCardId.entries.associateWith { FocusRequester() } }
+    val lookaheadPadPx = with(density) { PmdDimen.space0md.toPx() }
+    val noOpBringIntoViewSpec = remember {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+        }
+    }
+    val lookaheadBringIntoViewSpec = remember(lookaheadPadPx) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                if (containerSize <= 0f) return 0f
+                val itemEnd = offset + size
+                if (size >= containerSize - 2f * lookaheadPadPx) {
+                    return offset - lookaheadPadPx
+                }
+                val rawPeek = containerSize * PmdScroll.DEFAULT_LOOKAHEAD_FRACTION
+                val maxSym = ((containerSize - size) * 0.5f).coerceAtLeast(lookaheadPadPx)
+                val peek = minOf(rawPeek, maxSym).coerceAtLeast(lookaheadPadPx)
+                return when {
+                    offset < peek -> offset - peek
+                    itemEnd > containerSize - peek -> itemEnd - (containerSize - peek)
+                    else -> 0f
+                }
+            }
+        }
+    }
+
+    val summaryDeps = remember(
+        backend,
+        pending.size,
+        inheritM3,
+        m3SeedHue,
+        manualHue,
+        dark,
+        prefsEpoch,
+    ) {
+        SettingsSummaryDeps(
+            backend = backend,
+            pendingCount = pending.size,
+            inheritM3 = inheritM3,
+            m3SeedHue = m3SeedHue,
+            manualHue = manualHue,
+            dark = dark,
+            onBumpPrefs = { prefsEpoch++ },
+            onRequestShizuku = {
+                runCatching { if (Shizuku.pingBinder()) Shizuku.requestPermission(1) }
+                scope.launch { delay(1500); tick++ }
+            },
+            onRecheckPriv = { Priv.recheck(); tick++ },
+            onOpenChangelog = { all ->
+                showAllChangelog = all
+                showChangelog = true
+            },
+            onDismissPending = {
+                Changelog.markSeen(ctx, pending)
+                prefsEpoch++
+            },
+            onInheritM3Change = onInheritM3Change,
+            onManualHueChange = onManualHueChange,
+            onDarkChange = onDarkChange,
+        )
+    }
+
+    val liveCardActions = if (navLevel == SettingsNavLevel.INSIDE) {
+        quickActionRegistry.forCard(selectedCard)
+    } else {
+        emptyList()
+    }
+    val focusedQuickActions: List<PmdQuickAction> = remember(selectedCard, navLevel, liveCardActions, summaryDeps, prefsEpoch) {
+        liveCardActions.ifEmpty { SettingsCardSummaries.quickActions(ctx, selectedCard, summaryDeps) }
+    }
+
+    SideEffect {
+        onBindQuickDispatch(
+            { glyph ->
+                val action = focusedQuickActions.firstOrNull { it.glyph == glyph && it.enabled } ?: return@onBindQuickDispatch false
+                action.onTrigger()
+                true
+            },
+            {
+                if (pending.isNotEmpty()) {
+                    showAllChangelog = false
+                    showChangelog = true
+                    true
+                } else {
+                    false
+                }
+            },
+        )
+    }
 
     LaunchedEffect(openChangelogSignal) {
         if (openChangelogSignal > 0) {
@@ -438,37 +644,61 @@ private fun SettingsBentoScreen(
             Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    LaunchedEffect(selectedCard.pane, stripScroll.maxValue) {
+    LaunchedEffect(selectedCard.pane, stripScroll.maxValue, stripViewportWidth) {
+        withFrameNanos {}
         val panes = SettingsPane.entries
-        val targetX = when (selectedCard.pane) {
-            panes.first() -> 0
-            panes.last() -> stripScroll.maxValue
-            else -> paneOffsets[selectedCard.pane]?.let { (it - 16).coerceIn(0, stripScroll.maxValue) } ?: return@LaunchedEffect
-        }
+        val idx = panes.indexOf(selectedCard.pane).coerceAtLeast(0)
+        val colX = paneOffsets[selectedCard.pane] ?: 0
+        val colW = paneWidths[selectedCard.pane] ?: 0
+        val targetX = PmdScroll.lookaheadTarget(
+            index = idx,
+            count = panes.size,
+            itemStart = colX,
+            itemSize = colW,
+            viewportSize = stripViewportWidth,
+            currentScroll = stripScroll.value,
+            maxScroll = stripScroll.maxValue,
+            margin = lookaheadPadPx.toInt(),
+        )
         if (stripScroll.value == targetX) return@LaunchedEffect
         if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
         else stripScroll.scrollTo(targetX)
     }
-    LaunchedEffect(selectedCard) {
+    LaunchedEffect(selectedCard, navLevel, exitCardSignal) {
+        // Wait one frame after expand/collapse so cardOffsets, cardHeights, and paneScroll.maxValue settle.
+        withFrameNanos {}
         val paneScroll = paneScrolls[selectedCard.pane] ?: return@LaunchedEffect
         val paneCards = SettingsCardId.entries.filter { it.pane == selectedCard.pane }.sortedBy { it.row }
-        val targetY = if (selectedCard == paneCards.firstOrNull()) {
-            0
-        } else {
-            val cardY = cardOffsets[selectedCard] ?: return@LaunchedEffect
-            (cardY - 12).coerceIn(0, paneScroll.maxValue)
-        }
+        val idx = paneCards.indexOf(selectedCard).coerceAtLeast(0)
+        val cardY = cardOffsets[selectedCard] ?: 0
+        val cardH = cardHeights[selectedCard] ?: 0
+        val viewportH = paneViewportHeights[selectedCard.pane] ?: 0
+        val targetY = PmdScroll.lookaheadTarget(
+            index = idx,
+            count = paneCards.size,
+            itemStart = cardY,
+            itemSize = cardH,
+            viewportSize = viewportH,
+            currentScroll = paneScroll.value,
+            maxScroll = paneScroll.maxValue,
+            margin = lookaheadPadPx.toInt(),
+        )
         if (paneScroll.value == targetY) return@LaunchedEffect
         if (allowMotion) paneScroll.animateScrollTo(targetY, tween(durationMillis = 160))
         else paneScroll.scrollTo(targetY)
     }
 
-    // Entering a card transfers focus strictly into that card's FocusRequester group.
-    LaunchedEffect(enterCardSignal) {
-        if (enterCardSignal > 0 && navLevel == SettingsNavLevel.INSIDE) {
-            runCatching {
-                cardRequesters[selectedCard]?.requestFocus()
-                focusManager.moveFocus(FocusDirection.Enter)
+    // Entering a card or recovering after a focused child disables/unmounts/loads asynchronously:
+    // waits one frame for controls to settle, then places focus on the first focusable child inside the card.
+    LaunchedEffect(enterCardSignal, cardRefocusSignal, navLevel, selectedCard, cardHasFocus, subBackActive, inDialog) {
+        if (navLevel != SettingsNavLevel.INSIDE || subBackActive || inDialog) return@LaunchedEffect
+        if (!cardHasFocus || enterCardSignal > 0 || cardRefocusSignal > 0) {
+            withFrameNanos {}
+            if (navLevel == SettingsNavLevel.INSIDE && !cardHasFocus && !subBackActive && !inDialog) {
+                runCatching {
+                    cardRequesters[selectedCard]?.requestFocus()
+                    focusManager.moveFocus(FocusDirection.Enter)
+                }
             }
         }
     }
@@ -477,6 +707,7 @@ private fun SettingsBentoScreen(
     // never bounces focus back to a nested card control in non-touch gamepad mode.
     LaunchedEffect(navLevel, exitCardSignal) {
         if (navLevel == SettingsNavLevel.CARDS) {
+            cardHasFocus = false
             focusManager.clearFocus(force = true)
             runCatching { rootFocusRequester.requestFocus() }
         }
@@ -488,6 +719,12 @@ private fun SettingsBentoScreen(
             .background(p.base00)
             .focusRequester(rootFocusRequester)
             .focusable()
+            .clickable(
+                enabled = navLevel == SettingsNavLevel.INSIDE,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onExitToCards,
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(PmdDimen.space0md),
@@ -544,6 +781,8 @@ private fun SettingsBentoScreen(
         }
 
         // Niri-style horizontal bento strip: each column is a domain pane with vertical card stack.
+        // Disable automatic horizontal bring-into-view so focusing inputs inside a card never drags the strip sideways.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides noOpBringIntoViewSpec) {
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val paneWidth = when {
                 maxWidth >= 960.dp -> 420.dp
@@ -554,6 +793,7 @@ private fun SettingsBentoScreen(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onSizeChanged { stripViewportWidth = it.width }
                     .horizontalScroll(stripScroll),
                 horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
             ) {
@@ -565,6 +805,7 @@ private fun SettingsBentoScreen(
                             .fillMaxHeight()
                             .onGloballyPositioned { coords ->
                                 paneOffsets[pane] = coords.positionInParent().x.toInt()
+                                paneWidths[pane] = coords.size.width
                             },
                         verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                     ) {
@@ -593,10 +834,12 @@ private fun SettingsBentoScreen(
                             PmdBadge("$paneCurrent/$paneTotal")
                         }
 
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides lookaheadBringIntoViewSpec) {
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
+                                .onSizeChanged { paneViewportHeights[pane] = it.height }
                                 .verticalScroll(vScroll),
                             verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                         ) {
@@ -616,16 +859,22 @@ private fun SettingsBentoScreen(
                                             .fillMaxWidth()
                                             .onGloballyPositioned { coords ->
                                                 cardOffsets[cardId] = coords.positionInParent().y.toInt()
+                                                cardHeights[cardId] = coords.size.height
                                             }
                                             .focusRequester(requester)
+                                            .onFocusChanged { state ->
+                                                if (allowInnerFocus) cardHasFocus = state.hasFocus
+                                            }
                                             .focusProperties {
-                                                canFocus = allowInnerFocus
                                                 enter = { if (allowInnerFocus) FocusRequester.Default else FocusRequester.Cancel }
                                                 exit = { if (allowInnerFocus) FocusRequester.Cancel else FocusRequester.Default }
                                             }
                                             .focusGroup(),
                                     ) {
-                                        CompositionLocalProvider(LocalPmdAllowFocus provides allowInnerFocus) {
+                                        CompositionLocalProvider(
+                                            LocalPmdAllowFocus provides allowInnerFocus,
+                                            LocalPmdCardRefocus provides { cardRefocusSignal++ },
+                                        ) {
                                             PmdBentoCard(
                                                 focusState = cardFocus,
                                                 dimmed = dimSibling,
@@ -635,72 +884,130 @@ private fun SettingsBentoScreen(
                                                     }
                                                 },
                                             ) {
-                                                CardSlot(
-                                                    cardId = cardId,
-                                                    backend = backend,
-                                                    pendingCount = pending.size,
-                                                    prefsEpoch = prefsEpoch,
-                                                    uiActive = uiActive,
-                                                    inheritM3 = inheritM3,
-                                                    m3SeedHue = m3SeedHue,
-                                                    manualHue = manualHue,
-                                                    dark = dark,
-                                                    onRequestShizuku = {
-                                                        runCatching { if (Shizuku.pingBinder()) Shizuku.requestPermission(1) }
-                                                        scope.launch { delay(1500); tick++ }
-                                                    },
-                                                    onRecheckPriv = { Priv.recheck(); tick++ },
-                                                    onOpenChangelog = { all ->
-                                                        showAllChangelog = all
-                                                        showChangelog = true
-                                                    },
-                                                    onDismissPending = {
-                                                        Changelog.markSeen(ctx, pending)
-                                                        prefsEpoch++
-                                                    },
-                                                    onImported = {
-                                                        prefsEpoch++
-                                                        onReloadTheme()
-                                                    },
-                                                    onInheritM3Change = onInheritM3Change,
-                                                    onManualHueChange = onManualHueChange,
-                                                    onDarkChange = onDarkChange,
-                                                )
+                                                if (navLevel == SettingsNavLevel.INSIDE && isSelected) {
+                                                    CardSlot(
+                                                        cardId = cardId,
+                                                        backend = backend,
+                                                        pendingCount = pending.size,
+                                                        prefsEpoch = prefsEpoch,
+                                                        uiActive = uiActive,
+                                                        inheritM3 = inheritM3,
+                                                        m3SeedHue = m3SeedHue,
+                                                        manualHue = manualHue,
+                                                        dark = dark,
+                                                        exportPicked = exportPicked,
+                                                        onRequestShizuku = summaryDeps.onRequestShizuku,
+                                                        onRecheckPriv = summaryDeps.onRecheckPriv,
+                                                        onOpenChangelog = summaryDeps.onOpenChangelog,
+                                                        onDismissPending = summaryDeps.onDismissPending,
+                                                        onImported = {
+                                                            prefsEpoch++
+                                                            onReloadTheme()
+                                                        },
+                                                        onInheritM3Change = onInheritM3Change,
+                                                        onManualHueChange = onManualHueChange,
+                                                        onDarkChange = onDarkChange,
+                                                    )
+                                                } else {
+                                                    PmdCollapsedCardBody(
+                                                        summary = remember(cardId, summaryDeps, prefsEpoch) {
+                                                            SettingsCardSummaries.summary(ctx, cardId, summaryDeps)
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                         }
+                        }
                     }
                 }
             }
         }
+        }
 
-        // Bottom stratified navigation prompt bar (matches Home's CARDS / INSIDE grammar).
+        // Bottom stratified gamepad glyph bar: left = focused card context + quick actions,
+        // right = clearly separated GLOBAL navigation actions (touch/mouse clickable without nested submenus).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(PmdDimen.radius0xl))
                 .background(p.base01)
-                .padding(horizontal = PmdDimen.space0lg, vertical = PmdDimen.space0md),
+                .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
         ) {
-            PmdBadge(
-                text = if (navLevel == SettingsNavLevel.CARDS) "CARDS" else "INSIDE",
-                surface = false,
-                accent = p.base06,
-            )
-            Text(
-                text = if (navLevel == SettingsNavLevel.CARDS) {
-                    "${selectedCard.pane.title} · ${selectedCard.title}  |  D-pad/Stick card · A enter · L1/R1 pane"
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+            ) {
+                PmdBadge(
+                    text = if (navLevel == SettingsNavLevel.CARDS) "CARDS" else "INSIDE",
+                    surface = false,
+                    accent = if (navLevel == SettingsNavLevel.INSIDE) p.base07 else p.base06,
+                )
+                Text(
+                    text = selectedCard.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = p.base06,
+                    maxLines = 1,
+                )
+                if (navLevel == SettingsNavLevel.CARDS) {
+                    PmdPromptChip(
+                        glyph = PromptGlyph.A,
+                        label = "Enter",
+                        onClick = { onSelectCard(selectedCard, true) },
+                    )
                 } else {
-                    "${selectedCard.title}  |  D-pad/A control · B back to cards · L1/R1 pane"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = p.base05,
-                maxLines = 1,
+                    PmdPromptChip(
+                        glyph = PromptGlyph.B,
+                        label = if (subBackActive) "Done" else "Cards",
+                        onClick = onBackAction,
+                    )
+                }
+                focusedQuickActions.forEach { action ->
+                    PmdPromptChip(
+                        glyph = action.glyph,
+                        label = action.label,
+                        enabled = action.enabled,
+                        danger = action.danger,
+                        onClick = action.onTrigger,
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(PmdDimen.stroke0xs)
+                    .height(20.dp)
+                    .background(p.base02),
             )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+            ) {
+                PmdBadge(text = "GLOBAL", surface = false)
+                PmdPromptChip(
+                    glyph = PromptGlyph.L1R1,
+                    label = "Pane",
+                    onClick = { onStepPane(1) },
+                )
+                if (pending.isNotEmpty()) {
+                    PmdPromptChip(
+                        glyph = PromptGlyph.SELECT,
+                        label = "${pending.size} new",
+                        onClick = {
+                            showAllChangelog = false
+                            showChangelog = true
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -710,7 +1017,10 @@ private fun SettingsBentoScreen(
             ctx = ctx,
             items = items,
             title = if (showAllChangelog || pending.isEmpty()) "Preference changelog" else "New preference options",
-            onDismiss = { showChangelog = false },
+            onDismiss = {
+                showChangelog = false
+                prefsEpoch++
+            },
             onApplied = {
                 showChangelog = false
                 prefsEpoch++
@@ -730,6 +1040,7 @@ private fun CardSlot(
     m3SeedHue: Int?,
     manualHue: Int,
     dark: Boolean,
+    exportPicked: MutableList<Export.Section>,
     onRequestShizuku: () -> Unit,
     onRecheckPriv: () -> Unit,
     onOpenChangelog: (Boolean) -> Unit,
@@ -834,6 +1145,6 @@ private fun CardSlot(
         SettingsCardId.LAUNCHER -> LauncherCard(prefsEpoch)
         SettingsCardId.FEEDBACK -> FeedbackCard(prefsEpoch)
         SettingsCardId.AUTOLAUNCH -> AutoLaunchCard(prefsEpoch)
-        SettingsCardId.EXPORT -> ExportCard(onImported = onImported)
+        SettingsCardId.EXPORT -> ExportCard(picked = exportPicked, onImported = onImported)
     }
 }

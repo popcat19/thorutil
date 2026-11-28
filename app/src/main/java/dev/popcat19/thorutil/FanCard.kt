@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -16,12 +17,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
+import dev.popcat19.thorutil.pmd.PmdQuickAction
+import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.recents.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -66,18 +73,66 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
         }
     }
 
-    fun apply() = Bg.post {
-        Prefs.setFanCurve(ctx, format(points))
-        Prefs.setFanTau(ctx, tau)
-        Prefs.setFanHyst(ctx, hyst)
-        Prefs.setFanSlewUp(ctx, up)
-        Prefs.setFanSlewDown(ctx, down)
-        Prefs.setFanGuardC(ctx, guardC)
-        Prefs.setFanGuardS(ctx, guardS.toInt())
-        Prefs.setFanZeroBattery(ctx, zeroBat)
-        Prefs.setFanZeroOffC(ctx, zeroOff)
-        Prefs.setFanZeroOnC(ctx, zeroOn)
-        if (Prefs.fanManaged(ctx)) FanDaemon.restart(ctx)
+    val defaultsRequester = remember { FocusRequester() }
+    var focusDefaultsSignal by remember { mutableStateOf(0) }
+    LaunchedEffect(focusDefaultsSignal) {
+        if (focusDefaultsSignal > 0) {
+            androidx.compose.runtime.withFrameNanos {}
+            runCatching { defaultsRequester.requestFocus() }
+        }
+    }
+
+    fun apply() {
+        // Snapshot Compose state on the main thread before posting daemon restart to Bg.
+        val curve = format(points.toList())
+        val curTau = tau
+        val curHyst = hyst
+        val curUp = up
+        val curDown = down
+        val curGuardC = guardC
+        val curGuardS = guardS.toInt()
+        val curZeroBat = zeroBat
+        val curZeroOff = zeroOff
+        val curZeroOn = zeroOn
+        Prefs.setFanCurve(ctx, curve)
+        Prefs.setFanTau(ctx, curTau)
+        Prefs.setFanHyst(ctx, curHyst)
+        Prefs.setFanSlewUp(ctx, curUp)
+        Prefs.setFanSlewDown(ctx, curDown)
+        Prefs.setFanGuardC(ctx, curGuardC)
+        Prefs.setFanGuardS(ctx, curGuardS)
+        Prefs.setFanZeroBattery(ctx, curZeroBat)
+        Prefs.setFanZeroOffC(ctx, curZeroOff)
+        Prefs.setFanZeroOnC(ctx, curZeroOn)
+        val shouldRestart = Prefs.fanManaged(ctx)
+        Bg.post {
+            if (shouldRestart) FanDaemon.restart(ctx)
+        }
+    }
+
+    fun resetDefaults() {
+        points.clear(); points.addAll(parse(Prefs.FAN_CURVE_DEFAULT))
+        tau = Prefs.FAN_TAU_DEFAULT
+        hyst = Prefs.FAN_HYST_DEFAULT
+        up = Prefs.FAN_SLEW_UP_DEFAULT
+        down = Prefs.FAN_SLEW_DOWN_DEFAULT
+        guardC = Prefs.FAN_GUARD_C_DEFAULT
+        guardS = Prefs.FAN_GUARD_S_DEFAULT.toFloat()
+        zeroOff = Prefs.FAN_ZERO_OFF_C_DEFAULT
+        zeroOn = Prefs.FAN_ZERO_ON_C_DEFAULT
+        dirty = true
+    }
+
+    val quickActions = LocalPmdQuickActions.current
+    DisposableEffect(quickActions, dirty) {
+        quickActions?.set(
+            SettingsCardId.FAN,
+            listOf(
+                PmdQuickAction(PromptGlyph.X, "Apply", enabled = dirty) { apply(); dirty = false },
+                PmdQuickAction(PromptGlyph.Y, "Defaults") { resetDefaults() },
+            ),
+        )
+        onDispose { quickActions?.clear(SettingsCardId.FAN) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
@@ -159,19 +214,12 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton("Apply", enabled = dirty, style = PmdButtonStyle.CTA, onClick = { apply(); dirty = false })
-            PmdButton("Defaults", onClick = {
-                points.clear(); points.addAll(parse(Prefs.FAN_CURVE_DEFAULT))
-                tau = Prefs.FAN_TAU_DEFAULT
-                hyst = Prefs.FAN_HYST_DEFAULT
-                up = Prefs.FAN_SLEW_UP_DEFAULT
-                down = Prefs.FAN_SLEW_DOWN_DEFAULT
-                guardC = Prefs.FAN_GUARD_C_DEFAULT
-                guardS = Prefs.FAN_GUARD_S_DEFAULT.toFloat()
-                zeroOff = Prefs.FAN_ZERO_OFF_C_DEFAULT
-                zeroOn = Prefs.FAN_ZERO_ON_C_DEFAULT
-                dirty = true
+            PmdButton("Apply", enabled = dirty, style = PmdButtonStyle.CTA, onClick = {
+                apply()
+                dirty = false
+                focusDefaultsSignal++
             })
+            PmdButton("Defaults", modifier = Modifier.focusRequester(defaultsRequester), onClick = { resetDefaults() })
         }
     }
 }

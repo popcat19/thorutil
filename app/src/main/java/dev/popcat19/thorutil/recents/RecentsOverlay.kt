@@ -49,6 +49,7 @@ import dev.popcat19.thorutil.launcher.LauncherUsage
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
+import dev.popcat19.thorutil.pmd.PmdScroll
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.max
@@ -377,8 +378,8 @@ object RecentsOverlay {
                     moveSelection(1, wrap = true, instantScroll = false)
                     startMotionRepeat(NavDir.DOWN, 1)
                 }
-                NavDir.LEFT -> stepTab(-1)
-                NavDir.RIGHT -> stepTab(1)
+                NavDir.LEFT -> if (!imeActive) stepTab(-1)
+                NavDir.RIGHT -> if (!imeActive) stepTab(1)
                 NavDir.NONE -> Unit
             }
         }
@@ -1701,17 +1702,23 @@ object RecentsOverlay {
             val contentH = scroller.getChildAt(0)?.height ?: return@post
             val maxScroll = (contentH - scroller.height).coerceAtLeast(0)
             val pad = (10 * scroller.resources.displayMetrics.density).toInt()
-            val top = row.top
-            val bottom = row.bottom
-            val animRunning = !instant && scrollAnim?.isRunning == true
-            val refTop = if (animRunning) (scrollTargetY ?: scroller.scrollY) else scroller.scrollY
-            val refBottom = refTop + scroller.height
-            val target = when {
-                selectedIndex == 0 -> 0
-                selectedIndex == rowViews.lastIndex -> maxScroll
-                top - pad < refTop -> (top - pad).coerceIn(0, maxScroll)
-                bottom + pad > refBottom -> (bottom + pad - scroller.height).coerceIn(0, maxScroll)
-                else -> return@post
+            val animRunning = scrollAnim?.isRunning == true
+            val refTop = if (!instant && animRunning) (scrollTargetY ?: scroller.scrollY) else scroller.scrollY
+            val target = PmdScroll.lookaheadTarget(
+                index = selectedIndex,
+                count = rowViews.size,
+                itemStart = row.top,
+                itemSize = row.height,
+                viewportSize = scroller.height,
+                currentScroll = refTop,
+                maxScroll = maxScroll,
+                margin = pad,
+            )
+            if (instant) {
+                scrollAnim?.cancel()
+                scrollTargetY = target
+                if (scroller.scrollY != target) scroller.scrollTo(0, target)
+                return@post
             }
             if (animRunning && scrollTargetY == target) return@post
             if (!animRunning && scroller.scrollY == target) return@post

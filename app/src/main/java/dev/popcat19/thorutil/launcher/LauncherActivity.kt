@@ -42,6 +42,7 @@ import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
+import dev.popcat19.thorutil.pmd.PmdScroll
 import dev.popcat19.thorutil.recents.ActionPrompt
 import dev.popcat19.thorutil.recents.PromptFlowLayout
 import dev.popcat19.thorutil.recents.PromptGlyph
@@ -129,6 +130,7 @@ open class LauncherActivity : Activity() {
     private var appsScrollAnim: ObjectAnimator? = null
     private var appsScrollTargetY: Int? = null
     private var activeMenuDialog: Dialog? = null
+    @Volatile private var menuShowing = false
     private val mediaHandler = Handler(Looper.getMainLooper())
     // Separate thread so transport commands never queue behind app loading or shell calls on Bg.
     private val mediaExec = Executors.newSingleThreadExecutor()
@@ -148,10 +150,10 @@ open class LauncherActivity : Activity() {
         private const val ITEM_RADIUS_DP = 12
         private const val STROKE_DP = 2
 
-        // Consumes pad Back when IME is open, search has text, or navigation is stratified inside a card.
+        // Consumes pad Back when a menu dialog is open, IME is open, search has text, or navigation is stratified inside a card.
         fun consumeBack(display: Int): Boolean {
             val a = live[display] ?: return false
-            val hasWork = a.imeUp || a.imeActive || a.navLevel == NavLevel.INSIDE || a.hasSearchQuery()
+            val hasWork = a.menuShowing || a.imeUp || a.imeActive || a.navLevel == NavLevel.INSIDE || a.hasSearchQuery()
             if (!hasWork) return false
             a.runOnUiThread { a.handleBack() }
             return true
@@ -282,6 +284,12 @@ open class LauncherActivity : Activity() {
         clockCard = bentoCard(bottomMarginDp = 12).apply {
             addView(clockTime)
             addView(clockDate)
+            setOnClickListener {
+                if (navLevel == NavLevel.INSIDE) {
+                    navLevel = NavLevel.CARDS
+                    updateSelectionVisuals(scrollToActive = true)
+                }
+            }
         }
         leftInner.addView(clockCard)
 
@@ -447,6 +455,8 @@ open class LauncherActivity : Activity() {
                     selectedCard = BentoCard.ALL_APPS
                     navLevel = NavLevel.INSIDE
                     updateSelectionVisuals(scrollToActive = true)
+                } else if (selectedCard == BentoCard.ALL_APPS) {
+                    scrollAllAppsTo(0)
                 }
             }
             setOnEditorActionListener { _, _, _ ->
@@ -625,6 +635,7 @@ open class LauncherActivity : Activity() {
         appsScrollAnim?.cancel()
         activeMenuDialog?.dismiss()
         activeMenuDialog = null
+        menuShowing = false
         stickDir = null
         mediaHandler.removeCallbacks(mediaPoll)
         super.onPause()
@@ -711,13 +722,16 @@ open class LauncherActivity : Activity() {
             val maxScroll = (contentW - viewW).coerceAtLeast(0)
             val animRunning = stripScrollAnim?.isRunning == true
             val refX = if (animRunning) (stripScrollTargetX ?: stripScroll.scrollX) else stripScroll.scrollX
-            val targetX = when {
-                selectedCard.col == 0 -> 0
-                selectedCard.col == 2 -> maxScroll
-                col.left < refX -> 0
-                col.right > refX + viewW -> (col.right - viewW).coerceIn(0, maxScroll)
-                else -> return@post
-            }
+            val targetX = PmdScroll.lookaheadTarget(
+                index = selectedCard.col,
+                count = 3,
+                itemStart = col.left,
+                itemSize = col.width,
+                viewportSize = viewW,
+                currentScroll = refX,
+                maxScroll = maxScroll,
+                margin = dp(12),
+            )
             if (animRunning && stripScrollTargetX == targetX) return@post
             if (!animRunning && stripScroll.scrollX == targetX) return@post
             stripScrollAnim?.cancel()
@@ -746,10 +760,24 @@ open class LauncherActivity : Activity() {
             if (curCard.col != card.col) return@post
             val avail = availableCards()
             val colCards = BentoCard.entries.filter { it.col == curCard.col && it in avail }
+            val count = cardItemCount(curCard)
+            val idx = innerIdx(curCard)
+            val isGridCard = curCard == BentoCard.FAVORITES || curCard == BentoCard.FREQUENT
+            val atTopInside = if (isGridCard) {
+                idx / favCols().coerceAtLeast(1) == 0
+            } else {
+                idx == 0
+            }
+            val atBottomInside = if (isGridCard) {
+                val cols = favCols().coerceAtLeast(1)
+                idx / cols >= (count - 1).coerceAtLeast(0) / cols
+            } else {
+                idx >= count - 1
+            }
             val atTopOfCol = curCard == colCards.firstOrNull() &&
-                (navLevel == NavLevel.CARDS || innerIdx(curCard) == 0)
+                (navLevel == NavLevel.CARDS || atTopInside)
             val atBottomOfCol = curCard == colCards.lastOrNull() &&
-                (navLevel == NavLevel.CARDS || innerIdx(curCard) >= cardItemCount(curCard) - 1)
+                (navLevel == NavLevel.CARDS || atBottomInside)
             val target: View = if (navLevel == NavLevel.INSIDE) {
                 when (curCard) {
                     BentoCard.RUNNING -> taskRows.getOrNull(innerIdx(curCard)) ?: cardView(curCard)
@@ -769,13 +797,20 @@ open class LauncherActivity : Activity() {
             val animRunning = vertScrollAnim?.isRunning == true && vertScrollAnim?.target === scroller
             val refY = if (animRunning) (vertScrollTargetY ?: scroller.scrollY) else scroller.scrollY
             val pad = dp(8)
-            val targetY = when {
-                atTopOfCol -> 0
-                atBottomOfCol -> maxScroll
-                rect.top < refY + pad -> (rect.top - pad).coerceIn(0, maxScroll)
-                rect.bottom > refY + h - pad -> (rect.bottom - h + pad).coerceIn(0, maxScroll)
-                else -> return@post
-            }
+            val targetY = PmdScroll.lookaheadTarget(
+                index = when {
+                    atTopOfCol -> 0
+                    atBottomOfCol -> 2
+                    else -> 1
+                },
+                count = 3,
+                itemStart = rect.top,
+                itemSize = rect.height(),
+                viewportSize = h,
+                currentScroll = refY,
+                maxScroll = maxScroll,
+                margin = pad,
+            )
             if (animRunning && vertScrollTargetY == targetY) return@post
             if (!animRunning && scroller.scrollY == targetY) return@post
             vertScrollAnim?.cancel()
@@ -805,13 +840,16 @@ open class LauncherActivity : Activity() {
             val animRunning = appsScrollAnim?.isRunning == true
             val refY = if (animRunning) (appsScrollTargetY ?: appsScroll.scrollY) else appsScroll.scrollY
             val pad = dp(6)
-            val targetY = when {
-                targetRow == 0 -> 0
-                targetRow == appsRows.lastIndex -> maxScroll
-                rowView.top < refY + pad -> (rowView.top - pad).coerceIn(0, maxScroll)
-                rowView.bottom > refY + h - pad -> (rowView.bottom - h + pad).coerceIn(0, maxScroll)
-                else -> return@post
-            }
+            val targetY = PmdScroll.lookaheadTarget(
+                index = targetRow,
+                count = appsRows.size,
+                itemStart = rowView.top,
+                itemSize = rowView.height,
+                viewportSize = h,
+                currentScroll = refY,
+                maxScroll = maxScroll,
+                margin = pad,
+            )
             if (animRunning && appsScrollTargetY == targetY) return@post
             if (!animRunning && appsScroll.scrollY == targetY) return@post
             appsScrollAnim?.cancel()
@@ -914,8 +952,12 @@ open class LauncherActivity : Activity() {
 
         if (scrollToActive) {
             scrollColumnIntoView()
-            if (selectedCard == BentoCard.ALL_APPS && navLevel == NavLevel.INSIDE && shown.isNotEmpty()) {
-                scrollAllAppsTo(appsSel)
+            if (selectedCard == BentoCard.ALL_APPS && shown.isNotEmpty()) {
+                if (navLevel == NavLevel.INSIDE) {
+                    scrollAllAppsTo(appsSel)
+                } else {
+                    scrollAllAppsTo(0)
+                }
             } else {
                 scrollCardVerticallyIfNeeded()
             }
@@ -925,11 +967,9 @@ open class LauncherActivity : Activity() {
 
     private fun updateFooter() {
         footer.removeAllViews()
-        val prompts = when (navLevel) {
+        val focusedPrompts = when (navLevel) {
             NavLevel.CARDS -> listOf(
                 ActionPrompt(PromptGlyph.A, "Enter"),
-                ActionPrompt(PromptGlyph.L1R1, "Pane"),
-                ActionPrompt(PromptGlyph.Y, "Search"),
             )
             NavLevel.INSIDE -> buildList {
                 val primary = if (selectedCard == BentoCard.MEDIA) "Trigger" else "Open"
@@ -937,8 +977,6 @@ open class LauncherActivity : Activity() {
                 if (selectedCard != BentoCard.MEDIA) {
                     add(ActionPrompt(PromptGlyph.X, "Options"))
                 }
-                add(ActionPrompt(PromptGlyph.L1R1, "Pane"))
-                add(ActionPrompt(PromptGlyph.Y, if (imeActive) "Hide KB" else "Search"))
                 val backLabel = when {
                     imeActive || imeUp -> "Hide KB"
                     selectedCard == BentoCard.ALL_APPS && search.text.isNotEmpty() -> "Clear"
@@ -947,7 +985,42 @@ open class LauncherActivity : Activity() {
                 add(ActionPrompt(PromptGlyph.B, backLabel))
             }
         }
-        for (p in prompts) {
+        val globalPrompts = listOf(
+            ActionPrompt(PromptGlyph.L1R1, "Pane"),
+            ActionPrompt(PromptGlyph.Y, if (imeActive) "Hide KB" else "Search"),
+        )
+        for (p in focusedPrompts) {
+            footer.addView(
+                RecentsPrompts.buildPromptChip(this, p, palette = pmd).apply {
+                    noFocus()
+                    setPadding(dp(6), dp(4), dp(6), dp(4))
+                    setOnClickListener { onPrompt(p.label) }
+                },
+            )
+        }
+        // Visual scope divider separating focused-card prompts from global navigation/search actions.
+        footer.addView(
+            View(this).apply {
+                noFocus()
+                setBackgroundColor(pmd.base02Argb)
+                layoutParams = LinearLayout.LayoutParams(dp(2), dp(16)).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(6)
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            },
+        )
+        footer.addView(
+            TextView(this).apply {
+                noFocus()
+                text = "GLOBAL"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
+                setTextColor(pmd.base04Argb)
+                setPadding(0, dp(4), dp(4), dp(4))
+            },
+        )
+        for (p in globalPrompts) {
             footer.addView(
                 RecentsPrompts.buildPromptChip(this, p, palette = pmd).apply {
                     noFocus()
@@ -1455,9 +1528,13 @@ open class LauncherActivity : Activity() {
             setDimAmount(0f)
         }
         dialog.setOnDismissListener {
-            if (activeMenuDialog === dialog) activeMenuDialog = null
+            if (activeMenuDialog === dialog) {
+                activeMenuDialog = null
+                menuShowing = false
+            }
         }
         activeMenuDialog = dialog
+        menuShowing = true
         dialog.show()
         scrim.requestFocus()
     }
@@ -1653,6 +1730,11 @@ open class LauncherActivity : Activity() {
 
     private fun handleBack() {
         when {
+            activeMenuDialog?.isShowing == true -> {
+                activeMenuDialog?.dismiss()
+                activeMenuDialog = null
+                menuShowing = false
+            }
             imeActive || imeUp -> dismissIme()
             selectedCard == BentoCard.ALL_APPS && search.text.isNotEmpty() -> search.text.clear()
             navLevel == NavLevel.INSIDE -> {
@@ -1875,7 +1957,12 @@ open class LauncherActivity : Activity() {
         if (imeActive) {
             if (e.action == KeyEvent.ACTION_UP) {
                 if (code == keyRepeatCode) stopKeyRepeat()
-                if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BUTTON_Y) return true
+                if (code == KeyEvent.KEYCODE_BUTTON_B ||
+                    code == KeyEvent.KEYCODE_BUTTON_Y ||
+                    code == KeyEvent.KEYCODE_DPAD_UP ||
+                    code == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    code == KeyEvent.KEYCODE_BUTTON_A
+                ) return true
                 return super.dispatchKeyEvent(e)
             }
             if (e.action == KeyEvent.ACTION_DOWN) {
@@ -1954,6 +2041,8 @@ open class LauncherActivity : Activity() {
         }
 
         if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
+            stopKeyRepeat()
+            stopStickRepeat()
             val delta = if (code == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
             selectedCard = LauncherNav.stepPane(selectedCard, delta, availableCards())
             navLevel = NavLevel.CARDS
@@ -1975,6 +2064,8 @@ open class LauncherActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                stopKeyRepeat()
+                stopStickRepeat()
                 when (navLevel) {
                     NavLevel.CARDS -> {
                         if (cardItemCount(selectedCard) > 0 || selectedCard == BentoCard.ALL_APPS) {
@@ -1987,14 +2078,20 @@ open class LauncherActivity : Activity() {
                 true
             }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> {
+                stopKeyRepeat()
+                stopStickRepeat()
                 handleBack()
                 true
             }
             KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_START -> {
+                stopKeyRepeat()
+                stopStickRepeat()
                 if (navLevel == NavLevel.INSIDE) triggerCurrentOptions()
                 true
             }
             KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_SEARCH -> {
+                stopKeyRepeat()
+                stopStickRepeat()
                 enterSearchWithIme()
                 true
             }

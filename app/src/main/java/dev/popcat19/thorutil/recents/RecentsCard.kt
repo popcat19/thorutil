@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,11 +22,14 @@ import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Rotation
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.feedback.Feedback
+import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
+import dev.popcat19.thorutil.pmd.PmdQuickAction
+import dev.popcat19.thorutil.pmd.SettingsCardId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -49,6 +53,27 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
             homeDouble = Prefs.aynHomeDoubleRecents(ctx)
             delay(1500)
         }
+    }
+
+    fun openRecentsNow() {
+        if (!hasA11y && !overlay) {
+            scope.launch {
+                withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
+                overlay = Rotation.canOverlay(ctx)
+                RecentsOverlay.open(ctx)
+            }
+        } else {
+            RecentsOverlay.open(ctx)
+        }
+    }
+
+    val quickActions = LocalPmdQuickActions.current
+    DisposableEffect(quickActions, hasA11y, overlay) {
+        quickActions?.set(
+            SettingsCardId.RECENTS,
+            listOf(PmdQuickAction(PromptGlyph.X, "Open now") { openRecentsNow() }),
+        )
+        onDispose { quickActions?.clear(SettingsCardId.RECENTS) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
@@ -78,17 +103,7 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton("Open now", style = PmdButtonStyle.CTA, onClick = {
-                if (!hasA11y && !overlay) {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                        overlay = Rotation.canOverlay(ctx)
-                        RecentsOverlay.open(ctx)
-                    }
-                } else {
-                    RecentsOverlay.open(ctx)
-                }
-            })
+            PmdButton("Open now", style = PmdButtonStyle.CTA, onClick = { openRecentsNow() })
             if (enabled && !hasA11y && !overlay) {
                 PmdButton("Grant overlay", onClick = {
                     scope.launch {

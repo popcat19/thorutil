@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.NumberSetting
 import dev.popcat19.thorutil.SwitchRow
+import dev.popcat19.thorutil.recents.PromptGlyph
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -35,6 +37,21 @@ fun PmdThemeCard(
 ) {
     val p = LocalPmdPalette.current
     val effectiveHue = if (inheritM3 && m3Hue != null) m3Hue else manualHue
+    val quickActions = LocalPmdQuickActions.current
+    DisposableEffect(quickActions, dark) {
+        quickActions?.set(
+            SettingsCardId.THEME,
+            listOf(
+                PmdQuickAction(PromptGlyph.X, if (dark) "Light" else "Dark") { onDarkChange(!dark) },
+                PmdQuickAction(PromptGlyph.Y, "Reset") {
+                    onInheritM3Change(false)
+                    onManualHueChange(PmdColor.DEFAULT_HUE)
+                    onDarkChange(true)
+                },
+            ),
+        )
+        onDispose { quickActions?.clear(SettingsCardId.THEME) }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         Row(

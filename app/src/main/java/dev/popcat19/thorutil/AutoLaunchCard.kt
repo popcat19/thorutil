@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -28,7 +30,10 @@ import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdInlineChoice
 import dev.popcat19.thorutil.pmd.PmdListRow
+import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.recents.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,6 +50,27 @@ fun AutoLaunchCard(epoch: Int = 0) {
         apps = next
         AutoLaunch.save(ctx, next)
         KeeperService.sync(ctx.applicationContext)
+    }
+
+    fun runBootNow() {
+        status = "Applying whitelist & launching..."
+        scope.launch {
+            withContext(Dispatchers.IO) { AutoLaunch.runBootLaunch(ctx) }
+            status = "Whitelist applied and boot apps checked"
+        }
+    }
+
+    val quickActions = LocalPmdQuickActions.current
+    val hasApps = apps.isNotEmpty()
+    DisposableEffect(quickActions, hasApps) {
+        quickActions?.set(
+            SettingsCardId.AUTOLAUNCH,
+            buildList {
+                add(PmdQuickAction(PromptGlyph.X, "Add app") { showPicker = true })
+                if (hasApps) add(PmdQuickAction(PromptGlyph.Y, "Run now") { runBootNow() })
+            },
+        )
+        onDispose { quickActions?.clear(SettingsCardId.AUTOLAUNCH) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
@@ -104,13 +130,7 @@ fun AutoLaunchCard(epoch: Int = 0) {
         Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
             PmdButton("Add app", style = PmdButtonStyle.CTA, onClick = { showPicker = true })
             if (apps.isNotEmpty()) {
-                PmdButton("Run now", onClick = {
-                    status = "Applying whitelist & launching..."
-                    scope.launch {
-                        withContext(Dispatchers.IO) { AutoLaunch.runBootLaunch(ctx) }
-                        status = "Whitelist applied and boot apps checked"
-                    }
-                })
+                PmdButton("Run now", onClick = { runBootNow() })
             }
         }
     }

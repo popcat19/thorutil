@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,11 +16,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdPillToggle
+import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdSegmentedRow
+import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.recents.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -46,6 +51,22 @@ fun PinCard(epoch: Int) {
             delay(300)
             live = PinMode.current(ctx)
         }
+    }
+
+    fun rebindNow() {
+        scope.launch {
+            withContext(Dispatchers.IO) { PinMode.rebindIme(ctx) }
+            live = PinMode.current(ctx)
+        }
+    }
+
+    val quickActions = LocalPmdQuickActions.current
+    DisposableEffect(quickActions) {
+        quickActions?.set(
+            SettingsCardId.PIN,
+            listOf(PmdQuickAction(PromptGlyph.X, "Rebind IME") { rebindNow() }),
+        )
+        onDispose { quickActions?.clear(SettingsCardId.PIN) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
@@ -79,12 +100,7 @@ fun PinCard(epoch: Int) {
             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
         ) {
             Text("System: ${live.label}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            PmdButton("Rebind IME", onClick = {
-                scope.launch {
-                    withContext(Dispatchers.IO) { PinMode.rebindIme(ctx) }
-                    live = PinMode.current(ctx)
-                }
-            })
+            PmdButton("Rebind IME", onClick = { rebindNow() })
         }
     }
 }

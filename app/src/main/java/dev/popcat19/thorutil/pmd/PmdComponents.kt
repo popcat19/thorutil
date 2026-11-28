@@ -1,11 +1,15 @@
 package dev.popcat19.thorutil.pmd
 
+import android.os.SystemClock
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -15,12 +19,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -96,22 +103,55 @@ val LocalPmdPalette = compositionLocalOf { PmdColor.generate(PmdColor.DEFAULT_HU
 // Gates descendant control focusability and focus rings so exiting a bento card never leaves stale focus visuals.
 val LocalPmdAllowFocus = compositionLocalOf { true }
 
+// Signals the active bento card to re-acquire focus on its first available child after a focused
+// control disables, unmounts, or loads asynchronously.
+val LocalPmdCardRefocus = compositionLocalOf<(() -> Unit)?> { null }
+
 // LIFO back-consumer registry so backing out of a focused text field or numstep exits editing without leaving the card.
 class PmdSubBackRegistry {
     private val handlers = mutableListOf<() -> Boolean>()
+    private val activeCount = mutableIntStateOf(0)
+    private val dialogDepth = mutableIntStateOf(0)
+    private var lastBackConsumedAtMs: Long = 0L
+
+    val hasActive: Boolean
+        get() = activeCount.intValue > 0
+
+    val inDialog: Boolean
+        get() = dialogDepth.intValue > 0
+
+    fun enterDialog() {
+        dialogDepth.intValue++
+    }
+
+    fun exitDialog() {
+        dialogDepth.intValue = (dialogDepth.intValue - 1).coerceAtLeast(0)
+    }
+
+    fun markBackConsumed() {
+        lastBackConsumedAtMs = SystemClock.uptimeMillis()
+    }
+
+    fun wasBackRecentlyConsumed(windowMs: Long = 250L): Boolean =
+        SystemClock.uptimeMillis() - lastBackConsumedAtMs < windowMs
 
     fun push(handler: () -> Boolean) {
         handlers.remove(handler)
         handlers.add(handler)
+        activeCount.intValue = handlers.size
     }
 
     fun remove(handler: () -> Boolean) {
         handlers.remove(handler)
+        activeCount.intValue = handlers.size
     }
 
     fun consume(): Boolean {
         for (i in handlers.lastIndex downTo 0) {
-            if (handlers[i]()) return true
+            if (handlers[i]()) {
+                markBackConsumed()
+                return true
+            }
         }
         return false
     }
@@ -297,8 +337,9 @@ fun PmdPillToggle(
     val fill = when {
         !enabled && checked -> p.base03
         !enabled -> p.base00
-        checked && (pressed || hovered) -> p.base05
+        checked && pressed -> p.base06
         checked && focused -> p.base07
+        checked && hovered -> p.base05
         checked -> p.base06
         pressed -> p.base02
         focused -> p.base00
@@ -360,10 +401,12 @@ private fun resolvePmdButtonColors(
     val bg = when {
         !enabled && selected -> p.base03
         !enabled -> p.base00
+        style == PmdButtonStyle.DANGER && pressed -> p.base06
         dangerActive -> p.base07
         style == PmdButtonStyle.DANGER -> p.base01
-        isBright && (pressed || hovered) -> p.base05
+        isBright && pressed -> p.base06
         isBright && focused -> p.base07
+        isBright && hovered -> p.base05
         isBright -> p.base06
         style == PmdButtonStyle.STEP_DOWN -> p.base01
         else -> p.base02
@@ -450,6 +493,7 @@ fun PmdIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     selected: Boolean = false,
+    focusable: Boolean = true,
     style: PmdButtonStyle = PmdButtonStyle.STANDARD,
     iconSize: Dp = 14.dp,
 ) {
@@ -457,7 +501,7 @@ fun PmdIconButton(
     val allowFocus = LocalPmdAllowFocus.current
     val interaction = remember { MutableInteractionSource() }
     val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus
+    val focused = rawFocused && allowFocus && focusable
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radiusPill)
@@ -469,7 +513,7 @@ fun PmdIconButton(
             .clip(shape)
             .background(bg, shape)
             .then(if (border != null) Modifier.border(PmdDimen.stroke0xs, border, shape) else Modifier)
-            .focusProperties { canFocus = allowFocus && enabled }
+            .focusProperties { canFocus = focusable && allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
                 enabled = enabled,
@@ -633,6 +677,7 @@ fun PmdListRow(
 // PMD text field: base00 fill, 2dp base02 rest, base05 hover, base06 focus, base07 editing/invalid/caret.
 // Uses two-stage editing so D-pad can traverse past inputs without trapping arrows, and pressing B/Escape/Back
 // exits editing back to the field shell rather than exiting the parent bento card.
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PmdTextField(
     value: String,
@@ -642,6 +687,9 @@ fun PmdTextField(
     isError: Boolean = false,
     enabled: Boolean = true,
     monospace: Boolean = false,
+    focusableShell: Boolean = true,
+    editSignal: Int = 0,
+    onEditingChange: ((editing: Boolean, restoreParentFocus: Boolean) -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
     val p = LocalPmdPalette.current
@@ -653,15 +701,17 @@ fun PmdTextField(
 
     var editing by remember { mutableStateOf(false) }
     var inputHadFocus by remember { mutableStateOf(false) }
+    var imeWasVisible by remember { mutableStateOf(false) }
+    var imeOpenedAtMs by remember { mutableStateOf(0L) }
     var restoreShellSignal by remember { mutableIntStateOf(0) }
     val shellRequester = remember { FocusRequester() }
     val inputRequester = remember { FocusRequester() }
     val shellInteraction = remember { MutableInteractionSource() }
     val inputInteraction = remember { MutableInteractionSource() }
-    val shellFocused = shellInteraction.collectIsFocusedAsState().value && allowFocus
-    val inputFocused = inputInteraction.collectIsFocusedAsState().value && allowFocus
+    val shellFocused = shellInteraction.collectIsFocusedAsState().value && allowFocus && focusableShell && !editing
     val hovered = shellInteraction.collectIsHoveredAsState().value || inputInteraction.collectIsHoveredAsState().value
     val pressed = shellInteraction.collectIsPressedAsState().value
+    val imeVisible = WindowInsets.isImeVisible
 
     fun hideIme() {
         keyboardController?.hide()
@@ -669,13 +719,37 @@ fun PmdTextField(
         imm?.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
+    fun startEditing() {
+        if (!allowFocus || !enabled || editing) return
+        imeWasVisible = false
+        imeOpenedAtMs = SystemClock.uptimeMillis()
+        editing = true
+        onEditingChange?.invoke(true, false)
+    }
+
     fun finishEditing(restoreShell: Boolean) {
         if (!editing) return
         editing = false
         inputHadFocus = false
+        imeWasVisible = false
         hideIme()
-        if (restoreShell && allowFocus && enabled) {
+        onEditingChange?.invoke(false, restoreShell)
+        if (restoreShell && focusableShell && allowFocus && enabled) {
             restoreShellSignal++
+        }
+    }
+
+    LaunchedEffect(editSignal) {
+        if (editSignal > 0) startEditing()
+    }
+
+    LaunchedEffect(imeVisible, editing) {
+        if (!editing) {
+            imeWasVisible = false
+        } else if (imeVisible) {
+            imeWasVisible = true
+        } else if (imeWasVisible && SystemClock.uptimeMillis() - imeOpenedAtMs >= 350L) {
+            finishEditing(restoreShell = true)
         }
     }
 
@@ -684,8 +758,16 @@ fun PmdTextField(
             if (editing) {
                 editing = false
                 inputHadFocus = false
+                imeWasVisible = false
                 hideIme()
+                onEditingChange?.invoke(false, false)
             }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (editing) hideIme()
         }
     }
 
@@ -749,7 +831,7 @@ fun PmdTextField(
         !enabled -> p.base03
         isError -> p.base07
         pressed -> Color.Transparent
-        editing || inputFocused -> p.base07
+        editing -> p.base07
         shellFocused -> p.base06
         hovered -> p.base05
         else -> p.base02
@@ -777,24 +859,31 @@ fun PmdTextField(
             .clip(shape)
             .background(p.base00, shape)
             .border(PmdDimen.stroke0xs, borderColor, shape)
-            .focusRequester(shellRequester)
-            .focusProperties { canFocus = allowFocus && enabled }
-            .onPreviewKeyEvent { ev ->
-                if (!allowFocus || !enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (ev.key) {
-                    Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
-                        editing = true
-                        true
-                    }
-                    else -> false
-                }
-            }
+            .then(
+                if (focusableShell) {
+                    Modifier
+                        .focusRequester(shellRequester)
+                        .focusProperties { canFocus = allowFocus && enabled }
+                        .onPreviewKeyEvent { ev ->
+                            if (!allowFocus || !enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (ev.key) {
+                                Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
+                                    startEditing()
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                } else {
+                    Modifier.focusProperties { canFocus = false }
+                },
+            )
             .hoverable(interactionSource = shellInteraction, enabled = enabled)
             .clickable(
                 enabled = allowFocus && enabled,
                 interactionSource = shellInteraction,
                 indication = null,
-            ) { editing = true }
+            ) { startEditing() }
             .padding(PmdDimen.space0md)
     }
 
@@ -803,53 +892,57 @@ fun PmdTextField(
         contentAlignment = Alignment.CenterStart,
     ) {
         if (editing) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                singleLine = true,
-                textStyle = textStyle,
-                cursorBrush = SolidColor(p.base07),
-                keyboardOptions = effectiveKeyboardOptions,
-                keyboardActions = KeyboardActions(
-                    onDone = { finishEditing(restoreShell = true) },
-                    onGo = { finishEditing(restoreShell = true) },
-                    onSearch = { finishEditing(restoreShell = true) },
-                    onSend = { finishEditing(restoreShell = true) },
-                ),
-                interactionSource = inputInteraction,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(inputRequester)
-                    .focusProperties { canFocus = allowFocus && enabled }
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (ev.key) {
-                            Key.Escape, Key.Back, Key.ButtonB -> {
-                                finishEditing(restoreShell = true)
-                                true
+            // Reset BringIntoViewSpec inside BasicTextField so its single-line internal text scroll
+            // does not inherit the parent column's 1/3 vertical lookahead spec.
+            val defaultBringIntoViewSpec = remember { object : BringIntoViewSpec {} }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    textStyle = textStyle,
+                    cursorBrush = SolidColor(p.base07),
+                    keyboardOptions = effectiveKeyboardOptions,
+                    keyboardActions = KeyboardActions(
+                        onDone = { finishEditing(restoreShell = true) },
+                        onGo = { finishEditing(restoreShell = true) },
+                        onSearch = { finishEditing(restoreShell = true) },
+                        onSend = { finishEditing(restoreShell = true) },
+                    ),
+                    interactionSource = inputInteraction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(inputRequester)
+                        .focusProperties { canFocus = allowFocus && enabled }
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (ev.key) {
+                                Key.Escape, Key.Back, Key.ButtonB -> {
+                                    subBack?.markBackConsumed()
+                                    finishEditing(restoreShell = true)
+                                    true
+                                }
+                                else -> false
                             }
-                            else -> false
                         }
-                    }
-                    .onFocusChanged { state ->
-                        if (state.isFocused) {
-                            inputHadFocus = true
-                        } else if (inputHadFocus) {
-                            editing = false
-                            inputHadFocus = false
-                            hideIme()
+                        .onFocusChanged { state ->
+                            if (state.isFocused) {
+                                inputHadFocus = true
+                            } else if (inputHadFocus) {
+                                finishEditing(restoreShell = false)
+                            }
+                        },
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                                Text(placeholder, color = p.base04, fontFamily = PmdFonts.fredoka, fontSize = 12.sp, maxLines = 1)
+                            }
+                            inner()
                         }
                     },
-                decorationBox = { inner ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (value.isEmpty() && placeholder.isNotEmpty()) {
-                            Text(placeholder, color = p.base04, fontFamily = PmdFonts.fredoka, fontSize = 12.sp, maxLines = 1)
-                        }
-                        inner()
-                    }
-                },
-            )
+                )
+            }
         } else {
             Text(
                 text = value.ifEmpty { placeholder },
@@ -901,8 +994,9 @@ fun PmdSegmentedRow(
             val bg = when {
                 !enabled && selected -> p.base03
                 !enabled -> p.base00
-                selected && (pressed || hovered) -> p.base05
+                selected && pressed -> p.base06
                 selected && focused -> p.base07
+                selected && hovered -> p.base05
                 selected -> p.base06
                 else -> p.base02
             }
@@ -1013,15 +1107,22 @@ fun PmdDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPmdPalette.current
+    val parentSubBack = LocalPmdSubBack.current
     val shape = RoundedCornerShape(PmdDimen.radius0xl)
     val dialogSubBack = remember { PmdSubBackRegistry() }
+    DisposableEffect(parentSubBack) {
+        parentSubBack?.enterDialog()
+        onDispose { parentSubBack?.exitDialog() }
+    }
     CompositionLocalProvider(
         LocalPmdAllowFocus provides true,
         LocalPmdSubBack provides dialogSubBack,
     ) {
         AlertDialog(
             onDismissRequest = {
-                if (!dialogSubBack.consume()) onDismissRequest()
+                if (!dialogSubBack.consume() && !dialogSubBack.wasBackRecentlyConsumed()) {
+                    onDismissRequest()
+                }
             },
             shape = shape,
             containerColor = p.base01,

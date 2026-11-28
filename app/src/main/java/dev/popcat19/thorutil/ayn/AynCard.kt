@@ -57,7 +57,7 @@ object AynService {
 fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var on by remember { mutableStateOf(AynService.enabled(ctx)) }
+    var on by remember(epoch) { mutableStateOf(AynService.enabled(ctx)) }
     var focusCombos by remember(epoch) { mutableStateOf(Prefs.aynFocusCombos(ctx)) }
     var focusMovesPad by remember(epoch) { mutableStateOf(Prefs.aynFocusMovesPad(ctx)) }
     var homeDoubleRecents by remember(epoch) { mutableStateOf(Prefs.aynHomeDoubleRecents(ctx)) }

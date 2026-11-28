@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -16,13 +17,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.Density.Panel
+import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
+import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
+import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.recents.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,11 +44,49 @@ fun DensityCard(epoch: Int = 0) {
     var presets by remember(epoch) { mutableStateOf(Density.presets(ctx)) }
     var name by remember { mutableStateOf("") }
 
-    suspend fun refresh() = withContext(Dispatchers.IO) {
-        Panel.entries.forEach { p -> Density.read(p)?.let { info[p] = it; draft[p] = it.effective.toFloat() } }
+    suspend fun refresh() {
+        val loaded = withContext(Dispatchers.IO) {
+            Panel.entries.mapNotNull { p -> Density.read(p)?.let { p to it } }.toMap()
+        }
+        loaded.forEach { (p, d) ->
+            info[p] = d
+            draft[p] = d.effective.toFloat()
+        }
     }
     LaunchedEffect(Unit) { refresh() }
     fun act(block: () -> Unit) = scope.launch { withContext(Dispatchers.IO) { block() }; refresh() }
+    fun applyDraft() {
+        val changes = Panel.entries.mapNotNull { p ->
+            val target = draft[p]?.toInt() ?: return@mapNotNull null
+            if (target != info[p]?.effective) p to target else null
+        }
+        if (changes.isNotEmpty()) {
+            act { changes.forEach { (p, dpi) -> Density.set(p, dpi) } }
+        }
+    }
+    fun resetBoth() = act { Panel.entries.forEach { Density.reset(it) } }
+
+    val quickActions = LocalPmdQuickActions.current
+    val cardRefocus = LocalPmdCardRefocus.current
+    val presetNameRequester = remember { FocusRequester() }
+    val hasInfo = info.isNotEmpty()
+    LaunchedEffect(hasInfo) {
+        if (hasInfo) cardRefocus?.invoke()
+    }
+    DisposableEffect(quickActions, hasInfo) {
+        if (hasInfo) {
+            quickActions?.set(
+                SettingsCardId.DENSITY,
+                listOf(
+                    PmdQuickAction(PromptGlyph.X, "Apply") { applyDraft() },
+                    PmdQuickAction(PromptGlyph.Y, "Reset both") { resetBoth() },
+                ),
+            )
+        } else {
+            quickActions?.clear(SettingsCardId.DENSITY)
+        }
+        onDispose { quickActions?.clear(SettingsCardId.DENSITY) }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         Text("Display density", style = MaterialTheme.typography.titleMedium)
@@ -57,14 +103,8 @@ fun DensityCard(epoch: Int = 0) {
             ) { draft[p] = it }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton(
-                "Apply",
-                style = PmdButtonStyle.CTA,
-                onClick = {
-                    act { Panel.entries.forEach { p -> draft[p]?.let { if (it.toInt() != info[p]?.effective) Density.set(p, it.toInt()) } } }
-                },
-            )
-            PmdButton("Reset both", onClick = { act { Panel.entries.forEach { Density.reset(it) } } })
+            PmdButton("Apply", style = PmdButtonStyle.CTA, onClick = { applyDraft() })
+            PmdButton("Reset both", onClick = { resetBoth() })
         }
 
         PmdDivider()
@@ -82,6 +122,7 @@ fun DensityCard(epoch: Int = 0) {
                 PmdButton("Delete", style = PmdButtonStyle.DANGER, onClick = {
                     presets = presets - pr
                     Density.savePresets(ctx, presets)
+                    cardRefocus?.invoke()
                 })
             }
         }
@@ -94,7 +135,7 @@ fun DensityCard(epoch: Int = 0) {
                 value = name,
                 onValueChange = { name = it.take(24) },
                 placeholder = "Preset name",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(presetNameRequester),
             )
             PmdButton("Save", enabled = name.isNotBlank(), onClick = {
                 val t = draft[Panel.TOP]?.toInt() ?: return@PmdButton
@@ -102,6 +143,7 @@ fun DensityCard(epoch: Int = 0) {
                 presets = presets.filter { it.name != name.trim() } + Density.Preset(name.trim(), t, b)
                 Density.savePresets(ctx, presets)
                 name = ""
+                runCatching { presetNameRequester.requestFocus() }
             })
         }
     }

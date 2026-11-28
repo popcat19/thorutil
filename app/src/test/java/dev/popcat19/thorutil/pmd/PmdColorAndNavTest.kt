@@ -70,4 +70,31 @@ class PmdColorAndNavTest {
         // R1 from System row 1 resets to start of Display pane (PIN row 0)
         assertEquals(SettingsCardId.PIN, SettingsNav.stepPane(SettingsCardId.THEME, 1, all))
     }
+
+    @Test
+    fun lookaheadScrollReservesThirdViewportBothDirectionsAndSnapsEndstops() {
+        // Viewport 900, 1/3 lookahead = 300 (leading limit = current + 300, trailing limit = current + 600), maxScroll = 1200.
+        assertEquals(0, PmdScroll.lookaheadTarget(0, 5, itemStart = 0, itemSize = 240, viewportSize = 900, currentScroll = 400, maxScroll = 1200))
+        assertEquals(1200, PmdScroll.lookaheadTarget(4, 5, itemStart = 1800, itemSize = 240, viewportSize = 900, currentScroll = 400, maxScroll = 1200))
+
+        // Oversized final card anchors cleanly to its top edge instead of clipping header above viewport.
+        assertEquals(888, PmdScroll.lookaheadTarget(4, 5, itemStart = 900, itemSize = 1100, viewportSize = 900, currentScroll = 400, maxScroll = 1200, margin = 12))
+
+        // Intermediate item whose bottom (550) already leaves >= 300px below and top (320) >= 300px above stays at currentScroll = 0.
+        assertEquals(0, PmdScroll.lookaheadTarget(1, 5, itemStart = 320, itemSize = 230, viewportSize = 900, currentScroll = 0, maxScroll = 1200))
+
+        // Scrolling DOWN: item bottom (780) crosses 600 -> scrolls to 780 - 600 = 180, leaving 300px (1/3) peek below.
+        assertEquals(180, PmdScroll.lookaheadTarget(2, 5, itemStart = 580, itemSize = 200, viewportSize = 900, currentScroll = 0, maxScroll = 1200))
+
+        // Scrolling UP: item top (520) crosses current(400) + 300 = 700 -> scrolls to 520 - 300 = 220, leaving 300px (1/3) peek above.
+        assertEquals(220, PmdScroll.lookaheadTarget(1, 5, itemStart = 520, itemSize = 200, viewportSize = 900, currentScroll = 400, maxScroll = 1200, margin = 12))
+
+        // Medium item (420px > 1/3 viewport) uses symmetric capped peek (240px) and reaches a fixed point without oscillating.
+        val midFirst = PmdScroll.lookaheadTarget(2, 5, itemStart = 500, itemSize = 420, viewportSize = 900, currentScroll = 0, maxScroll = 1200)
+        assertEquals(260, midFirst)
+        assertEquals(midFirst, PmdScroll.lookaheadTarget(2, 5, itemStart = 500, itemSize = 420, viewportSize = 900, currentScroll = midFirst, maxScroll = 1200))
+
+        // Oversized intermediate card (920px > viewport - 2*margin) aligns top cleanly at margin.
+        assertEquals(568, PmdScroll.lookaheadTarget(2, 5, itemStart = 580, itemSize = 920, viewportSize = 900, currentScroll = 0, maxScroll = 1200, margin = 12))
+    }
 }

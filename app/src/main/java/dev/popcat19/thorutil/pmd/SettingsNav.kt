@@ -107,3 +107,59 @@ object SettingsNav {
         return col.firstOrNull() ?: current
     }
 }
+
+// Endstop-first scroll positioning with symmetric 1/3 lookahead peek in both directions
+// so wraparound endstops stay unmistakable whether scrolling down/right or up/left.
+object PmdScroll {
+    const val DEFAULT_LOOKAHEAD_FRACTION: Float = 1f / 3f
+
+    fun lookaheadTarget(
+        index: Int,
+        count: Int,
+        itemStart: Int,
+        itemSize: Int,
+        viewportSize: Int,
+        currentScroll: Int,
+        maxScroll: Int,
+        margin: Int = 12,
+        lookaheadFraction: Float = DEFAULT_LOOKAHEAD_FRACTION,
+    ): Int {
+        val clampedMax = maxScroll.coerceAtLeast(0)
+        if (count <= 1 || clampedMax == 0 || viewportSize <= 0) return 0
+        val safeMargin = margin.coerceAtLeast(0)
+        val size = itemSize.coerceAtLeast(0)
+        if (index <= 0) return 0
+        if (index >= count - 1) {
+            // Keep an oversized final card anchored to its header rather than clipping the top off-screen.
+            return if (size > viewportSize - 2 * safeMargin) {
+                (itemStart - safeMargin).coerceIn(0, clampedMax)
+            } else {
+                clampedMax
+            }
+        }
+
+        val clampedCurrent = currentScroll.coerceIn(0, clampedMax)
+        val itemEnd = itemStart + size
+
+        // Oversized intermediate card: anchor its top cleanly at safeMargin.
+        if (size >= viewportSize - 2 * safeMargin) {
+            return (itemStart - safeMargin).coerceIn(0, clampedMax)
+        }
+
+        // Reserve 1/3 viewport lookahead in BOTH scroll directions (up/left and down/right).
+        // When item > 1/3 viewport, cap symmetric peek to (viewport - size) / 2 so leading
+        // and trailing bands never overlap or oscillate.
+        val rawPeek = (viewportSize * lookaheadFraction).toInt()
+        val maxSymmetricPeek = ((viewportSize - size) / 2).coerceAtLeast(safeMargin)
+        val peek = minOf(rawPeek, maxSymmetricPeek).coerceAtLeast(safeMargin)
+
+        if (itemStart < clampedCurrent + peek) {
+            return (itemStart - peek).coerceIn(0, clampedMax)
+        }
+        val trailingLimit = clampedCurrent + viewportSize - peek
+        if (itemEnd > trailingLimit) {
+            return (itemEnd - viewportSize + peek).coerceIn(0, clampedMax)
+        }
+        return clampedCurrent
+    }
+}
