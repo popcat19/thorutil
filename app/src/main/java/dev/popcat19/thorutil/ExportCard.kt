@@ -3,16 +3,13 @@ package dev.popcat19.thorutil
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
@@ -21,9 +18,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.launcher.LauncherSwitch
+import dev.popcat19.thorutil.pmd.PmdButton
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdPillToggle
 import dev.popcat19.thorutil.recents.RecentsOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,19 +76,31 @@ fun ExportCard(onImported: () -> Unit = {}) {
         }
     }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Config", style = MaterialTheme.typography.titleMedium)
-            Export.Section.entries.forEach { s ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(s in picked, { if (it) picked.add(s) else picked.remove(s) })
-                    Text(s.label)
-                }
+    Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+        Text("Config", style = MaterialTheme.typography.titleMedium)
+        Export.Section.entries.forEach { s ->
+            val on = s in picked
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { if (on) picked.remove(s) else picked.add(s) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+            ) {
+                PmdPillToggle(checked = on, onCheckedChange = { if (it) picked.add(s) else picked.remove(s) })
+                Text(s.label, style = MaterialTheme.typography.bodyMedium)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { save.launch("thorutil-config.json") }, enabled = picked.isNotEmpty()) { Text("Export") }
-                OutlinedButton(onClick = { open.launch(arrayOf("application/json", "text/plain", "*/*")) }, enabled = picked.isNotEmpty()) { Text("Import") }
-            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+            PmdButton("Export", style = PmdButtonStyle.CTA, enabled = picked.isNotEmpty(), onClick = {
+                save.launch("thorutil-config.json")
+            })
+            PmdButton("Import", enabled = picked.isNotEmpty(), onClick = {
+                open.launch(arrayOf("application/json", "text/plain", "*/*"))
+            })
         }
     }
 }

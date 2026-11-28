@@ -2,14 +2,9 @@ package dev.popcat19.thorutil
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,10 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import dev.popcat19.thorutil.pmd.PmdBadge
+import dev.popcat19.thorutil.pmd.PmdButton
+import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdSegmentedRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,45 +33,47 @@ fun RotationCard(epoch: Int) {
     var bottom by remember(epoch) { mutableStateOf(Prefs.rotationBottom(ctx)) }
     var revCycle by remember(epoch) { mutableStateOf(Prefs.rotationReverseInCycle(ctx)) }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Display rotation", style = MaterialTheme.typography.titleMedium)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                RotationMode.entries.forEachIndexed { i, m ->
-                    SegmentedButton(
-                        selected = mode == m,
-                        enabled = overlay,
-                        onClick = {
-                            mode = m
-                            Prefs.setRotation(ctx, m)
-                            KeeperService.sync(ctx.applicationContext)
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(i, RotationMode.entries.size),
-                    ) { Text(m.shortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+        ) {
+            Text("Display rotation", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            PmdBadge(mode.shortLabel)
+        }
+        PmdSegmentedRow(
+            items = RotationMode.entries.map { it.shortLabel },
+            selectedIndex = RotationMode.entries.indexOf(mode).coerceAtLeast(0),
+            enabled = overlay,
+            onSelect = { idx ->
+                val m = RotationMode.entries[idx]
+                mode = m
+                Prefs.setRotation(ctx, m)
+                KeeperService.sync(ctx.applicationContext)
+            },
+        )
+        SwitchRow("Rotate hint when held the other way", hint, enabled = overlay) {
+            hint = it
+            Prefs.setRotationHint(ctx, it)
+            KeeperService.sync(ctx.applicationContext)
+        }
+        SwitchRow("Bottom screen follows", bottom, enabled = overlay) {
+            bottom = it
+            Prefs.setRotationBottom(ctx, it)
+            KeeperService.sync(ctx.applicationContext)
+        }
+        SwitchRow("Include Reverse Portrait in tile & hint", revCycle, enabled = overlay) {
+            revCycle = it
+            Prefs.setRotationReverseInCycle(ctx, it)
+        }
+        if (!overlay) {
+            PmdButton("Grant overlay", onClick = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
+                    overlay = Rotation.canOverlay(ctx)
                 }
-            }
-            SwitchRow("Rotate hint when held the other way", hint, enabled = overlay) {
-                hint = it
-                Prefs.setRotationHint(ctx, it)
-                KeeperService.sync(ctx.applicationContext)
-            }
-            SwitchRow("Bottom screen follows", bottom, enabled = overlay) {
-                bottom = it
-                Prefs.setRotationBottom(ctx, it)
-                KeeperService.sync(ctx.applicationContext)
-            }
-            SwitchRow("Include Reverse Portrait in tile & hint", revCycle, enabled = overlay) {
-                revCycle = it
-                Prefs.setRotationReverseInCycle(ctx, it)
-            }
-            if (!overlay) {
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                        overlay = Rotation.canOverlay(ctx)
-                    }
-                }) { Text("Grant overlay") }
-            }
+            })
         }
     }
 }

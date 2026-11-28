@@ -4,12 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,11 +17,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Rotation
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.feedback.Feedback
+import dev.popcat19.thorutil.pmd.PmdBadge
+import dev.popcat19.thorutil.pmd.PmdButton
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdDivider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -51,81 +51,87 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
         }
     }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Per-screen recents", style = MaterialTheme.typography.titleMedium)
-            SwitchRow(
-                title = "Custom recents overlay",
-                subtitle = "Replaces stock Recents with a gamepad and touch switcher on the active screen. Respects AYN + Y screen lock. Mouse emu pauses while it is open so the pad reaches the overlay.",
-                checked = enabled,
-            ) { on ->
-                enabled = on
-                Prefs.setRecentsOverlay(ctx, on)
-                if (!on) {
-                    RecentsOverlay.dismiss()
-                } else if (!hasA11y && !overlay) {
+    Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+        ) {
+            Text("Per-screen recents", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            PmdBadge(if (enabled) "ON" else "OFF")
+        }
+        SwitchRow(
+            title = "Custom recents overlay",
+            subtitle = "Replaces stock Recents with a gamepad and touch switcher on the active screen. Respects AYN + Y screen lock. Mouse emu pauses while it is open so the pad reaches the overlay.",
+            checked = enabled,
+        ) { on ->
+            enabled = on
+            Prefs.setRecentsOverlay(ctx, on)
+            if (!on) {
+                RecentsOverlay.dismiss()
+            } else if (!hasA11y && !overlay) {
+                scope.launch {
+                    withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
+                    overlay = Rotation.canOverlay(ctx)
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+            PmdButton("Open now", style = PmdButtonStyle.CTA, onClick = {
+                if (!hasA11y && !overlay) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
+                        overlay = Rotation.canOverlay(ctx)
+                        RecentsOverlay.open(ctx)
+                    }
+                } else {
+                    RecentsOverlay.open(ctx)
+                }
+            })
+            if (enabled && !hasA11y && !overlay) {
+                PmdButton("Grant overlay", onClick = {
                     scope.launch {
                         withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
                         overlay = Rotation.canOverlay(ctx)
                     }
-                }
+                })
             }
+        }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    if (!hasA11y && !overlay) {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                            overlay = Rotation.canOverlay(ctx)
-                            RecentsOverlay.open(ctx)
+        if (enabled) {
+            val trigger = if (homeDouble) "Home 2x" else "AYN + B"
+            Text(
+                "Trigger: $trigger. D-pad / stick navigate, L1/R1 tabs (Top / Bottom / All), L2/L3 or type to fuzzy-search running tasks and installed apps, A switch/launch, X close, Y lock/fav, Start move/launch other screen, Select app info, R2/R3 clear all (2x), B back.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        if (locked.isNotEmpty()) {
+            PmdDivider()
+            Text("Locked apps (protected from close / clear all)", style = MaterialTheme.typography.labelLarge)
+            for (pkg in locked) {
+                val label = remember(pkg) { RecentsTasks.appLabel(ctx, pkg) }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (label != pkg) {
+                            Text(
+                                pkg,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                    } else {
-                        RecentsOverlay.open(ctx)
                     }
-                }) { Text("Open now") }
-                if (enabled && !hasA11y && !overlay) {
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                            overlay = Rotation.canOverlay(ctx)
-                        }
-                    }) { Text("Grant overlay") }
-                }
-            }
-
-            if (enabled) {
-                val trigger = if (homeDouble) "Home 2x" else "AYN + B"
-                Text(
-                    "Trigger: $trigger. D-pad / stick navigate, L1/R1 tabs (Top / Bottom / All), L2/L3 or type to fuzzy-search running tasks and installed apps, A switch/launch, X close, Y lock/fav, Start move/launch other screen, Select app info, R2/R3 clear all (2x), B back.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-
-            if (locked.isNotEmpty()) {
-                Text("Locked apps (protected from close / clear all)", style = MaterialTheme.typography.labelLarge)
-                for (pkg in locked) {
-                    val label = remember(pkg) { RecentsTasks.appLabel(ctx, pkg) }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (label != pkg) {
-                                Text(
-                                    pkg,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        TextButton(onClick = {
-                            Prefs.toggleRecentsLockedPackage(ctx, pkg)
-                            locked = Prefs.recentsLockedPackages(ctx).sorted()
-                            RecentsOverlay.refreshIfOpen(ctx)
-                        }) { Text("Unlock") }
-                    }
+                    PmdButton("Unlock", onClick = {
+                        Prefs.toggleRecentsLockedPackage(ctx, pkg)
+                        locked = Prefs.recentsLockedPackages(ctx).sorted()
+                    })
                 }
             }
         }

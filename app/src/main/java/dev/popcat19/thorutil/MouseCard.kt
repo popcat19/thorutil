@@ -4,11 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +17,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import dev.popcat19.thorutil.pmd.PmdBadge
+import dev.popcat19.thorutil.pmd.PmdButton
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdDivider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,73 +54,82 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         refresh()
     }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Mouse emulation", style = MaterialTheme.typography.titleMedium)
-            Text(
+    Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+        ) {
+            Text("Mouse emulation", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            PmdBadge(
                 when {
-                    !state.running -> "Daemon stopped"
-                    state.active -> "Daemon running, mouse mode on"
-                    else -> "Daemon running, mouse mode off"
+                    !state.running -> "STOPPED"
+                    state.active -> "ACTIVE"
+                    else -> "IDLE"
                 }
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.running) {
-                    Button(onClick = { act { Daemon.toggle() } }) { Text(if (state.active) "Mouse off" else "Mouse on") }
-                    OutlinedButton(onClick = { act { Daemon.stop() } }) { Text("Stop daemon") }
-                } else {
-                    Button(onClick = { act { Daemon.start(ctx) } }) { Text("Start daemon") }
-                }
-            }
-            SwitchRow("Keep daemon running", onBoot) {
-                onBoot = it
-                Prefs.setDaemonOnBoot(ctx, it)
-                KeeperService.sync(ctx.applicationContext)
-            }
-            SwitchRow("Off on lockscreen", lockOff) {
-                lockOff = it
-                Prefs.setLockSuspend(ctx, it)
-                KeeperService.sync(ctx.applicationContext)
-            }
-            SwitchRow(
-                title = "Rotate D-pad in portrait",
-                subtitle = "Mouse mode only; games outside mouse mode stay untouched",
-                checked = rotDpad,
-            ) {
-                rotDpad = it
-                Prefs.setMouseRotateDpad(ctx, it)
-                act { if (Daemon.state().running) Daemon.restart(ctx) }
-            }
-            SwitchRow(
-                title = "Ignore touch focus",
-                subtitle = "Start pointer on top; only L3 or AYN focus combos move it",
-                checked = ignoreTouch,
-            ) {
-                ignoreTouch = it
-                Prefs.setMouseIgnoreTouchFocus(ctx, it)
-                act { if (Daemon.state().running) Daemon.restart(ctx) }
-            }
-            SwitchRow(
-                title = "Hide cursor when idle",
-                subtitle = "Hides pointer after inactivity (useful during playback); returns on mouse input",
-                checked = idleHide,
-            ) {
-                idleHide = it
-                Prefs.setMouseIdleHide(ctx, it)
-                act { if (Daemon.state().running) Daemon.restart(ctx) }
-            }
-            if (idleHide) {
-                NumberSetting("Idle hide delay", idleSec, 1f..15f, 1f, 0, "s") { idleSec = it }
-            }
-            NumberSetting("Deadzone", dz, 0f..0.4f, 0.01f, 2) { dz = it }
-            NumberSetting("Pointer speed", ptr, 200f..4000f, 50f, 0, "px/s") { ptr = it }
-            NumberSetting("Scroll speed", scr, 1f..60f, 1f, 0, "detents/s") { scr = it }
-            OutlinedButton(onClick = {
-                Prefs.setTuning(ctx, dz, ptr, scr)
-                Prefs.setMouseIdleHideSec(ctx, idleSec.roundToInt())
-                act { if (Daemon.state().running) Daemon.restart(ctx) }
-            }) { Text("Apply tuning") }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+            if (state.running) {
+                PmdButton(
+                    if (state.active) "Mouse off" else "Mouse on",
+                    style = PmdButtonStyle.CTA,
+                    onClick = { act { Daemon.toggle() } },
+                )
+                PmdButton("Stop daemon", style = PmdButtonStyle.DANGER, onClick = { act { Daemon.stop() } })
+            } else {
+                PmdButton("Start daemon", style = PmdButtonStyle.CTA, onClick = { act { Daemon.start(ctx) } })
+            }
+        }
+        SwitchRow("Keep daemon running", onBoot) {
+            onBoot = it
+            Prefs.setDaemonOnBoot(ctx, it)
+            KeeperService.sync(ctx.applicationContext)
+        }
+        SwitchRow("Off on lockscreen", lockOff) {
+            lockOff = it
+            Prefs.setLockSuspend(ctx, it)
+            KeeperService.sync(ctx.applicationContext)
+        }
+        SwitchRow(
+            title = "Rotate D-pad in portrait",
+            subtitle = "Mouse mode only; games outside mouse mode stay untouched",
+            checked = rotDpad,
+        ) {
+            rotDpad = it
+            Prefs.setMouseRotateDpad(ctx, it)
+            act { if (Daemon.state().running) Daemon.restart(ctx) }
+        }
+        SwitchRow(
+            title = "Ignore touch focus",
+            subtitle = "Start pointer on top; only L3 or AYN focus combos move it",
+            checked = ignoreTouch,
+        ) {
+            ignoreTouch = it
+            Prefs.setMouseIgnoreTouchFocus(ctx, it)
+            act { if (Daemon.state().running) Daemon.restart(ctx) }
+        }
+        SwitchRow(
+            title = "Hide cursor when idle",
+            subtitle = "Hides pointer after inactivity (useful during playback); returns on mouse input",
+            checked = idleHide,
+        ) {
+            idleHide = it
+            Prefs.setMouseIdleHide(ctx, it)
+            act { if (Daemon.state().running) Daemon.restart(ctx) }
+        }
+        if (idleHide) {
+            NumberSetting("Idle hide delay", idleSec, 1f..15f, 1f, 0, "s") { idleSec = it }
+        }
+        PmdDivider()
+        NumberSetting("Deadzone", dz, 0f..0.4f, 0.01f, 2) { dz = it }
+        NumberSetting("Pointer speed", ptr, 200f..4000f, 50f, 0, "px/s") { ptr = it }
+        NumberSetting("Scroll speed", scr, 1f..60f, 1f, 0, "detents/s") { scr = it }
+        PmdButton("Apply tuning", style = PmdButtonStyle.CTA, onClick = {
+            Prefs.setTuning(ctx, dz, ptr, scr)
+            Prefs.setMouseIdleHideSec(ctx, idleSec.roundToInt())
+            act { if (Daemon.state().running) Daemon.restart(ctx) }
+        })
     }
 }
 
@@ -138,12 +147,16 @@ fun OdinShortcutRow() {
         refresh()
     }
     val k = keys ?: return
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Odin mouse hotkey: ${k.label}", modifier = Modifier.weight(1f))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+    ) {
+        Text("Odin mouse hotkey: ${k.label}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
         if (!k.cleared) {
-            OutlinedButton(onClick = { act { OdinShortcut.clear(ctx) } }) { Text("Clear") }
+            PmdButton("Clear", onClick = { act { OdinShortcut.clear(ctx) } })
         } else if (Prefs.odinKeys(ctx) != null) {
-            OutlinedButton(onClick = { act { OdinShortcut.restore(ctx) } }) { Text("Restore") }
+            PmdButton("Restore", onClick = { act { OdinShortcut.restore(ctx) } })
         }
     }
 }

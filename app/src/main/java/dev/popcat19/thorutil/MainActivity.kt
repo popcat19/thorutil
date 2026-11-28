@@ -2,25 +2,37 @@ package dev.popcat19.thorutil
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,22 +42,69 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.ayn.AynCard
 import dev.popcat19.thorutil.feedback.FeedbackCard
 import dev.popcat19.thorutil.launcher.LauncherCard
+import dev.popcat19.thorutil.pmd.LocalPmdPalette
+import dev.popcat19.thorutil.pmd.PmdBadge
+import dev.popcat19.thorutil.pmd.PmdBentoCard
+import dev.popcat19.thorutil.pmd.PmdButton
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdCardFocus
+import dev.popcat19.thorutil.pmd.PmdColor
+import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdTheme
+import dev.popcat19.thorutil.pmd.PmdThemeCard
+import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.pmd.SettingsNav
+import dev.popcat19.thorutil.pmd.SettingsNavDir
+import dev.popcat19.thorutil.pmd.SettingsNavLevel
+import dev.popcat19.thorutil.pmd.SettingsPane
 import dev.popcat19.thorutil.recents.RecentsCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
     private val openChangelogSignal = mutableIntStateOf(0)
     private val uiActive = mutableStateOf(false)
+
+    // Stratified gamepad navigation state shared between hardware key/stick callbacks and Compose UI.
+    private val navLevel = mutableStateOf(SettingsNavLevel.CARDS)
+    private val selectedCard = mutableStateOf(SettingsCardId.PRIVILEGE)
+    private val enterCardSignal = mutableIntStateOf(0)
+    private val exitCardSignal = mutableIntStateOf(0)
+    private val repeatHandler = Handler(Looper.getMainLooper())
+    private var stickHeldDir: SettingsNavDir? = null
+    private var stickRepeatTask: Runnable? = null
+    private var keyRepeatCode = 0
+    private var keyRepeatTask: Runnable? = null
+    private var innerStickMoveSignal = mutableStateOf<Pair<Int, SettingsNavDir>?>(null)
+    private var innerStickSeq = 0
+
+    private val allCards = SettingsCardId.entries.toSet()
+
+    companion object {
+        private const val REPEAT_DELAY_MS = 280L
+        private const val REPEAT_MS = 90L
+    }
 
     override fun onStart() {
         super.onStart()
@@ -54,6 +113,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         uiActive.value = false
+        stopKeyRepeat()
+        stopStickRepeat()
+        stickHeldDir = null
         super.onStop()
     }
 
@@ -64,10 +126,65 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(Changelog.EXTRA_OPEN_CHANGELOG, false) == true) {
             openChangelogSignal.intValue++
         }
+        val m3SeedHue = runCatching {
+            val primary = dynamicDarkColorScheme(this).primary
+            PmdColor.argbToOklchHue(primary.toArgb())
+        }.getOrNull()
+
         setContent {
-            val scheme = runCatching { dynamicDarkColorScheme(this) }.getOrElse { darkColorScheme() }
-            MaterialTheme(colorScheme = scheme) {
-                Scaffold { pad -> Screen(Modifier.padding(pad), openChangelogSignal.intValue, uiActive.value) }
+            val ctx = LocalContext.current
+            var inheritM3 by remember { mutableStateOf(Prefs.pmdInheritM3Hue(ctx)) }
+            var manualHue by remember { mutableIntStateOf(Prefs.pmdHueDeg(ctx)) }
+            var dark by remember { mutableStateOf(Prefs.pmdDark(ctx)) }
+
+            val effectiveHue = if (inheritM3 && m3SeedHue != null) m3SeedHue else manualHue
+            val palette = remember(effectiveHue, dark) { PmdColor.generate(effectiveHue, dark = dark) }
+
+            PmdTheme(palette) {
+                BackHandler(enabled = navLevel.value == SettingsNavLevel.INSIDE) {
+                    navLevel.value = SettingsNavLevel.CARDS
+                    exitCardSignal.intValue++
+                }
+                SettingsBentoScreen(
+                    openChangelogSignal = openChangelogSignal.intValue,
+                    uiActive = uiActive.value,
+                    navLevel = navLevel.value,
+                    selectedCard = selectedCard.value,
+                    enterCardSignal = enterCardSignal.intValue,
+                    exitCardSignal = exitCardSignal.intValue,
+                    innerStickMove = innerStickMoveSignal.value,
+                    inheritM3 = inheritM3,
+                    m3SeedHue = m3SeedHue,
+                    manualHue = manualHue,
+                    dark = dark,
+                    onSelectCard = { card, enter ->
+                        selectedCard.value = card
+                        if (enter) {
+                            navLevel.value = SettingsNavLevel.INSIDE
+                            enterCardSignal.intValue++
+                        } else {
+                            navLevel.value = SettingsNavLevel.CARDS
+                        }
+                    },
+                    onSelectPane = { pane ->
+                        val first = SettingsNav.cardsInPane(pane, allCards).firstOrNull() ?: return@SettingsBentoScreen
+                        selectedCard.value = first
+                        navLevel.value = SettingsNavLevel.CARDS
+                        exitCardSignal.intValue++
+                    },
+                    onInheritM3Change = { v ->
+                        inheritM3 = v
+                        Prefs.setPmdInheritM3Hue(ctx, v)
+                    },
+                    onManualHueChange = { h ->
+                        manualHue = h
+                        Prefs.setPmdHueDeg(ctx, h)
+                    },
+                    onDarkChange = { d ->
+                        dark = d
+                        Prefs.setPmdDark(ctx, d)
+                    },
+                )
             }
         }
     }
@@ -78,12 +195,187 @@ class MainActivity : ComponentActivity() {
             openChangelogSignal.intValue++
         }
     }
+
+    private fun startKeyRepeat(code: Int, dir: SettingsNavDir) {
+        stopKeyRepeat()
+        keyRepeatCode = code
+        val r = object : Runnable {
+            override fun run() {
+                if (keyRepeatCode != code || navLevel.value != SettingsNavLevel.CARDS) return stopKeyRepeat()
+                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = false)
+                repeatHandler.postDelayed(this, REPEAT_MS)
+            }
+        }
+        keyRepeatTask = r
+        repeatHandler.postDelayed(r, REPEAT_DELAY_MS)
+    }
+
+    private fun stopKeyRepeat() {
+        keyRepeatTask?.let { repeatHandler.removeCallbacks(it) }
+        keyRepeatTask = null
+        keyRepeatCode = 0
+    }
+
+    private fun startStickRepeat(dir: SettingsNavDir) {
+        stopStickRepeat()
+        val r = object : Runnable {
+            override fun run() {
+                if (stickHeldDir != dir) return stopStickRepeat()
+                if (navLevel.value == SettingsNavLevel.CARDS) {
+                    selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = false)
+                } else {
+                    innerStickMoveSignal.value = (++innerStickSeq) to dir
+                }
+                repeatHandler.postDelayed(this, REPEAT_MS)
+            }
+        }
+        stickRepeatTask = r
+        repeatHandler.postDelayed(r, REPEAT_DELAY_MS)
+    }
+
+    private fun stopStickRepeat() {
+        stickRepeatTask?.let { repeatHandler.removeCallbacks(it) }
+        stickRepeatTask = null
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val isDown = event.action == KeyEvent.ACTION_DOWN
+        val isUp = event.action == KeyEvent.ACTION_UP
+
+        if (isUp && code == keyRepeatCode) stopKeyRepeat()
+
+        // L1 / R1 always jump panes and return to parent card level.
+        if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
+            if (isDown && event.repeatCount == 0) {
+                stopKeyRepeat()
+                val delta = if (code == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
+                selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, allCards)
+                if (navLevel.value == SettingsNavLevel.INSIDE) {
+                    navLevel.value = SettingsNavLevel.CARDS
+                    exitCardSignal.intValue++
+                }
+            }
+            return true
+        }
+
+        // B / Escape pops from INSIDE back to CARDS without closing the app.
+        if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_ESCAPE) {
+            if (navLevel.value == SettingsNavLevel.INSIDE) {
+                if (isDown && event.repeatCount == 0) {
+                    stopKeyRepeat()
+                    navLevel.value = SettingsNavLevel.CARDS
+                    exitCardSignal.intValue++
+                }
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (navLevel.value == SettingsNavLevel.CARDS) {
+            val dir = when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> SettingsNavDir.LEFT
+                KeyEvent.KEYCODE_DPAD_RIGHT -> SettingsNavDir.RIGHT
+                KeyEvent.KEYCODE_DPAD_UP -> SettingsNavDir.UP
+                KeyEvent.KEYCODE_DPAD_DOWN -> SettingsNavDir.DOWN
+                else -> null
+            }
+            if (dir != null) {
+                if (isDown && event.repeatCount == 0) {
+                    selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = true)
+                    startKeyRepeat(code, dir)
+                }
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_BUTTON_A ||
+                code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                code == KeyEvent.KEYCODE_ENTER ||
+                code == KeyEvent.KEYCODE_NUMPAD_ENTER
+            ) {
+                if (isDown && event.repeatCount == 0) {
+                    stopKeyRepeat()
+                    navLevel.value = SettingsNavLevel.INSIDE
+                    enterCardSignal.intValue++
+                }
+                return true
+            }
+            if (isUp && (code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER)) {
+                return true
+            }
+        }
+
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        val isPad = (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+            (event.source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+        if (!isPad || event.action != MotionEvent.ACTION_MOVE) {
+            return super.onGenericMotionEvent(event)
+        }
+        val dir = resolveStickDir(event)
+        if (dir == stickHeldDir) return true
+        stopStickRepeat()
+        stickHeldDir = dir
+        if (dir != null) {
+            if (navLevel.value == SettingsNavLevel.CARDS) {
+                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = true)
+            } else {
+                innerStickMoveSignal.value = (++innerStickSeq) to dir
+            }
+            startStickRepeat(dir)
+        }
+        return true
+    }
+
+    private fun resolveStickDir(event: MotionEvent): SettingsNavDir? {
+        val hx = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        if (abs(hx) >= 0.5f || abs(hy) >= 0.5f) {
+            return if (abs(hx) >= abs(hy)) {
+                if (hx < 0f) SettingsNavDir.LEFT else SettingsNavDir.RIGHT
+            } else {
+                if (hy < 0f) SettingsNavDir.UP else SettingsNavDir.DOWN
+            }
+        }
+        val lx = event.getAxisValue(MotionEvent.AXIS_X)
+        val ly = event.getAxisValue(MotionEvent.AXIS_Y)
+        val thresh = if (stickHeldDir != null) 0.30f else 0.55f
+        if (abs(lx) < thresh && abs(ly) < thresh) return null
+        return if (abs(lx) >= abs(ly)) {
+            if (lx < 0f) SettingsNavDir.LEFT else SettingsNavDir.RIGHT
+        } else {
+            if (ly < 0f) SettingsNavDir.UP else SettingsNavDir.DOWN
+        }
+    }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun Screen(modifier: Modifier, openChangelogSignal: Int, uiActive: Boolean) {
+private fun SettingsBentoScreen(
+    openChangelogSignal: Int,
+    uiActive: Boolean,
+    navLevel: SettingsNavLevel,
+    selectedCard: SettingsCardId,
+    enterCardSignal: Int,
+    exitCardSignal: Int,
+    innerStickMove: Pair<Int, SettingsNavDir>?,
+    inheritM3: Boolean,
+    m3SeedHue: Int?,
+    manualHue: Int,
+    dark: Boolean,
+    onSelectCard: (SettingsCardId, Boolean) -> Unit,
+    onSelectPane: (SettingsPane) -> Unit,
+    onInheritM3Change: (Boolean) -> Unit,
+    onManualHueChange: (Int) -> Unit,
+    onDarkChange: (Boolean) -> Unit,
+) {
     val ctx = LocalContext.current
+    val p = LocalPmdPalette.current
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val stripScroll = rememberScrollState()
+
     var backend by remember { mutableStateOf(Priv.Backend.NONE) }
     var tick by remember { mutableIntStateOf(0) }
     var prefsEpoch by remember { mutableIntStateOf(0) }
@@ -91,6 +383,10 @@ private fun Screen(modifier: Modifier, openChangelogSignal: Int, uiActive: Boole
     var showAllChangelog by remember { mutableStateOf(false) }
 
     val pending = remember(prefsEpoch) { Changelog.pending(ctx) }
+    val paneOffsets = remember { mutableMapOf<SettingsPane, Int>() }
+    val paneScrolls = remember { SettingsPane.entries.associateWith { androidx.compose.foundation.ScrollState(0) } }
+    val cardOffsets = remember { mutableMapOf<SettingsCardId, Int>() }
+    val cardRequesters = remember { SettingsCardId.entries.associateWith { FocusRequester() } }
 
     LaunchedEffect(openChangelogSignal) {
         if (openChangelogSignal > 0) {
@@ -103,114 +399,398 @@ private fun Screen(modifier: Modifier, openChangelogSignal: Int, uiActive: Boole
         backend = withContext(Dispatchers.IO) { Priv.backend() }
     }
 
+    // Large viewport/scroll transitions animate smoothly for spatial continuity when OS animations are enabled;
+    // micro-interactions (hover, focus, press, toggles, theme) stay immediate.
+    val allowMotion = remember(uiActive) {
+        runCatching {
+            Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+    }
+    LaunchedEffect(selectedCard) {
+        paneOffsets[selectedCard.pane]?.let { x ->
+            val targetX = (x - 16).coerceAtLeast(0).coerceAtMost(stripScroll.maxValue)
+            if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
+            else stripScroll.scrollTo(targetX)
+        }
+        val paneScroll = paneScrolls[selectedCard.pane]
+        val cardY = cardOffsets[selectedCard]
+        if (paneScroll != null && cardY != null) {
+            val targetY = (cardY - 12).coerceAtLeast(0).coerceAtMost(paneScroll.maxValue)
+            if (allowMotion) paneScroll.animateScrollTo(targetY, tween(durationMillis = 160))
+            else paneScroll.scrollTo(targetY)
+        }
+    }
+
+    LaunchedEffect(selectedCard.pane) {
+        paneOffsets[selectedCard.pane]?.let { x ->
+            val targetX = (x - 16).coerceAtLeast(0).coerceAtMost(stripScroll.maxValue)
+            if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
+            else stripScroll.scrollTo(targetX)
+        }
+    }
+
+    // Entering a card transfers focus strictly into that card's FocusRequester group.
+    LaunchedEffect(enterCardSignal) {
+        if (enterCardSignal > 0 && navLevel == SettingsNavLevel.INSIDE) {
+            runCatching {
+                cardRequesters[selectedCard]?.requestFocus()
+                focusManager.moveFocus(FocusDirection.Enter)
+            }
+        }
+    }
+
+    // Leaving a card clears inner focus cleanly.
+    LaunchedEffect(exitCardSignal) {
+        if (exitCardSignal > 0) {
+            focusManager.clearFocus(force = true)
+        }
+    }
+
+    // Left stick / hat directional repeat while INSIDE a card steps Compose focus cleanly.
+    LaunchedEffect(innerStickMove) {
+        val (_, dir) = innerStickMove ?: return@LaunchedEffect
+        if (navLevel != SettingsNavLevel.INSIDE) return@LaunchedEffect
+        val fd = when (dir) {
+            SettingsNavDir.LEFT -> FocusDirection.Left
+            SettingsNavDir.RIGHT -> FocusDirection.Right
+            SettingsNavDir.UP -> FocusDirection.Up
+            SettingsNavDir.DOWN -> FocusDirection.Down
+        }
+        focusManager.moveFocus(fd)
+    }
+
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.base00)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(PmdDimen.space0md),
+        verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
     ) {
-        Text("ThorUtil", style = MaterialTheme.typography.headlineMedium)
-
-        if (pending.isNotEmpty()) {
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        // Top PMD flat navbar: title, privilege status badge, pane tabs, and live hue badge.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(PmdDimen.radius0xl))
+                .background(p.base01)
+                .padding(PmdDimen.space0md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+        ) {
+            Text("ThorUtil", style = MaterialTheme.typography.titleMedium)
+            PmdBadge(
+                text = when (backend) {
+                    Priv.Backend.SHIZUKU -> "SHIZUKU"
+                    Priv.Backend.ROOT -> "ROOT"
+                    Priv.Backend.NONE -> "NO PRIV"
+                },
+                critical = backend == Priv.Backend.NONE,
+            )
+            if (pending.isNotEmpty()) {
+                PmdButton(
+                    text = "${pending.size} new",
+                    style = PmdButtonStyle.CTA,
+                    onClick = {
+                        showAllChangelog = false
+                        showChangelog = true
+                    },
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${pending.size} new preference options", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Legacy defaults stay intact until opted in. Review and cherry-pick any new behaviors.",
-                        style = MaterialTheme.typography.bodySmall,
+                SettingsPane.entries.forEach { pane ->
+                    PmdButton(
+                        text = pane.title,
+                        selected = selectedCard.pane == pane,
+                        onClick = { onSelectPane(pane) },
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            showAllChangelog = false
-                            showChangelog = true
-                        }) { Text("Review changes") }
-                        OutlinedButton(onClick = {
-                            Changelog.markSeen(ctx, pending)
-                            prefsEpoch++
-                        }) { Text("Dismiss") }
+                }
+            }
+            PmdBadge(text = "${p.hue}°")
+        }
+
+        // Niri-style horizontal bento strip: each column is a domain pane with vertical card stack.
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val paneWidth = when {
+                maxWidth >= 960.dp -> 420.dp
+                maxWidth >= 600.dp -> 380.dp
+                else -> (maxWidth - 16.dp).coerceAtLeast(280.dp)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(stripScroll),
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
+            ) {
+                SettingsPane.entries.forEach { pane ->
+                    val vScroll = paneScrolls.getValue(pane)
+                    Column(
+                        modifier = Modifier
+                            .width(paneWidth)
+                            .fillMaxHeight()
+                            .onGloballyPositioned { coords ->
+                                paneOffsets[pane] = coords.positionInParent().x.toInt()
+                            },
+                        verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = PmdDimen.space0sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                        ) {
+                            Text(
+                                pane.title.uppercase(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selectedCard.pane == pane) p.base06 else p.base04,
+                                modifier = Modifier.weight(1f),
+                            )
+                            PmdBadge("${SettingsCardId.entries.count { it.pane == pane }}")
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(vScroll),
+                            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                        ) {
+                            SettingsCardId.entries
+                                .filter { it.pane == pane }
+                                .sortedBy { it.row }
+                                .forEach { cardId ->
+                                    val isSelected = selectedCard == cardId
+                                    val cardFocus = when {
+                                        isSelected && navLevel == SettingsNavLevel.INSIDE -> PmdCardFocus.CARD_ACTIVE
+                                        isSelected -> PmdCardFocus.CARD_SELECTED
+                                        else -> PmdCardFocus.NONE
+                                    }
+                                    val allowInnerFocus = navLevel == SettingsNavLevel.INSIDE && isSelected
+                                    val requester = cardRequesters.getValue(cardId)
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onGloballyPositioned { coords ->
+                                                cardOffsets[cardId] = coords.positionInParent().y.toInt()
+                                            }
+                                            .focusRequester(requester)
+                                            .focusGroup()
+                                            .focusProperties {
+                                                canFocus = allowInnerFocus
+                                                if (allowInnerFocus) {
+                                                    // Strict inner scoping: D-pad cannot escape the active card; B pops out.
+                                                    exit = { FocusRequester.Cancel }
+                                                }
+                                            },
+                                    ) {
+                                        PmdBentoCard(
+                                            focusState = cardFocus,
+                                            onSelectCard = {
+                                                if (!isSelected || navLevel == SettingsNavLevel.CARDS) {
+                                                    onSelectCard(cardId, true)
+                                                }
+                                            },
+                                        ) {
+                                            CardSlot(
+                                                cardId = cardId,
+                                                backend = backend,
+                                                pendingCount = pending.size,
+                                                prefsEpoch = prefsEpoch,
+                                                uiActive = uiActive,
+                                                inheritM3 = inheritM3,
+                                                m3SeedHue = m3SeedHue,
+                                                manualHue = manualHue,
+                                                dark = dark,
+                                                onRequestShizuku = {
+                                                    runCatching { if (Shizuku.pingBinder()) Shizuku.requestPermission(1) }
+                                                    scope.launch { delay(1500); tick++ }
+                                                },
+                                                onRecheckPriv = { Priv.recheck(); tick++ },
+                                                onOpenChangelog = { all ->
+                                                    showAllChangelog = all
+                                                    showChangelog = true
+                                                },
+                                                onDismissPending = {
+                                                    Changelog.markSeen(ctx, pending)
+                                                    prefsEpoch++
+                                                },
+                                                onImported = { prefsEpoch++ },
+                                                onInheritM3Change = onInheritM3Change,
+                                                onManualHueChange = onManualHueChange,
+                                                onDarkChange = onDarkChange,
+                                            )
+                                        }
+                                    }
+                                }
+                        }
                     }
                 }
             }
         }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Privilege", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    when (backend) {
-                        Priv.Backend.SHIZUKU -> "✓ Shizuku"
-                        Priv.Backend.ROOT -> "✓ Root"
-                        Priv.Backend.NONE -> "✗ None. Start Shizuku and grant access, or grant root."
-                    }
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        runCatching { if (Shizuku.pingBinder()) Shizuku.requestPermission(1) }
-                        scope.launch { delay(1500); tick++ }
-                    }) { Text("Request Shizuku") }
-                    OutlinedButton(onClick = { Priv.recheck(); tick++ }) { Text("Recheck") }
-                }
-            }
-        }
-
-        PinCard(prefsEpoch)
-        RotationCard(prefsEpoch)
-        PipCard(prefsEpoch)
-        DensityCard(prefsEpoch)
-        VolumeCard(prefsEpoch)
-        FanCard(prefsEpoch, uiActive)
-        PerfCard(prefsEpoch, uiActive)
-        MouseCard(prefsEpoch, uiActive)
-        AynCard(prefsEpoch, uiActive)
-        RecentsCard(prefsEpoch, uiActive)
-        LauncherCard(prefsEpoch)
-        AutoLaunchCard(prefsEpoch)
-        FeedbackCard(prefsEpoch)
-        ExportCard(onImported = { prefsEpoch++ })
-
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Preference changelog", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Review all opt-in preference changes or re-apply defaults at any time.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedButton(onClick = {
-                    showAllChangelog = true
-                    showChangelog = true
-                }) { Text("Open preference changelog") }
-            }
-        }
-
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Mouse mapping", style = MaterialTheme.typography.titleMedium)
-                Text("Left stick → pointer, right stick → scroll")
-                Text("A → left, X → right, R3 → middle, B → back, Y → forward")
-                Text("Hold R3 + left stick → middle-drag pan")
-                Text("Double-press Select → toggle mouse mode")
-                Text("Disable Odin mapping's own mouse mode while this runs.")
-                OdinShortcutRow()
-            }
+        // Bottom stratified navigation prompt bar (matches Home's CARDS / INSIDE grammar).
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(PmdDimen.radius0xl))
+                .background(p.base01)
+                .padding(horizontal = PmdDimen.space0lg, vertical = PmdDimen.space0md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+        ) {
+            PmdBadge(if (navLevel == SettingsNavLevel.CARDS) "CARDS" else "INSIDE")
+            Text(
+                text = if (navLevel == SettingsNavLevel.CARDS) {
+                    "${selectedCard.pane.title} · ${selectedCard.title}  |  D-pad/Stick card · A enter · L1/R1 pane"
+                } else {
+                    "${selectedCard.title}  |  D-pad/A control · B back to cards · L1/R1 pane"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = p.base05,
+                maxLines = 1,
+            )
         }
     }
 
     if (showChangelog) {
         val items = if (showAllChangelog || pending.isEmpty()) Changelog.changes else pending
-        val title = if (showAllChangelog || pending.isEmpty()) "Preference changelog" else "New preference options"
         ChangelogDialog(
             ctx = ctx,
             items = items,
-            title = title,
-            onDismiss = {
-                showChangelog = false
-                prefsEpoch++
-            },
+            title = if (showAllChangelog || pending.isEmpty()) "Preference changelog" else "New preference options",
+            onDismiss = { showChangelog = false },
             onApplied = {
                 showChangelog = false
                 prefsEpoch++
             },
         )
+    }
+}
+
+@Composable
+private fun CardSlot(
+    cardId: SettingsCardId,
+    backend: Priv.Backend,
+    pendingCount: Int,
+    prefsEpoch: Int,
+    uiActive: Boolean,
+    inheritM3: Boolean,
+    m3SeedHue: Int?,
+    manualHue: Int,
+    dark: Boolean,
+    onRequestShizuku: () -> Unit,
+    onRecheckPriv: () -> Unit,
+    onOpenChangelog: (Boolean) -> Unit,
+    onDismissPending: () -> Unit,
+    onImported: () -> Unit,
+    onInheritM3Change: (Boolean) -> Unit,
+    onManualHueChange: (Int) -> Unit,
+    onDarkChange: (Boolean) -> Unit,
+) {
+    when (cardId) {
+        SettingsCardId.PRIVILEGE -> {
+            Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                ) {
+                    Text("Privilege", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    PmdBadge(
+                        text = when (backend) {
+                            Priv.Backend.SHIZUKU -> "✓ SHIZUKU"
+                            Priv.Backend.ROOT -> "✓ ROOT"
+                            Priv.Backend.NONE -> "✗ NONE"
+                        },
+                        critical = backend == Priv.Backend.NONE,
+                    )
+                }
+                Text(
+                    when (backend) {
+                        Priv.Backend.SHIZUKU -> "Persistent Shizuku shell active."
+                        Priv.Backend.ROOT -> "Root shell active."
+                        Priv.Backend.NONE -> "Start Shizuku and grant access, or grant root."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+                    PmdButton("Request Shizuku", onClick = onRequestShizuku)
+                    PmdButton("Recheck", onClick = onRecheckPriv)
+                }
+            }
+        }
+        SettingsCardId.THEME -> PmdThemeCard(
+            inheritM3 = inheritM3,
+            m3Hue = m3SeedHue,
+            manualHue = manualHue,
+            dark = dark,
+            onInheritM3Change = onInheritM3Change,
+            onManualHueChange = onManualHueChange,
+            onDarkChange = onDarkChange,
+        )
+        SettingsCardId.CHANGELOG -> {
+            Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                ) {
+                    Text("Preference changelog", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (pendingCount > 0) PmdBadge("$pendingCount NEW")
+                }
+                Text(
+                    if (pendingCount > 0) {
+                        "Legacy defaults stay intact until opted in. Review and cherry-pick any new behaviors."
+                    } else {
+                        "Review all opt-in preference changes or re-apply defaults at any time."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+                    PmdButton(
+                        text = if (pendingCount > 0) "Review changes" else "Open changelog",
+                        style = if (pendingCount > 0) PmdButtonStyle.CTA else PmdButtonStyle.STANDARD,
+                        onClick = { onOpenChangelog(pendingCount == 0) },
+                    )
+                    if (pendingCount > 0) {
+                        PmdButton("Dismiss", onClick = onDismissPending)
+                    }
+                }
+            }
+        }
+        SettingsCardId.PIN -> PinCard(prefsEpoch)
+        SettingsCardId.ROTATION -> RotationCard(prefsEpoch)
+        SettingsCardId.PIP -> PipCard(prefsEpoch)
+        SettingsCardId.DENSITY -> DensityCard(prefsEpoch)
+        SettingsCardId.VOLUME -> VolumeCard(prefsEpoch)
+        SettingsCardId.AYN -> AynCard(prefsEpoch, uiActive)
+        SettingsCardId.MOUSE -> MouseCard(prefsEpoch, uiActive)
+        SettingsCardId.MOUSE_MAP -> {
+            Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+                Text("Mouse mapping", style = MaterialTheme.typography.titleMedium)
+                Text("Left stick → pointer, right stick → scroll", style = MaterialTheme.typography.bodySmall)
+                Text("A → left, X → right, R3 → middle, B → back, Y → forward", style = MaterialTheme.typography.bodySmall)
+                Text("Hold R3 + left stick → middle-drag pan", style = MaterialTheme.typography.bodySmall)
+                Text("Double-press Select → toggle mouse mode", style = MaterialTheme.typography.bodySmall)
+                Text("Disable Odin mapping's own mouse mode while this runs.", style = MaterialTheme.typography.bodySmall)
+                OdinShortcutRow()
+            }
+        }
+        SettingsCardId.FAN -> FanCard(prefsEpoch, uiActive)
+        SettingsCardId.PERF -> PerfCard(prefsEpoch, uiActive)
+        SettingsCardId.RECENTS -> RecentsCard(prefsEpoch, uiActive)
+        SettingsCardId.LAUNCHER -> LauncherCard(prefsEpoch)
+        SettingsCardId.FEEDBACK -> FeedbackCard(prefsEpoch)
+        SettingsCardId.AUTOLAUNCH -> AutoLaunchCard(prefsEpoch)
+        SettingsCardId.EXPORT -> ExportCard(onImported = onImported)
     }
 }

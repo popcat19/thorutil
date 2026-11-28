@@ -99,6 +99,9 @@ open class LauncherActivity : Activity() {
     private var mediaPlaying = false
     private var mediaHoldUntil = 0L
     private var stickDir: NavDir? = null
+    private var stickRepeatTask: Runnable? = null
+    private var keyRepeatCode = 0
+    private var keyRepeatTask: Runnable? = null
     private val mediaHandler = Handler(Looper.getMainLooper())
     // Separate thread so transport commands never queue behind app loading or shell calls on Bg.
     private val mediaExec = Executors.newSingleThreadExecutor()
@@ -111,6 +114,8 @@ open class LauncherActivity : Activity() {
 
     companion object {
         private val live = ConcurrentHashMap<Int, LauncherActivity>()
+        private const val REPEAT_DELAY_MS = 280L
+        private const val REPEAT_MS = 90L
         private const val COL_GAP_DP = 10
         private const val CARD_RADIUS_DP = 14
         private const val CARD_BG = 0xE6141820.toInt()
@@ -560,6 +565,9 @@ open class LauncherActivity : Activity() {
         if (live[display] === this) live.remove(display)
         imeUp = false
         imeActive = false
+        stopKeyRepeat()
+        stopStickRepeat()
+        stickDir = null
         mediaHandler.removeCallbacks(mediaPoll)
         super.onPause()
     }
@@ -1190,27 +1198,79 @@ open class LauncherActivity : Activity() {
         }.show()
     }
 
-    private fun stepInside(dir: NavDir) {
+    private fun stepInside(dir: NavDir, wrap: Boolean = true) {
         val cur = innerIdx(selectedCard)
         val next = when (selectedCard) {
             BentoCard.MEDIA -> when (dir) {
-                NavDir.LEFT -> LauncherNav.stepLinear(cur, cardItemCount(BentoCard.MEDIA), -1)
-                NavDir.RIGHT -> LauncherNav.stepLinear(cur, cardItemCount(BentoCard.MEDIA), 1)
+                NavDir.LEFT -> LauncherNav.stepLinear(cur, cardItemCount(BentoCard.MEDIA), -1, wrap = wrap)
+                NavDir.RIGHT -> LauncherNav.stepLinear(cur, cardItemCount(BentoCard.MEDIA), 1, wrap = wrap)
                 NavDir.UP, NavDir.DOWN -> cur
             }
             BentoCard.RUNNING -> when (dir) {
-                NavDir.UP -> LauncherNav.stepLinear(cur, visibleTasks.size, -1)
-                NavDir.DOWN -> LauncherNav.stepLinear(cur, visibleTasks.size, 1)
+                NavDir.UP -> LauncherNav.stepLinear(cur, visibleTasks.size, -1, wrap = wrap)
+                NavDir.DOWN -> LauncherNav.stepLinear(cur, visibleTasks.size, 1, wrap = wrap)
                 NavDir.LEFT, NavDir.RIGHT -> cur
             }
-            BentoCard.FAVORITES -> LauncherNav.stepGrid(cur, favApps.size, favCols(), dir)
-            BentoCard.FREQUENT -> LauncherNav.stepGrid(cur, freqApps.size, favCols(), dir)
-            BentoCard.ALL_APPS -> LauncherNav.stepGrid(cur, shown.size, grid.numColumns.coerceAtLeast(1), dir)
+            BentoCard.FAVORITES -> LauncherNav.stepGrid(cur, favApps.size, favCols(), dir, wrap = wrap)
+            BentoCard.FREQUENT -> LauncherNav.stepGrid(cur, freqApps.size, favCols(), dir, wrap = wrap)
+            BentoCard.ALL_APPS -> LauncherNav.stepGrid(cur, shown.size, grid.numColumns.coerceAtLeast(1), dir, wrap = wrap)
         }
         if (next != cur) {
             setInnerIdx(selectedCard, next)
             updateSelectionVisuals(scrollToActive = true)
         }
+    }
+
+    private fun performDirNav(dir: NavDir, wrap: Boolean) {
+        if (imeActive) {
+            if (dir == NavDir.UP || dir == NavDir.DOWN) stepInside(dir, wrap = wrap)
+        } else if (navLevel == NavLevel.CARDS) {
+            val next = LauncherNav.stepCard(selectedCard, dir, availableCards(), wrap = wrap)
+            if (next != selectedCard) {
+                selectedCard = next
+                updateSelectionVisuals(scrollToActive = true)
+            }
+        } else {
+            stepInside(dir, wrap = wrap)
+        }
+    }
+
+    private fun startKeyRepeat(code: Int, dir: NavDir) {
+        stopKeyRepeat()
+        keyRepeatCode = code
+        val r = object : Runnable {
+            override fun run() {
+                if (keyRepeatCode != code) return stopKeyRepeat()
+                performDirNav(dir, wrap = false)
+                mediaHandler.postDelayed(this, REPEAT_MS)
+            }
+        }
+        keyRepeatTask = r
+        mediaHandler.postDelayed(r, REPEAT_DELAY_MS)
+    }
+
+    private fun stopKeyRepeat() {
+        keyRepeatTask?.let { mediaHandler.removeCallbacks(it) }
+        keyRepeatTask = null
+        keyRepeatCode = 0
+    }
+
+    private fun startStickRepeat(dir: NavDir) {
+        stopStickRepeat()
+        val r = object : Runnable {
+            override fun run() {
+                if (stickDir != dir) return stopStickRepeat()
+                performDirNav(dir, wrap = false)
+                mediaHandler.postDelayed(this, REPEAT_MS)
+            }
+        }
+        stickRepeatTask = r
+        mediaHandler.postDelayed(r, REPEAT_DELAY_MS)
+    }
+
+    private fun stopStickRepeat() {
+        stickRepeatTask?.let { mediaHandler.removeCallbacks(it) }
+        stickRepeatTask = null
     }
 
     private fun toNavDir(code: Int): NavDir? = when (code) {
@@ -1239,19 +1299,11 @@ open class LauncherActivity : Activity() {
             val sy = e.getAxisValue(MotionEvent.AXIS_Y)
             val dir = resolveStickDir(hatX, hatY, sx, sy, stickDir)
             if (dir != stickDir) {
+                stopStickRepeat()
                 stickDir = dir
                 if (dir != null) {
-                    if (imeActive) {
-                        if (dir == NavDir.UP || dir == NavDir.DOWN) stepInside(dir)
-                    } else if (navLevel == NavLevel.CARDS) {
-                        val next = LauncherNav.stepCard(selectedCard, dir, availableCards())
-                        if (next != selectedCard) {
-                            selectedCard = next
-                            updateSelectionVisuals(scrollToActive = true)
-                        }
-                    } else {
-                        stepInside(dir)
-                    }
+                    performDirNav(dir, wrap = true)
+                    startStickRepeat(dir)
                 }
             }
             return true
@@ -1290,6 +1342,11 @@ open class LauncherActivity : Activity() {
         val code = e.keyCode
         // While IME is open, let text editing keys flow to EditText; still intercept gamepad controls & Back.
         if (imeActive) {
+            if (e.action == KeyEvent.ACTION_UP) {
+                if (code == keyRepeatCode) stopKeyRepeat()
+                if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BUTTON_Y) return true
+                return super.dispatchKeyEvent(e)
+            }
             if (e.action == KeyEvent.ACTION_DOWN) {
                 when (code) {
                     KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> {
@@ -1301,22 +1358,29 @@ open class LauncherActivity : Activity() {
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        toNavDir(code)?.let { stepInside(it) }
+                        if (e.repeatCount == 0) {
+                            toNavDir(code)?.let { dir ->
+                                stepInside(dir, wrap = true)
+                                startKeyRepeat(code, dir)
+                            }
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_BUTTON_A -> {
-                        triggerCurrentItem()
+                        if (e.repeatCount == 0) triggerCurrentItem()
                         return true
                     }
                 }
-            } else if (e.action == KeyEvent.ACTION_UP && (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BUTTON_Y)) {
-                return true
             }
             return super.dispatchKeyEvent(e)
         }
 
+        if (e.action == KeyEvent.ACTION_UP) {
+            if (code == keyRepeatCode) stopKeyRepeat()
+            if (isConsumedNavKey(code)) return true
+            return super.dispatchKeyEvent(e)
+        }
         if (e.action == KeyEvent.ACTION_DOWN && handleKeyDown(code, e)) return true
-        if (e.action == KeyEvent.ACTION_UP && isConsumedNavKey(code)) return true
         return super.dispatchKeyEvent(e)
     }
 
@@ -1368,15 +1432,9 @@ open class LauncherActivity : Activity() {
 
         val dir = toNavDir(code)
         if (dir != null) {
-            when (navLevel) {
-                NavLevel.CARDS -> {
-                    val next = LauncherNav.stepCard(selectedCard, dir, availableCards())
-                    if (next != selectedCard) {
-                        selectedCard = next
-                        updateSelectionVisuals(scrollToActive = true)
-                    }
-                }
-                NavLevel.INSIDE -> stepInside(dir)
+            if (e.repeatCount == 0) {
+                performDirNav(dir, wrap = true)
+                startKeyRepeat(code, dir)
             }
             return true
         }

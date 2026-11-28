@@ -61,6 +61,9 @@ object Prefs {
     private const val AUTOLAUNCH_APPS = "autolaunch_apps"
     private const val CHANGELOG_SEEN = "changelog_seen"
     private const val LAST_NATIVE_DIR = "last_native_dir"
+    private const val PMD_HUE_MODE = "pmd_hue_mode" // "m3" or "manual"
+    private const val PMD_HUE_DEG = "pmd_hue_deg"
+    private const val PMD_DARK = "pmd_dark"
 
     // Board soak (xo-therm) curve: flat quiet 20% through idle/light loads (<=48 °C),
     // progressive ramp through medium (54-60 °C) and heavy gaming (66-72 °C).
@@ -277,4 +280,15 @@ object Prefs {
     // Tracks nativeLibraryDir so daemons restart onto the new binary after an APK upgrade.
     fun lastNativeDir(ctx: Context): String = sp(ctx).getString(LAST_NATIVE_DIR, "") ?: ""
     fun setLastNativeDir(ctx: Context, v: String) = sp(ctx).edit().putString(LAST_NATIVE_DIR, v).apply()
+
+    fun pmdInheritM3Hue(ctx: Context): Boolean = sp(ctx).getString(PMD_HUE_MODE, "m3") != "manual"
+    fun setPmdInheritM3Hue(ctx: Context, inherit: Boolean) =
+        sp(ctx).edit().putString(PMD_HUE_MODE, if (inherit) "m3" else "manual").apply()
+
+    fun pmdHueDeg(ctx: Context): Int = sp(ctx).getInt(PMD_HUE_DEG, 20).coerceIn(0, 359)
+    fun setPmdHueDeg(ctx: Context, deg: Int) =
+        sp(ctx).edit().putInt(PMD_HUE_DEG, ((deg % 360) + 360) % 360).apply()
+
+    fun pmdDark(ctx: Context): Boolean = sp(ctx).getBoolean(PMD_DARK, true)
+    fun setPmdDark(ctx: Context, dark: Boolean) = sp(ctx).edit().putBoolean(PMD_DARK, dark).apply()
 }

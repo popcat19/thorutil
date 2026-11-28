@@ -1,15 +1,12 @@
 package dev.popcat19.thorutil.feedback
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,44 +18,46 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.popcat19.thorutil.SwitchRow
+import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdDivider
+import dev.popcat19.thorutil.pmd.PmdPillToggle
 
 @Composable
 fun FeedbackCard(epoch: Int = 0) {
     val ctx = LocalContext.current
     var invert by remember(epoch) { mutableStateOf(Feedback.inverted(ctx)) }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Feedback", style = MaterialTheme.typography.titleMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+        Text("Feedback", style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("", Modifier.weight(1f))
+            Text("Toast", Modifier.width(56.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
+            Text("Haptic", Modifier.width(56.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
+        }
+        FeedbackType.entries.forEach { t ->
+            var toast by remember(epoch) { mutableStateOf(Feedback.toastOn(ctx, t)) }
+            var haptic by remember(epoch) { mutableStateOf(Feedback.hapticOn(ctx, t)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("", Modifier.weight(1f))
-                Text("Toast", Modifier.width(64.dp), textAlign = TextAlign.Center)
-                Text("Haptic", Modifier.width(64.dp), textAlign = TextAlign.Center)
-            }
-            FeedbackType.entries.forEach { t ->
-                var toast by remember(epoch) { mutableStateOf(Feedback.toastOn(ctx, t)) }
-                var haptic by remember(epoch) { mutableStateOf(Feedback.hapticOn(ctx, t)) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t.label, Modifier.weight(1f))
-                    Checkbox(toast, { toast = it; Feedback.setToast(ctx, t, it) }, Modifier.width(64.dp))
-                    Checkbox(haptic, { haptic = it; Feedback.setHaptic(ctx, t, it) }, Modifier.width(64.dp))
+                Text(t.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
+                    PmdPillToggle(checked = toast, onCheckedChange = { toast = it; Feedback.setToast(ctx, t, it) })
+                }
+                Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
+                    PmdPillToggle(checked = haptic, onCheckedChange = { haptic = it; Feedback.setHaptic(ctx, t, it) })
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Invert bip and brt")
-                    Text(
-                        if (invert) "Brt: on, top, Auto. Bip: off, bottom, actions"
-                        else "Bip: on, top, Auto. Brt: off, bottom, actions",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Switch(invert, {
-                    invert = it
-                    Feedback.setInverted(ctx, it)
-                    Feedback.buzz(ctx, Feedback.hapticFor(ctx, true))
-                })
-            }
+        }
+        PmdDivider()
+        SwitchRow(
+            title = "Invert bip and brt",
+            subtitle = if (invert) "Brt: on, top, Auto. Bip: off, bottom, actions"
+            else "Bip: on, top, Auto. Brt: off, bottom, actions",
+            checked = invert,
+        ) {
+            invert = it
+            Feedback.setInverted(ctx, it)
+            Feedback.buzz(ctx, Feedback.hapticFor(ctx, true))
         }
     }
 }

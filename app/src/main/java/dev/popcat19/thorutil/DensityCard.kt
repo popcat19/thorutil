@@ -4,14 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,8 +17,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.Density.Panel
+import dev.popcat19.thorutil.pmd.PmdButton
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdDivider
+import dev.popcat19.thorutil.pmd.PmdTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,51 +42,67 @@ fun DensityCard(epoch: Int = 0) {
     LaunchedEffect(Unit) { refresh() }
     fun act(block: () -> Unit) = scope.launch { withContext(Dispatchers.IO) { block() }; refresh() }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Display density", style = MaterialTheme.typography.titleMedium)
-            if (info.isEmpty()) {
-                Text("Needs Shizuku or root.")
-                return@Column
-            }
-            Panel.entries.forEach { p ->
-                val i = info[p] ?: return@forEach
-                NumberSetting(
-                    "${p.label}: ${i.effective} dpi (physical ${i.physical})",
-                    draft[p] ?: i.effective.toFloat(),
-                    Density.MIN.toFloat()..Density.MAX.toFloat(), 10f, 0, slider = false,
-                ) { draft[p] = it }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
+    Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+        Text("Display density", style = MaterialTheme.typography.titleMedium)
+        if (info.isEmpty()) {
+            Text("Needs Shizuku or root.", style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+        Panel.entries.forEach { p ->
+            val i = info[p] ?: return@forEach
+            NumberSetting(
+                "${p.label}: ${i.effective} dpi (phys ${i.physical})",
+                draft[p] ?: i.effective.toFloat(),
+                Density.MIN.toFloat()..Density.MAX.toFloat(), 10f, 0, slider = false,
+            ) { draft[p] = it }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+            PmdButton(
+                "Apply",
+                style = PmdButtonStyle.CTA,
+                onClick = {
                     act { Panel.entries.forEach { p -> draft[p]?.let { if (it.toInt() != info[p]?.effective) Density.set(p, it.toInt()) } } }
-                }) { Text("Apply") }
-                OutlinedButton(onClick = { act { Panel.entries.forEach { Density.reset(it) } } }) { Text("Reset both") }
-            }
+                },
+            )
+            PmdButton("Reset both", onClick = { act { Panel.entries.forEach { Density.reset(it) } } })
+        }
 
-            Text("Presets", style = MaterialTheme.typography.titleSmall)
-            presets.forEach { pr ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${pr.name}: ${pr.top} / ${pr.bottom}", Modifier.weight(1f))
-                    TextButton(onClick = {
-                        act { Density.set(Panel.TOP, pr.top); Density.set(Panel.BOTTOM, pr.bottom) }
-                    }) { Text("Apply") }
-                    TextButton(onClick = {
-                        presets = presets - pr
-                        Density.savePresets(ctx, presets)
-                    }) { Text("Delete") }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(24) }, Modifier.weight(1f), singleLine = true, label = { Text("Preset name") })
-                OutlinedButton(enabled = name.isNotBlank(), onClick = {
-                    val t = draft[Panel.TOP]?.toInt() ?: return@OutlinedButton
-                    val b = draft[Panel.BOTTOM]?.toInt() ?: return@OutlinedButton
-                    presets = presets.filter { it.name != name.trim() } + Density.Preset(name.trim(), t, b)
+        PmdDivider()
+        Text("Presets", style = MaterialTheme.typography.titleSmall)
+        presets.forEach { pr ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+            ) {
+                Text("${pr.name}: ${pr.top} / ${pr.bottom}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                PmdButton("Apply", onClick = {
+                    act { Density.set(Panel.TOP, pr.top); Density.set(Panel.BOTTOM, pr.bottom) }
+                })
+                PmdButton("Delete", style = PmdButtonStyle.DANGER, onClick = {
+                    presets = presets - pr
                     Density.savePresets(ctx, presets)
-                    name = ""
-                }) { Text("Save") }
+                })
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+        ) {
+            PmdTextField(
+                value = name,
+                onValueChange = { name = it.take(24) },
+                placeholder = "Preset name",
+                modifier = Modifier.weight(1f),
+            )
+            PmdButton("Save", enabled = name.isNotBlank(), onClick = {
+                val t = draft[Panel.TOP]?.toInt() ?: return@PmdButton
+                val b = draft[Panel.BOTTOM]?.toInt() ?: return@PmdButton
+                presets = presets.filter { it.name != name.trim() } + Density.Preset(name.trim(), t, b)
+                Density.savePresets(ctx, presets)
+                name = ""
+            })
         }
     }
 }
