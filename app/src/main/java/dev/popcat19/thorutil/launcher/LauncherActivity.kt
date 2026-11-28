@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.launcher
 
+import android.animation.ObjectAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.res.ColorStateList
@@ -9,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -17,6 +19,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
@@ -33,6 +36,8 @@ import androidx.core.widget.doAfterTextChanged
 import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.pmd.PmdColor
+import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.recents.ActionPrompt
 import dev.popcat19.thorutil.recents.PromptFlowLayout
 import dev.popcat19.thorutil.recents.PromptGlyph
@@ -69,12 +74,17 @@ open class LauncherActivity : Activity() {
     private lateinit var stripScroll: HorizontalScrollView
     private lateinit var leftPane: ScrollView
     private lateinit var midPane: ScrollView
+    private lateinit var clockCard: LinearLayout
+    private lateinit var clockTime: TextClock
+    private lateinit var clockDate: TextClock
     private lateinit var rightCard: LinearLayout
     private lateinit var grid: GridView
+    private lateinit var searchPrompt: TextView
     private lateinit var search: EditText
     private lateinit var searchBox: LinearLayout
     private lateinit var searchClearBtn: ImageButton
     private lateinit var footer: PromptFlowLayout
+    private lateinit var pmd: PmdPalette
 
     private lateinit var favCard: LinearLayout
     private lateinit var favHeader: TextView
@@ -102,6 +112,10 @@ open class LauncherActivity : Activity() {
     private var stickRepeatTask: Runnable? = null
     private var keyRepeatCode = 0
     private var keyRepeatTask: Runnable? = null
+    private var stripScrollAnim: ObjectAnimator? = null
+    private var stripScrollTargetX: Int? = null
+    private var vertScrollAnim: ObjectAnimator? = null
+    private var vertScrollTargetY: Int? = null
     private val mediaHandler = Handler(Looper.getMainLooper())
     // Separate thread so transport commands never queue behind app loading or shell calls on Bg.
     private val mediaExec = Executors.newSingleThreadExecutor()
@@ -116,18 +130,10 @@ open class LauncherActivity : Activity() {
         private val live = ConcurrentHashMap<Int, LauncherActivity>()
         private const val REPEAT_DELAY_MS = 280L
         private const val REPEAT_MS = 90L
-        private const val COL_GAP_DP = 10
-        private const val CARD_RADIUS_DP = 14
-        private const val CARD_BG = 0xE6141820.toInt()
-        private const val CARD_BG_SELECTED = 0xEE182336.toInt()
-        private const val CARD_BG_ACTIVE = 0xEB151D2B.toInt()
-        private const val CARD_STROKE = 0x22FFFFFF
-        private const val CARD_STROKE_ACTIVE = 0x8860A5FA.toInt()
-        private const val ACCENT = 0xFF60A5FA.toInt()
-        private const val HEADER_REST = 0x99CBD5E1.toInt()
-        private const val HEADER_SELECTED = 0xFF93C5FD.toInt()
-        private const val ITEM_REST_BG = 0x10FFFFFF
-        private const val ITEM_SELECTED_BG = 0x383B82F6
+        private const val COL_GAP_DP = 12
+        private const val CARD_RADIUS_DP = 16
+        private const val ITEM_RADIUS_DP = 12
+        private const val STROKE_DP = 2
 
         // Consumes pad Back when IME is open, search has text, or navigation is stratified inside a card.
         fun consumeBack(display: Int): Boolean {
@@ -143,6 +149,12 @@ open class LauncherActivity : Activity() {
                 a.runOnUiThread { a.renderTasks(tasks) }
             }
         }
+
+        fun refreshThemeIfLive() {
+            for (a in live.values) {
+                a.runOnUiThread { a.applyPmdTheme() }
+            }
+        }
     }
 
     private fun hasSearchQuery(): Boolean = ::search.isInitialized && search.text.isNotEmpty()
@@ -151,30 +163,42 @@ open class LauncherActivity : Activity() {
 
     private fun favCols(): Int = if (display == AynActions.BOTTOM) 3 else 4
 
+    private fun allowMotion(): Boolean = runCatching {
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }.getOrDefault(true)
+
     private fun View.noFocus() {
         isFocusable = false
         isFocusableInTouchMode = false
         defaultFocusHighlightEnabled = false
     }
 
-    private fun cardBg(bg: Int = CARD_BG, stroke: Int = CARD_STROKE, strokeDp: Int = 1, radiusDp: Int = CARD_RADIUS_DP) =
-        GradientDrawable().apply {
-            setColor(bg)
-            cornerRadius = dp(radiusDp).toFloat()
-            setStroke(max(1, dp(strokeDp)), stroke)
-        }
+    // PMD bento container: flat base01 fill, 16dp outer radius, resting borderless; 2dp focus border only when active/selected.
+    private fun cardBg(
+        bg: Int = pmd.base01Argb,
+        stroke: Int? = null,
+        radiusDp: Int = CARD_RADIUS_DP,
+    ) = GradientDrawable().apply {
+        setColor(bg)
+        cornerRadius = dp(radiusDp).toFloat()
+        if (stroke != null) setStroke(max(1, dp(STROKE_DP)), stroke)
+    }
 
-    private fun itemBg(selected: Boolean, restingBg: Int = ITEM_REST_BG, radiusDp: Int = 10) =
-        GradientDrawable().apply {
-            setColor(if (selected) ITEM_SELECTED_BG else restingBg)
-            cornerRadius = dp(radiusDp).toFloat()
-            if (selected) setStroke(max(1, dp(2)), ACCENT)
-        }
+    // PMD flat interactive surface: base02 on card (base01), 2dp base06 focus ring when selected.
+    private fun itemBg(
+        selected: Boolean,
+        restingBg: Int = pmd.base02Argb,
+        radiusDp: Int = ITEM_RADIUS_DP,
+    ) = GradientDrawable().apply {
+        setColor(if (selected) pmd.base02Argb else restingBg)
+        cornerRadius = dp(radiusDp).toFloat()
+        if (selected) setStroke(max(1, dp(STROKE_DP)), pmd.base06Argb)
+    }
 
     private fun sectionLabel(title: String): TextView = TextView(this).apply {
         text = title.uppercase()
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-        setTextColor(HEADER_REST)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTextColor(pmd.base04Argb)
         typeface = Typeface.DEFAULT_BOLD
         letterSpacing = 0.08f
         noFocus()
@@ -185,7 +209,7 @@ open class LauncherActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         background = cardBg()
         noFocus()
-        setPadding(dp(12), dp(10), dp(12), dp(10))
+        setPadding(dp(16), dp(14), dp(16), dp(14))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -221,15 +245,17 @@ open class LauncherActivity : Activity() {
             val q = search.text.toString()
             val match = if (q.isNotBlank()) LauncherApps.matchApp(a.label, a.pkg, q) else null
             (row.getChildAt(0) as ImageView).setImageDrawable(a.icon)
-            (row.getChildAt(1) as TextView).text = if (match != null && match.indices.isNotEmpty()) {
-                RecentsSearch.highlightLabel(a.label, match.indices)
+            val labelView = row.getChildAt(1) as TextView
+            labelView.setTextColor(pmd.base05Argb)
+            labelView.text = if (match != null && match.indices.isNotEmpty()) {
+                RecentsSearch.highlightLabel(a.label, match.indices, pmd.base07Argb)
             } else {
                 a.label
             }
             val isSelected = navLevel == NavLevel.INSIDE &&
                 selectedCard == BentoCard.ALL_APPS &&
                 innerIdx(BentoCard.ALL_APPS) == i
-            row.background = itemBg(selected = isSelected, restingBg = 0x00000000)
+            row.background = itemBg(selected = isSelected, restingBg = Color.TRANSPARENT)
             return row
         }
     }
@@ -238,6 +264,7 @@ open class LauncherActivity : Activity() {
         super.onCreate(b)
         @Suppress("DEPRECATION")
         display = windowManager.defaultDisplay.displayId
+        pmd = PmdColor.resolve(this)
 
         val dm = resources.displayMetrics
         val padH = dp(16)
@@ -252,7 +279,7 @@ open class LauncherActivity : Activity() {
 
         rootView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xF5080B10.toInt())
+            setBackgroundColor(pmd.base00Argb)
             setPadding(padH, dp(12), padH, dp(8))
             isFocusable = true
             isFocusableInTouchMode = true
@@ -264,22 +291,24 @@ open class LauncherActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
-        val clockCard = bentoCard(bottomMarginDp = 10).apply {
-            addView(TextClock(context).apply {
-                format12Hour = "h:mm"
-                format24Hour = "H:mm"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                noFocus()
-            })
-            addView(TextClock(context).apply {
-                format12Hour = "EEEE, MMM d"
-                format24Hour = "EEEE, MMM d"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTextColor(0xB3CBD5E1.toInt())
-                noFocus()
-            })
+        clockTime = TextClock(this).apply {
+            format12Hour = "h:mm"
+            format24Hour = "H:mm"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(pmd.base06Argb)
+            noFocus()
+        }
+        clockDate = TextClock(this).apply {
+            format12Hour = "EEEE, MMM d"
+            format24Hour = "EEEE, MMM d"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(pmd.base04Argb)
+            noFocus()
+        }
+        clockCard = bentoCard(bottomMarginDp = 12).apply {
+            addView(clockTime)
+            addView(clockDate)
         }
         leftInner.addView(clockCard)
 
@@ -287,8 +316,8 @@ open class LauncherActivity : Activity() {
         mediaTitle = TextView(this).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(pmd.base06Argb)
             noFocus()
             setPadding(dp(6), dp(4), dp(6), dp(4))
             setOnClickListener {
@@ -301,7 +330,7 @@ open class LauncherActivity : Activity() {
             mediaBtn(1, R.drawable.ic_media_play, true) { LauncherMedia.playPause(it) },
             mediaBtn(2, R.drawable.ic_media_next) { LauncherMedia.next(it) },
         )
-        mediaCard = bentoCard(bottomMarginDp = 10).apply {
+        mediaCard = bentoCard(bottomMarginDp = 12).apply {
             visibility = View.GONE
             setOnClickListener { selectCardAndEnter(BentoCard.MEDIA) }
             addView(mediaHeader)
@@ -310,7 +339,7 @@ open class LauncherActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 noFocus()
-                setPadding(0, dp(4), 0, 0)
+                setPadding(0, dp(6), 0, 0)
                 for (btn in mediaBtns) addView(btn)
             })
         }
@@ -348,7 +377,7 @@ open class LauncherActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
-        favCard = bentoCard(bottomMarginDp = 10).apply {
+        favCard = bentoCard(bottomMarginDp = 12).apply {
             visibility = View.GONE
             setOnClickListener { if (favApps.isNotEmpty()) selectCardAndEnter(BentoCard.FAVORITES) }
             addView(favHeader)
@@ -388,24 +417,25 @@ open class LauncherActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             noFocus()
-            setPadding(dp(10), dp(6), dp(6), dp(6))
+            setPadding(dp(10), dp(7), dp(6), dp(7))
             setOnClickListener { enterSearchWithIme() }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(10) }
         }
-        searchBox.addView(TextView(this).apply {
+        searchPrompt = TextView(this).apply {
             text = ">"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(ACCENT)
+            setTextColor(pmd.base06Argb)
             typeface = Typeface.MONOSPACE
             noFocus()
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { marginEnd = dp(7) }
-        })
+        }
+        searchBox.addView(searchPrompt)
         search = object : EditText(this) {
             override fun onKeyPreIme(keyCode: Int, event: KeyEvent?): Boolean {
                 if (keyCode == KeyEvent.KEYCODE_BACK && event?.action == KeyEvent.ACTION_UP && (imeActive || imeUp)) {
@@ -418,8 +448,8 @@ open class LauncherActivity : Activity() {
             hint = "Search apps (Y / type)"
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTextColor(Color.WHITE)
-            setHintTextColor(0x78FFFFFF)
+            setTextColor(pmd.base06Argb)
+            setHintTextColor(pmd.base04Argb)
             background = null
             setPadding(0, 0, 0, 0)
             noFocus()
@@ -445,11 +475,11 @@ open class LauncherActivity : Activity() {
         searchBox.addView(search)
         searchClearBtn = ImageButton(this).apply {
             setImageResource(R.drawable.ic_pip_close)
-            imageTintList = ColorStateList.valueOf(0xCCFFFFFF.toInt())
+            imageTintList = ColorStateList.valueOf(pmd.base05Argb)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0x1EFFFFFF)
+                setColor(pmd.base02Argb)
             }
             val p = dp(4)
             setPadding(p, p, p, p)
@@ -540,6 +570,7 @@ open class LauncherActivity : Activity() {
     override fun onResume() {
         super.onResume()
         live[display] = this
+        applyPmdTheme()
         if (search.text.isNotEmpty()) search.text.clear()
         dismissIme()
         navLevel = NavLevel.CARDS
@@ -561,12 +592,45 @@ open class LauncherActivity : Activity() {
         }
     }
 
+    private fun applyPmdTheme() {
+        pmd = PmdColor.resolve(this)
+        window.statusBarColor = pmd.base00Argb
+        window.navigationBarColor = pmd.base00Argb
+        window.insetsController?.let { ic ->
+            val lightFlag = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            ic.setSystemBarsAppearance(if (pmd.dark) 0 else lightFlag, lightFlag)
+        }
+        rootView.setBackgroundColor(pmd.base00Argb)
+        clockCard.background = cardBg()
+        clockTime.setTextColor(pmd.base06Argb)
+        clockDate.setTextColor(pmd.base04Argb)
+        mediaTitle.setTextColor(pmd.base06Argb)
+        for (b in mediaBtns) {
+            b.imageTintList = ColorStateList.valueOf(pmd.base06Argb)
+        }
+        searchPrompt.setTextColor(pmd.base06Argb)
+        search.setTextColor(pmd.base06Argb)
+        search.setHintTextColor(pmd.base04Argb)
+        searchClearBtn.imageTintList = ColorStateList.valueOf(pmd.base05Argb)
+        searchClearBtn.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(pmd.base02Argb)
+        }
+        updateSearchStyle()
+        if (all.isNotEmpty()) applyFilter()
+        renderTasks(visibleTasks)
+        updateSelectionVisuals(scrollToActive = false)
+    }
+
     override fun onPause() {
         if (live[display] === this) live.remove(display)
         imeUp = false
         imeActive = false
         stopKeyRepeat()
         stopStickRepeat()
+        stripScrollAnim?.cancel()
+        vertScrollAnim?.cancel()
         stickDir = null
         mediaHandler.removeCallbacks(mediaPoll)
         super.onPause()
@@ -642,47 +706,83 @@ open class LauncherActivity : Activity() {
         updateSelectionVisuals(scrollToActive = true)
     }
 
-    private fun scrollColumnIntoView(col: View) {
+    // Explicit ObjectAnimator bypasses Android ScrollView's 250ms ANIMATED_SCROLL_GAP teleport cliff,
+    // so rapid directional taps and pane wraps always glide smoothly without skipping.
+    private fun scrollColumnIntoView() {
         stripScroll.post {
+            val col = columnView(selectedCard.col)
             val viewW = stripScroll.width
+            val contentW = stripScroll.getChildAt(0)?.width ?: return@post
             if (viewW <= 0) return@post
-            val curX = stripScroll.scrollX
+            val maxScroll = (contentW - viewW).coerceAtLeast(0)
+            val refX = if (stripScrollAnim?.isRunning == true) (stripScrollTargetX ?: stripScroll.scrollX) else stripScroll.scrollX
             val margin = dp(6)
-            if (col.left < curX) {
-                stripScroll.smoothScrollTo((col.left - margin).coerceAtLeast(0), 0)
-            } else if (col.right > curX + viewW) {
-                stripScroll.smoothScrollTo((col.right - viewW + margin).coerceAtLeast(0), 0)
+            val targetX = when {
+                col.left < refX -> (col.left - margin).coerceIn(0, maxScroll)
+                col.right > refX + viewW -> (col.right - viewW + margin).coerceIn(0, maxScroll)
+                else -> return@post
+            }
+            stripScrollAnim?.cancel()
+            stripScrollTargetX = targetX
+            if (allowMotion()) {
+                stripScrollAnim = ObjectAnimator.ofInt(stripScroll, "scrollX", stripScroll.scrollX, targetX).apply {
+                    duration = 180L
+                    interpolator = DecelerateInterpolator()
+                    start()
+                }
+            } else {
+                stripScroll.scrollTo(targetX, 0)
             }
         }
     }
 
-    private fun scrollCardVerticallyIfNeeded(card: BentoCard) {
+    private fun scrollCardVerticallyIfNeeded() {
+        val card = selectedCard
         val scroller = when (card.col) {
             0 -> leftPane
             1 -> midPane
             else -> return
         }
-        val target: View = if (navLevel == NavLevel.INSIDE) {
-            when (card) {
-                BentoCard.RUNNING -> taskRows.getOrNull(innerIdx(card)) ?: cardView(card)
-                BentoCard.FAVORITES -> favCells.getOrNull(innerIdx(card)) ?: cardView(card)
-                BentoCard.FREQUENT -> freqCells.getOrNull(innerIdx(card)) ?: cardView(card)
-                else -> cardView(card)
-            }
-        } else {
-            cardView(card)
-        }
         scroller.post {
+            val curCard = selectedCard
+            if (curCard.col != card.col) return@post
+            val target: View = if (navLevel == NavLevel.INSIDE) {
+                when (curCard) {
+                    BentoCard.RUNNING -> taskRows.getOrNull(innerIdx(curCard)) ?: cardView(curCard)
+                    BentoCard.FAVORITES -> favCells.getOrNull(innerIdx(curCard)) ?: cardView(curCard)
+                    BentoCard.FREQUENT -> freqCells.getOrNull(innerIdx(curCard)) ?: cardView(curCard)
+                    else -> cardView(curCard)
+                }
+            } else {
+                cardView(curCard)
+            }
             val rect = android.graphics.Rect(0, 0, target.width, target.height)
             scroller.offsetDescendantRectToMyCoords(target, rect)
-            val curY = scroller.scrollY
             val h = scroller.height
+            val contentH = scroller.getChildAt(0)?.height ?: return@post
             if (h <= 0) return@post
+            val maxScroll = (contentH - h).coerceAtLeast(0)
+            val refY = if (vertScrollAnim?.isRunning == true && vertScrollAnim?.target === scroller) {
+                vertScrollTargetY ?: scroller.scrollY
+            } else {
+                scroller.scrollY
+            }
             val pad = dp(8)
-            if (rect.top < curY + pad) {
-                scroller.smoothScrollTo(0, (rect.top - pad).coerceAtLeast(0))
-            } else if (rect.bottom > curY + h - pad) {
-                scroller.smoothScrollTo(0, (rect.bottom - h + pad).coerceAtLeast(0))
+            val targetY = when {
+                rect.top < refY + pad -> (rect.top - pad).coerceIn(0, maxScroll)
+                rect.bottom > refY + h - pad -> (rect.bottom - h + pad).coerceIn(0, maxScroll)
+                else -> return@post
+            }
+            vertScrollAnim?.cancel()
+            vertScrollTargetY = targetY
+            if (allowMotion()) {
+                vertScrollAnim = ObjectAnimator.ofInt(scroller, "scrollY", scroller.scrollY, targetY).apply {
+                    duration = 160L
+                    interpolator = DecelerateInterpolator()
+                    start()
+                }
+            } else {
+                scroller.scrollTo(0, targetY)
             }
         }
     }
@@ -696,53 +796,66 @@ open class LauncherActivity : Activity() {
             val isTarget = card == selectedCard
             when {
                 isTarget && navLevel == NavLevel.CARDS -> {
-                    view.background = cardBg(bg = CARD_BG_SELECTED, stroke = ACCENT, strokeDp = 2)
-                    header.setTextColor(HEADER_SELECTED)
+                    view.background = cardBg(bg = pmd.base01Argb, stroke = pmd.base06Argb)
+                    header.setTextColor(pmd.base06Argb)
                 }
                 isTarget && navLevel == NavLevel.INSIDE -> {
-                    view.background = cardBg(bg = CARD_BG_ACTIVE, stroke = CARD_STROKE_ACTIVE, strokeDp = 2)
-                    header.setTextColor(ACCENT)
+                    view.background = cardBg(bg = pmd.base01Argb, stroke = pmd.base05Argb)
+                    header.setTextColor(pmd.base07Argb)
                 }
                 else -> {
-                    view.background = cardBg(bg = CARD_BG, stroke = CARD_STROKE, strokeDp = 1)
-                    header.setTextColor(HEADER_REST)
+                    view.background = cardBg(bg = pmd.base01Argb, stroke = null)
+                    header.setTextColor(pmd.base04Argb)
                 }
             }
         }
 
         val mediaInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.MEDIA
         val mediaSel = innerIdx(BentoCard.MEDIA)
-        mediaTitle.background = itemBg(selected = mediaInside && !mediaOk, restingBg = 0x00000000)
+        mediaTitle.background = itemBg(selected = mediaInside && !mediaOk, restingBg = Color.TRANSPARENT)
         mediaBtns.forEachIndexed { idx, btn ->
-            btn.background = itemBg(selected = mediaInside && mediaOk && idx == mediaSel, restingBg = 0x00000000)
+            btn.background = itemBg(
+                selected = mediaInside && mediaOk && idx == mediaSel,
+                restingBg = pmd.base02Argb,
+                radiusDp = 40,
+            )
+            btn.imageTintList = ColorStateList.valueOf(
+                if (mediaInside && mediaOk && idx == mediaSel) pmd.base07Argb else pmd.base06Argb,
+            )
         }
 
         val runInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.RUNNING
         val runSel = innerIdx(BentoCard.RUNNING)
         taskRows.forEachIndexed { idx, row ->
-            row.background = itemBg(selected = runInside && idx == runSel, restingBg = 0x12FFFFFF)
+            row.background = itemBg(selected = runInside && idx == runSel, restingBg = pmd.base02Argb)
         }
 
         val favInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.FAVORITES
         val favSel = innerIdx(BentoCard.FAVORITES)
         favCells.forEachIndexed { idx, cell ->
-            cell.background = itemBg(selected = favInside && idx == favSel, restingBg = ITEM_REST_BG)
+            cell.background = itemBg(selected = favInside && idx == favSel, restingBg = pmd.base02Argb)
         }
 
         val freqInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.FREQUENT
         val freqSel = innerIdx(BentoCard.FREQUENT)
         freqCells.forEachIndexed { idx, cell ->
-            cell.background = itemBg(selected = freqInside && idx == freqSel, restingBg = ITEM_REST_BG)
+            cell.background = itemBg(selected = freqInside && idx == freqSel, restingBg = pmd.base02Argb)
         }
 
         adapter.notifyDataSetChanged()
         if (scrollToActive) {
-            scrollColumnIntoView(columnView(selectedCard.col))
+            scrollColumnIntoView()
             if (selectedCard == BentoCard.ALL_APPS && navLevel == NavLevel.INSIDE && shown.isNotEmpty()) {
                 val idx = innerIdx(BentoCard.ALL_APPS)
-                grid.post { grid.smoothScrollToPosition(idx) }
+                grid.post {
+                    if (allowMotion()) {
+                        grid.smoothScrollToPositionFromTop(idx, (grid.height / 3).coerceAtLeast(0), 180)
+                    } else {
+                        grid.setSelection(idx)
+                    }
+                }
             } else {
-                scrollCardVerticallyIfNeeded(selectedCard)
+                scrollCardVerticallyIfNeeded()
             }
         }
         updateFooter()
@@ -774,7 +887,7 @@ open class LauncherActivity : Activity() {
         }
         for (p in prompts) {
             footer.addView(
-                RecentsPrompts.buildPromptChip(this, p).apply {
+                RecentsPrompts.buildPromptChip(this, p, palette = pmd).apply {
                     noFocus()
                     setPadding(dp(6), dp(4), dp(6), dp(4))
                     setOnClickListener { onPrompt(p.label) }
@@ -783,11 +896,12 @@ open class LauncherActivity : Activity() {
         }
     }
 
+    // PMD text field: base00 fill, 2dp base02 rest, 2dp base06 focus when IME active.
     private fun updateSearchStyle() {
         searchBox.background = GradientDrawable().apply {
-            setColor(if (imeActive) 0x2B3B82F6 else 0x1AFFFFFF)
-            cornerRadius = dp(10).toFloat()
-            setStroke(max(1, dp(if (imeActive) 2 else 1)), if (imeActive) ACCENT else 0x2AFFFFFF)
+            setColor(pmd.base00Argb)
+            cornerRadius = dp(8).toFloat()
+            setStroke(max(1, dp(STROKE_DP)), if (imeActive) pmd.base06Argb else pmd.base02Argb)
         }
     }
 
@@ -864,9 +978,9 @@ open class LauncherActivity : Activity() {
                         text = a.label
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                         gravity = Gravity.CENTER
-                        setTextColor(Color.WHITE)
+                        setTextColor(pmd.base05Argb)
                         noFocus()
                     })
                     setOnClickListener {
@@ -898,7 +1012,7 @@ open class LauncherActivity : Activity() {
             tasksList.addView(TextView(this).apply {
                 text = "No running apps"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTextColor(0x78FFFFFF)
+                setTextColor(pmd.base04Argb)
                 noFocus()
                 setPadding(dp(4), dp(6), dp(4), dp(6))
             })
@@ -916,7 +1030,7 @@ open class LauncherActivity : Activity() {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ).apply {
-                    if (idx > 0) topMargin = dp(4)
+                    if (idx > 0) topMargin = dp(6)
                 }
                 addView(ImageView(context).apply {
                     noFocus()
@@ -929,20 +1043,20 @@ open class LauncherActivity : Activity() {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setTextColor(Color.WHITE)
+                    setTextColor(pmd.base05Argb)
                     noFocus()
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 addView(TextView(context).apply {
                     text = if (task.display == AynActions.BOTTOM) "BOT" else "TOP"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(if (task.visible) 0xFF4ADE80.toInt() else 0x99CBD5E1.toInt())
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(if (task.visible) pmd.base00Argb else pmd.base05Argb)
                     noFocus()
-                    setPadding(dp(6), dp(2), dp(6), dp(2))
+                    setPadding(dp(7), dp(2), dp(7), dp(2))
                     background = GradientDrawable().apply {
-                        setColor(if (task.visible) 0x244ADE80 else 0x18FFFFFF)
-                        cornerRadius = dp(6).toFloat()
+                        setColor(if (task.visible) pmd.base06Argb else pmd.base01Argb)
+                        cornerRadius = dp(40).toFloat()
                     }
                 })
                 setOnClickListener {
@@ -1026,9 +1140,10 @@ open class LauncherActivity : Activity() {
     private fun mediaBtn(idx: Int, icon: Int, toggle: Boolean = false, action: (android.content.Context) -> Unit) =
         ImageView(this).apply {
             setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(pmd.base06Argb)
             noFocus()
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(34)).apply { marginEnd = dp(4) }
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(34)).apply { marginEnd = dp(6) }
             setOnClickListener {
                 selectCardAndEnter(BentoCard.MEDIA, idx)
                 mediaAct(toggle, action)

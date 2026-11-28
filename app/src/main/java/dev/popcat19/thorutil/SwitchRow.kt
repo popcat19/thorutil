@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -41,9 +42,15 @@ fun SwitchRow(
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radius0md)
+    val rowBg: Color? = when {
+        !enabled -> null
+        focused -> p.base02
+        hovered -> p.base02
+        else -> null
+    }
     val rowOutline: Color? = when {
         !enabled || pressed -> null
-        focused -> p.base06
+        focused -> p.base07
         hovered -> p.base05
         else -> null
     }
@@ -52,6 +59,7 @@ fun SwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
+            .then(if (rowBg != null) Modifier.background(rowBg, shape) else Modifier)
             .then(if (rowOutline != null) Modifier.border(PmdDimen.stroke0xs, rowOutline, shape) else Modifier)
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(

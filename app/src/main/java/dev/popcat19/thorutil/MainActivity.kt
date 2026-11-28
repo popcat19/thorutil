@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.ayn.AynCard
 import dev.popcat19.thorutil.feedback.FeedbackCard
+import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherCard
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.PmdBadge
@@ -96,8 +97,6 @@ class MainActivity : ComponentActivity() {
     private var stickRepeatTask: Runnable? = null
     private var keyRepeatCode = 0
     private var keyRepeatTask: Runnable? = null
-    private var innerStickMoveSignal = mutableStateOf<Pair<Int, SettingsNavDir>?>(null)
-    private var innerStickSeq = 0
 
     private val allCards = SettingsCardId.entries.toSet()
 
@@ -126,7 +125,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(Changelog.EXTRA_OPEN_CHANGELOG, false) == true) {
             openChangelogSignal.intValue++
         }
-        val m3SeedHue = runCatching {
+        val m3SeedHue = PmdColor.m3SeedHue(this) ?: runCatching {
             val primary = dynamicDarkColorScheme(this).primary
             PmdColor.argbToOklchHue(primary.toArgb())
         }.getOrNull()
@@ -152,7 +151,6 @@ class MainActivity : ComponentActivity() {
                     selectedCard = selectedCard.value,
                     enterCardSignal = enterCardSignal.intValue,
                     exitCardSignal = exitCardSignal.intValue,
-                    innerStickMove = innerStickMoveSignal.value,
                     inheritM3 = inheritM3,
                     m3SeedHue = m3SeedHue,
                     manualHue = manualHue,
@@ -175,14 +173,17 @@ class MainActivity : ComponentActivity() {
                     onInheritM3Change = { v ->
                         inheritM3 = v
                         Prefs.setPmdInheritM3Hue(ctx, v)
+                        LauncherActivity.refreshThemeIfLive()
                     },
                     onManualHueChange = { h ->
                         manualHue = h
                         Prefs.setPmdHueDeg(ctx, h)
+                        LauncherActivity.refreshThemeIfLive()
                     },
                     onDarkChange = { d ->
                         dark = d
                         Prefs.setPmdDark(ctx, d)
+                        LauncherActivity.refreshThemeIfLive()
                     },
                 )
             }
@@ -216,6 +217,17 @@ class MainActivity : ComponentActivity() {
         keyRepeatCode = 0
     }
 
+    private fun dispatchStickDpad(dir: SettingsNavDir) {
+        val code = when (dir) {
+            SettingsNavDir.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+            SettingsNavDir.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+            SettingsNavDir.UP -> KeyEvent.KEYCODE_DPAD_UP
+            SettingsNavDir.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+        }
+        super.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        super.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
     private fun startStickRepeat(dir: SettingsNavDir) {
         stopStickRepeat()
         val r = object : Runnable {
@@ -224,7 +236,7 @@ class MainActivity : ComponentActivity() {
                 if (navLevel.value == SettingsNavLevel.CARDS) {
                     selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = false)
                 } else {
-                    innerStickMoveSignal.value = (++innerStickSeq) to dir
+                    dispatchStickDpad(dir)
                 }
                 repeatHandler.postDelayed(this, REPEAT_MS)
             }
@@ -321,7 +333,7 @@ class MainActivity : ComponentActivity() {
             if (navLevel.value == SettingsNavLevel.CARDS) {
                 selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = true)
             } else {
-                innerStickMoveSignal.value = (++innerStickSeq) to dir
+                dispatchStickDpad(dir)
             }
             startStickRepeat(dir)
         }
@@ -359,7 +371,6 @@ private fun SettingsBentoScreen(
     selectedCard: SettingsCardId,
     enterCardSignal: Int,
     exitCardSignal: Int,
-    innerStickMove: Pair<Int, SettingsNavDir>?,
     inheritM3: Boolean,
     m3SeedHue: Int?,
     manualHue: Int,
@@ -401,31 +412,26 @@ private fun SettingsBentoScreen(
 
     // Large viewport/scroll transitions animate smoothly for spatial continuity when OS animations are enabled;
     // micro-interactions (hover, focus, press, toggles, theme) stay immediate.
+    // Separate horizontal (pane) and vertical (card) effects so quick presses never block or cancel the other axis.
     val allowMotion = remember(uiActive) {
         runCatching {
             Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    LaunchedEffect(selectedCard) {
+    LaunchedEffect(selectedCard.pane) {
         paneOffsets[selectedCard.pane]?.let { x ->
             val targetX = (x - 16).coerceAtLeast(0).coerceAtMost(stripScroll.maxValue)
             if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
             else stripScroll.scrollTo(targetX)
         }
+    }
+    LaunchedEffect(selectedCard) {
         val paneScroll = paneScrolls[selectedCard.pane]
         val cardY = cardOffsets[selectedCard]
         if (paneScroll != null && cardY != null) {
             val targetY = (cardY - 12).coerceAtLeast(0).coerceAtMost(paneScroll.maxValue)
             if (allowMotion) paneScroll.animateScrollTo(targetY, tween(durationMillis = 160))
             else paneScroll.scrollTo(targetY)
-        }
-    }
-
-    LaunchedEffect(selectedCard.pane) {
-        paneOffsets[selectedCard.pane]?.let { x ->
-            val targetX = (x - 16).coerceAtLeast(0).coerceAtMost(stripScroll.maxValue)
-            if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
-            else stripScroll.scrollTo(targetX)
         }
     }
 
@@ -444,19 +450,6 @@ private fun SettingsBentoScreen(
         if (exitCardSignal > 0) {
             focusManager.clearFocus(force = true)
         }
-    }
-
-    // Left stick / hat directional repeat while INSIDE a card steps Compose focus cleanly.
-    LaunchedEffect(innerStickMove) {
-        val (_, dir) = innerStickMove ?: return@LaunchedEffect
-        if (navLevel != SettingsNavLevel.INSIDE) return@LaunchedEffect
-        val fd = when (dir) {
-            SettingsNavDir.LEFT -> FocusDirection.Left
-            SettingsNavDir.RIGHT -> FocusDirection.Right
-            SettingsNavDir.UP -> FocusDirection.Up
-            SettingsNavDir.DOWN -> FocusDirection.Down
-        }
-        focusManager.moveFocus(fd)
     }
 
     Column(
@@ -508,6 +501,7 @@ private fun SettingsBentoScreen(
                     PmdButton(
                         text = pane.title,
                         selected = selectedCard.pane == pane,
+                        modifier = Modifier.focusProperties { canFocus = false },
                         onClick = { onSelectPane(pane) },
                     )
                 }

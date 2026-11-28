@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.recents
 
+import android.animation.ObjectAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -9,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.TextUtils
 import android.util.Log
 import android.util.TypedValue
@@ -19,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -115,6 +118,8 @@ object RecentsOverlay {
     private var keyRepeatTask: Runnable? = null
     private var motionDir = NavDir.NONE
     private var motionRepeatTask: Runnable? = null
+    private var scrollAnim: ObjectAnimator? = null
+    private var scrollTargetY: Int? = null
     private var l2DigitalDown = false
     private var l2AnalogDown = false
     private var l2LastFireAt = 0L
@@ -1017,6 +1022,9 @@ object RecentsOverlay {
     private fun removeOnMain() {
         stopKeyRepeat()
         stopMotionRepeat()
+        scrollAnim?.cancel()
+        scrollAnim = null
+        scrollTargetY = null
         motionDir = NavDir.NONE
         l2DigitalDown = false
         l2AnalogDown = false
@@ -1466,19 +1474,34 @@ object RecentsOverlay {
 
     private fun scrollToSelected(instant: Boolean) {
         val scroller = scrollView ?: return
-        val row = rowViews.getOrNull(selectedIndex) ?: return
+        val allowMotion = !instant && runCatching {
+            Settings.Global.getFloat(scroller.context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
         scroller.post {
+            val row = rowViews.getOrNull(selectedIndex) ?: return@post
+            val contentH = scroller.getChildAt(0)?.height ?: return@post
+            val maxScroll = (contentH - scroller.height).coerceAtLeast(0)
             val pad = (10 * scroller.resources.displayMetrics.density).toInt()
             val top = row.top
             val bottom = row.bottom
-            val curTop = scroller.scrollY
-            val curBottom = curTop + scroller.height
+            val refTop = if (!instant && scrollAnim?.isRunning == true) (scrollTargetY ?: scroller.scrollY) else scroller.scrollY
+            val refBottom = refTop + scroller.height
             val target = when {
-                top - pad < curTop -> (top - pad).coerceAtLeast(0)
-                bottom + pad > curBottom -> (bottom + pad - scroller.height).coerceAtLeast(0)
+                top - pad < refTop -> (top - pad).coerceIn(0, maxScroll)
+                bottom + pad > refBottom -> (bottom + pad - scroller.height).coerceIn(0, maxScroll)
                 else -> return@post
             }
-            if (instant) scroller.scrollTo(0, target) else scroller.smoothScrollTo(0, target)
+            scrollAnim?.cancel()
+            scrollTargetY = target
+            if (allowMotion) {
+                scrollAnim = ObjectAnimator.ofInt(scroller, "scrollY", scroller.scrollY, target).apply {
+                    duration = 140L
+                    interpolator = DecelerateInterpolator()
+                    start()
+                }
+            } else {
+                scroller.scrollTo(0, target)
+            }
         }
     }
 

@@ -262,14 +262,40 @@ fun PmdPillToggle(
         Modifier
     }
 
-    Box(
-        modifier = modifier
-            .size(width = 28.dp, height = 16.dp)
-            .clip(shape)
-            .background(fill, shape)
-            .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier)
-            .then(interactiveMod),
-    )
+    val pill = @Composable {
+        Box(
+            modifier = Modifier
+                .size(width = 28.dp, height = 16.dp)
+                .clip(shape)
+                .background(fill, shape)
+                .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier),
+        )
+    }
+
+    // Standalone toggles get an explicit 2dp focus/hover halo around the 28x16 pill so checked-focus
+    // (base06 -> base07) and unchecked-focus remain unmistakable on gamepad/keyboard nav.
+    if (externalInteraction == null) {
+        val outerRing: Color? = when {
+            !enabled || pressed -> null
+            focused -> p.base07
+            hovered -> p.base05
+            else -> null
+        }
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .then(if (outerRing != null) Modifier.border(PmdDimen.stroke0xs, outerRing, shape) else Modifier)
+                .then(interactiveMod)
+                .padding(3.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            pill()
+        }
+    } else {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            pill()
+        }
+    }
 }
 
 enum class PmdButtonStyle {

@@ -1,9 +1,13 @@
 package dev.popcat19.thorutil.pmd
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import dev.popcat19.thorutil.Prefs
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.cos
@@ -123,6 +127,24 @@ object PmdColor {
         if (chroma < 0.015) return null
         val deg = Math.toDegrees(atan2(bk, a))
         return (((deg.roundToInt()) % 360) + 360) % 360
+    }
+
+    // Reads Android 12+ Material You dynamic accent hue without requiring Compose.
+    fun m3SeedHue(ctx: Context): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        return runCatching {
+            val primaryArgb = ctx.getColor(android.R.color.system_accent1_200)
+            argbToOklchHue(primaryArgb)
+        }.getOrNull()
+    }
+
+    // Resolves the active user-configured PMD palette (M3 seed fallback + manual hue + dark/light).
+    fun resolve(ctx: Context): PmdPalette {
+        val inheritM3 = Prefs.pmdInheritM3Hue(ctx)
+        val manualHue = Prefs.pmdHueDeg(ctx)
+        val dark = Prefs.pmdDark(ctx)
+        val seed = if (inheritM3) m3SeedHue(ctx) else null
+        return generate(seed ?: manualHue, dark = dark)
     }
 
     fun generate(hue: Int, dark: Boolean = true): PmdPalette {
@@ -247,4 +269,13 @@ data class PmdPalette(
     val base0D: Color,
     val base0E: Color,
     val base0F: Color,
-)
+) {
+    val base00Argb: Int get() = base00.toArgb()
+    val base01Argb: Int get() = base01.toArgb()
+    val base02Argb: Int get() = base02.toArgb()
+    val base03Argb: Int get() = base03.toArgb()
+    val base04Argb: Int get() = base04.toArgb()
+    val base05Argb: Int get() = base05.toArgb()
+    val base06Argb: Int get() = base06.toArgb()
+    val base07Argb: Int get() = base07.toArgb()
+}

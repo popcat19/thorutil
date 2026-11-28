@@ -102,7 +102,7 @@ object RecentsSearch {
         return out
     }
 
-    fun highlightLabel(label: String, indices: IntArray): CharSequence {
+    fun highlightLabel(label: String, indices: IntArray, highlightColor: Int = HIGHLIGHT_COLOR): CharSequence {
         if (indices.isEmpty() || label.isEmpty()) return label
         val span = SpannableString(label)
         var i = 0
@@ -117,7 +117,7 @@ object RecentsSearch {
                 end++
                 i++
             }
-            span.setSpan(ForegroundColorSpan(HIGHLIGHT_COLOR), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            span.setSpan(ForegroundColorSpan(highlightColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             span.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             i++
         }
