@@ -23,7 +23,7 @@ import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.SwitchRow
-import dev.popcat19.thorutil.pmd.PmdBadge
+import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
@@ -76,21 +76,18 @@ fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text("AYN combos", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            PmdBadge(if (on) "ON" else "OFF")
-            PmdPillToggle(checked = on, onCheckedChange = { want ->
-                scope.launch {
-                    withContext(Dispatchers.IO) { AynService.set(ctx, want) }
-                    delay(300)
-                    on = AynService.enabled(ctx)
-                }
-            })
-        }
+        PmdCardHeader(
+            title = "AYN combos",
+            trailing = {
+                PmdPillToggle(checked = on, onCheckedChange = { want ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { AynService.set(ctx, want) }
+                        delay(300)
+                        on = AynService.enabled(ctx)
+                    }
+                })
+            },
+        )
 
         SwitchRow(
             title = "Focus combos (AYN + L1/R1/Select)",

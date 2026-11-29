@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.SwitchRow
+import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdPillToggle
@@ -29,7 +30,7 @@ fun FeedbackCard(epoch: Int = 0) {
     var invert by remember(epoch) { mutableStateOf(Feedback.inverted(ctx)) }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Text("Feedback", style = MaterialTheme.typography.titleMedium)
+        PmdCardHeader("Feedback")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("", Modifier.weight(1f))
             Text("Toast", Modifier.width(56.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)

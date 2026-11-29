@@ -83,6 +83,7 @@ import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.LocalPmdSubBack
 import dev.popcat19.thorutil.pmd.PmdBadge
+import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdBentoCard
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -805,15 +806,12 @@ private fun SettingsBentoScreen(
             PmdBadge(text = "${p.hue}°", surface = false)
         }
 
-        // Niri-style horizontal bento strip: each column is a domain pane with vertical card stack.
+        // Niri-style asymmetric horizontal bento strip: each column sizes to content density
+        // (wide 408dp / medium 344dp / narrow 296dp on >= 960dp, collapsing cleanly on compact screens).
         // Disable automatic horizontal bring-into-view so focusing inputs inside a card never drags the strip sideways.
         CompositionLocalProvider(LocalBringIntoViewSpec provides noOpBringIntoViewSpec) {
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            val paneWidth = when {
-                maxWidth >= 960.dp -> 420.dp
-                maxWidth >= 600.dp -> 380.dp
-                else -> (maxWidth - 16.dp).coerceAtLeast(280.dp)
-            }
+            val stripMaxWidthDp = maxWidth.value
 
             Row(
                 modifier = Modifier
@@ -823,6 +821,7 @@ private fun SettingsBentoScreen(
                 horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
             ) {
                 SettingsPane.entries.forEach { pane ->
+                    val paneWidth = SettingsNav.resolvePaneWidth(pane, stripMaxWidthDp).dp
                     val vScroll = paneScrolls.getValue(pane)
                     Column(
                         modifier = Modifier
@@ -956,7 +955,7 @@ private fun SettingsBentoScreen(
         }
 
         // Bottom stratified gamepad glyph bar: left = focused card context + quick actions,
-        // right = clearly separated GLOBAL navigation actions (touch/mouse clickable without nested submenus).
+        // right = global navigation chips implicitly separated by the capsule vertical divider.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1020,7 +1019,6 @@ private fun SettingsBentoScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
             ) {
-                PmdBadge(text = "GLOBAL", surface = false)
                 PmdPromptChip(
                     glyph = PromptGlyph.L1R1,
                     label = "Pane",
@@ -1084,21 +1082,19 @@ private fun CardSlot(
     when (cardId) {
         SettingsCardId.PRIVILEGE -> {
             Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                ) {
-                    Text("Privilege", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    PmdBadge(
-                        text = when (backend) {
-                            Priv.Backend.SHIZUKU -> "✓ SHIZUKU"
-                            Priv.Backend.ROOT -> "✓ ROOT"
-                            Priv.Backend.NONE -> "✗ NONE"
-                        },
-                        critical = backend == Priv.Backend.NONE,
-                    )
-                }
+                PmdCardHeader(
+                    title = "Privilege",
+                    trailing = {
+                        PmdBadge(
+                            text = when (backend) {
+                                Priv.Backend.SHIZUKU -> "✓ SHIZUKU"
+                                Priv.Backend.ROOT -> "✓ ROOT"
+                                Priv.Backend.NONE -> "✗ NONE"
+                            },
+                            critical = backend == Priv.Backend.NONE,
+                        )
+                    },
+                )
                 Text(
                     when (backend) {
                         Priv.Backend.SHIZUKU -> "Persistent Shizuku shell active."
@@ -1124,14 +1120,12 @@ private fun CardSlot(
         )
         SettingsCardId.CHANGELOG -> {
             Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                ) {
-                    Text("Preference changelog", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    if (pendingCount > 0) PmdBadge("$pendingCount NEW")
-                }
+                PmdCardHeader(
+                    title = "Preference changelog",
+                    trailing = if (pendingCount > 0) {
+                        { PmdBadge("$pendingCount NEW") }
+                    } else null,
+                )
                 Text(
                     if (pendingCount > 0) {
                         "Legacy defaults stay intact until opted in. Review and cherry-pick any new behaviors."
@@ -1161,7 +1155,7 @@ private fun CardSlot(
         SettingsCardId.MOUSE -> MouseCard(prefsEpoch, uiActive)
         SettingsCardId.MOUSE_MAP -> {
             Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
-                Text("Mouse mapping", style = MaterialTheme.typography.titleMedium)
+                PmdCardHeader("Mouse mapping")
                 Text("Left stick → pointer, right stick → scroll", style = MaterialTheme.typography.bodySmall)
                 Text("A → left, X → right, R3 → middle, B → back, Y → forward", style = MaterialTheme.typography.bodySmall)
                 Text("Hold R3 + left stick → middle-drag pan", style = MaterialTheme.typography.bodySmall)
@@ -1177,15 +1171,10 @@ private fun CardSlot(
             val activeHome = remember(prefsEpoch) { Prefs.launcherHome(ctx) }
             val activeRecents = remember(prefsEpoch) { Prefs.recentsOverlay(ctx) }
             Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                ) {
-                    Text("Experimental shell", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    PmdBadge("WIP")
-                    PmdBadge(if (experimentalShell) "ON" else "OFF")
-                }
+                PmdCardHeader(
+                    title = "Experimental shell",
+                    trailing = { PmdBadge("WIP") },
+                )
                 SwitchRow(
                     title = "Show WIP Home & Recents",
                     subtitle = "Unlocks the experimental Gamepad Home screen and per-screen Recents overlay cards below. Both are still work-in-progress; hiding them keeps any saved preferences intact.",

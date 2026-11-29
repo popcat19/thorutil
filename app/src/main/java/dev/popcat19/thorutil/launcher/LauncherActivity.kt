@@ -94,7 +94,6 @@ open class LauncherActivity : Activity() {
     private lateinit var footerBar: LinearLayout
     private lateinit var footerFocused: PromptRowBar
     private lateinit var footerDivider: View
-    private lateinit var footerGlobalLabel: TextView
     private lateinit var footerGlobal: LinearLayout
     private lateinit var pmd: PmdPalette
 
@@ -222,8 +221,8 @@ open class LauncherActivity : Activity() {
         text = title.uppercase()
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         setTextColor(pmd.base04Argb)
-        typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 600)
-        letterSpacing = 0.08f
+        typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
+        letterSpacing = 0.06f
         noFocus()
         setPadding(dp(2), 0, 0, dp(6))
     }
@@ -250,13 +249,31 @@ open class LauncherActivity : Activity() {
         val dm = resources.displayMetrics
         val padH = dp(16)
         val availW = (dm.widthPixels - padH * 2).coerceAtLeast(dp(360))
+        val availDp = availW / dm.density
         val colGap = dp(COL_GAP_DP)
-        // Niri-style 2-pane viewport with horizontal scrolling strip:
-        // Left (Clock+Media+Running) + Mid (Favorites+Frequent) fill the first viewport with a subtle
-        // edge peek of Right (Search+All Apps).
-        val leftColW = (availW * 0.39f).toInt().coerceIn(dp(230), dp(410))
-        val midColW = (availW - leftColW - colGap - dp(20)).coerceIn(dp(260), dp(530))
-        val rightColW = (availW * 0.56f).toInt().coerceIn(dp(340), dp(620))
+        // Asymmetric horizontal bento strip (narrow status / medium favorites / wide all-apps)
+        // matching PMD column tiers (296 / 344 / 408+ dp on >= 960dp, responsive below).
+        val leftColW: Int
+        val midColW: Int
+        val rightColW: Int
+        when {
+            availDp >= 960f -> {
+                leftColW = dp(296)
+                midColW = dp(344)
+                rightColW = (availW - leftColW - midColW - colGap * 2).coerceAtLeast(dp(408))
+            }
+            availDp >= 600f -> {
+                leftColW = dp(296)
+                midColW = (availW - leftColW - colGap - dp(20)).coerceIn(dp(280), dp(360))
+                rightColW = (availW * 0.56f).toInt().coerceIn(dp(360), dp(520))
+            }
+            else -> {
+                val singleW = (availW - dp(16)).coerceAtLeast(dp(280))
+                leftColW = singleW
+                midColW = singleW
+                rightColW = singleW
+            }
+        }
         appsCols = ((rightColW - dp(32)) / dp(88)).coerceAtLeast(3)
 
         rootView = LinearLayout(this).apply {
@@ -555,14 +572,6 @@ open class LauncherActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
             }
         }
-        footerGlobalLabel = TextView(this).apply {
-            noFocus()
-            text = "GLOBAL"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-            typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
-            setTextColor(pmd.base04Argb)
-            setPadding(dp(2), dp(4), dp(4), dp(4))
-        }
         footerGlobal = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -579,7 +588,6 @@ open class LauncherActivity : Activity() {
             ).apply { topMargin = dp(8) }
             addView(footerFocused)
             addView(footerDivider)
-            addView(footerGlobalLabel)
             addView(footerGlobal)
         }
         rootView.addView(footerBar)
@@ -672,7 +680,6 @@ open class LauncherActivity : Activity() {
             setColor(pmd.base02Argb)
             cornerRadius = dp(2).toFloat()
         }
-        footerGlobalLabel.setTextColor(pmd.base04Argb)
         updateSearchStyle()
         if (all.isNotEmpty()) applyFilter()
         renderTasks(visibleTasks)

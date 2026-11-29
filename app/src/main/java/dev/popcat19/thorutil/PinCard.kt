@@ -17,7 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdBadge
+import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdPillToggle
@@ -70,15 +70,10 @@ fun PinCard(epoch: Int) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text("Keep IME pin", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            PmdBadge(live.label)
-            PmdPillToggle(checked = managed, onCheckedChange = { commit(it, mode) })
-        }
+        PmdCardHeader(
+            title = "Keep IME pin",
+            trailing = { PmdPillToggle(checked = managed, onCheckedChange = { commit(it, mode) }) },
+        )
         val choices = listOf(PinMode.TOP, PinMode.BOTTOM)
         PmdSegmentedRow(
             items = choices.map { it.label },

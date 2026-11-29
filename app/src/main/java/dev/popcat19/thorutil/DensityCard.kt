@@ -25,6 +25,7 @@ import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
@@ -89,7 +90,7 @@ fun DensityCard(epoch: Int = 0) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Text("Display density", style = MaterialTheme.typography.titleMedium)
+        PmdCardHeader("Display density")
         if (info.isEmpty()) {
             Text("Needs Shizuku or root.", style = MaterialTheme.typography.bodySmall)
             return@Column

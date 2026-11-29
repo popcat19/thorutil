@@ -12,13 +12,19 @@ enum class SettingsNavDir {
     DOWN,
 }
 
-enum class SettingsPane(val col: Int, val title: String) {
-    SYSTEM(0, "System"),
-    DISPLAY(1, "Display"),
-    CONTROLS(2, "Controls"),
-    THERMAL(3, "Thermal"),
-    SHELL(4, "Shell"),
-    TOOLS(5, "Tools"),
+enum class SettingsPaneWidth {
+    WIDE,
+    MEDIUM,
+    NARROW,
+}
+
+enum class SettingsPane(val col: Int, val title: String, val widthTier: SettingsPaneWidth) {
+    SYSTEM(0, "System", SettingsPaneWidth.MEDIUM),
+    DISPLAY(1, "Display", SettingsPaneWidth.WIDE),
+    CONTROLS(2, "Controls", SettingsPaneWidth.WIDE),
+    THERMAL(3, "Thermal", SettingsPaneWidth.MEDIUM),
+    SHELL(4, "Shell", SettingsPaneWidth.NARROW),
+    TOOLS(5, "Tools", SettingsPaneWidth.NARROW),
 }
 
 enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: String) {
@@ -59,6 +65,19 @@ object SettingsNav {
                 it != SettingsCardId.RECENTS && it != SettingsCardId.LAUNCHER
             }
         }
+
+    fun resolvePaneWidth(pane: SettingsPane, maxWidthDp: Float): Float = when {
+        maxWidthDp < 600f -> (maxWidthDp - 16f).coerceAtLeast(280f)
+        maxWidthDp < 960f -> when (pane.widthTier) {
+            SettingsPaneWidth.WIDE, SettingsPaneWidth.MEDIUM -> 360f
+            SettingsPaneWidth.NARROW -> 296f
+        }
+        else -> when (pane.widthTier) {
+            SettingsPaneWidth.WIDE -> 408f
+            SettingsPaneWidth.MEDIUM -> 344f
+            SettingsPaneWidth.NARROW -> 296f
+        }
+    }
 
     fun cardsInPane(pane: SettingsPane, available: Set<SettingsCardId>): List<SettingsCardId> =
         SettingsCardId.entries

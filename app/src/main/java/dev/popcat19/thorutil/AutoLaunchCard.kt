@@ -23,8 +23,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
+import dev.popcat19.thorutil.pmd.PmdBentoGrid
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
@@ -32,6 +34,7 @@ import dev.popcat19.thorutil.pmd.PmdInlineChoice
 import dev.popcat19.thorutil.pmd.PmdListRow
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.PmdTileSpan
 import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.recents.PromptGlyph
 import kotlinx.coroutines.Dispatchers
@@ -74,14 +77,12 @@ fun AutoLaunchCard(epoch: Int = 0) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text("Boot & background apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            PmdBadge("${apps.size}")
-        }
+        PmdCardHeader(
+            title = "Boot & background apps",
+            trailing = if (apps.isNotEmpty()) {
+                { PmdBadge("${apps.size}") }
+            } else null,
+        )
         Text(
             "Whitelists battery/standby, launches at boot then returns home, and watches keep-alive apps (equalizers, proxies, VPNs).",
             style = MaterialTheme.typography.bodySmall,
@@ -104,24 +105,29 @@ fun AutoLaunchCard(epoch: Int = 0) {
                             update(apps.filterNot { it.pkg == app.pkg })
                         })
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
-                    ) {
-                        PmdInlineChoice(
-                            label = "Boot",
-                            checked = app.onBoot,
-                            onCheckedChange = { v ->
-                                update(apps.map { if (it.pkg == app.pkg) it.copy(onBoot = v) else it })
-                            },
-                        )
-                        PmdInlineChoice(
-                            label = "Keep alive",
-                            checked = app.keepAlive,
-                            onCheckedChange = { v ->
-                                update(apps.map { if (it.pkg == app.pkg) it.copy(keepAlive = v) else it })
-                            },
-                        )
+                    PmdBentoGrid(gap = PmdDimen.space0md) {
+                        tile(PmdTileSpan.HALF) {
+                            PmdInlineChoice(
+                                label = "Boot",
+                                checked = app.onBoot,
+                                spaceBetween = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                onCheckedChange = { v ->
+                                    update(apps.map { if (it.pkg == app.pkg) it.copy(onBoot = v) else it })
+                                },
+                            )
+                        }
+                        tile(PmdTileSpan.HALF) {
+                            PmdInlineChoice(
+                                label = "Keep alive",
+                                checked = app.keepAlive,
+                                spaceBetween = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                onCheckedChange = { v ->
+                                    update(apps.map { if (it.pkg == app.pkg) it.copy(keepAlive = v) else it })
+                                },
+                            )
+                        }
                     }
                 }
             }

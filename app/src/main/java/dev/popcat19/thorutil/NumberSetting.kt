@@ -127,56 +127,82 @@ fun NumberSetting(
         Modifier
     }
 
+    val decShape = RoundedCornerShape(
+        topStart = PmdDimen.radius0xl,
+        bottomStart = PmdDimen.radius0xl,
+        topEnd = PmdDimen.radius0md,
+        bottomEnd = PmdDimen.radius0md,
+    )
+    val incShape = RoundedCornerShape(
+        topStart = PmdDimen.radius0md,
+        bottomStart = PmdDimen.radius0md,
+        topEnd = PmdDimen.radius0xl,
+        bottomEnd = PmdDimen.radius0xl,
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
-        Text(
-            if (unit.isEmpty()) label else "$label ($unit)",
-            style = MaterialTheme.typography.labelLarge,
-            color = p.base04,
-        )
         Row(
             modifier = Modifier
+                .fillMaxWidth()
                 .clip(clusterShape)
                 .then(if (clusterFocused) Modifier.border(PmdDimen.stroke0xs, p.base06, clusterShape) else Modifier)
                 .then(clusterFocusMod)
                 .padding(PmdDimen.space0sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            PmdIconButton(
-                painter = painterResource(R.drawable.ic_tabler_minus),
-                contentDescription = "Decrease $label",
-                focusable = false,
-                onClick = { onChange(snap(value - step)) },
+            Text(
+                if (unit.isEmpty()) label else "$label ($unit)",
+                style = MaterialTheme.typography.labelMedium,
+                color = p.base05,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = PmdDimen.space0md),
             )
-            PmdTextField(
-                value = text,
-                onValueChange = { t ->
-                    text = t
-                    t.toFloatOrNull()?.takeIf { it in range }?.let(onChange)
-                },
-                isError = text.toFloatOrNull()?.let { it !in range } ?: true,
-                monospace = true,
-                focusableShell = false,
-                editSignal = editSignal,
-                onEditingChange = { nowEditing, restoreParentFocus ->
-                    val wasEditing = fieldEditing
-                    fieldEditing = nowEditing
-                    if (wasEditing && !nowEditing) {
-                        text = fmt(value)
-                        if (restoreParentFocus && allowFocus) {
-                            restoreClusterSignal++
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+            ) {
+                PmdIconButton(
+                    painter = painterResource(R.drawable.ic_tabler_minus),
+                    contentDescription = "Decrease $label",
+                    focusable = false,
+                    shape = decShape,
+                    onClick = { onChange(snap(value - step)) },
+                )
+                PmdTextField(
+                    value = text,
+                    onValueChange = { t ->
+                        text = t
+                        t.toFloatOrNull()?.takeIf { it in range }?.let(onChange)
+                    },
+                    isError = text.toFloatOrNull()?.let { it !in range } ?: true,
+                    monospace = true,
+                    compact = true,
+                    centered = true,
+                    focusableShell = false,
+                    editSignal = editSignal,
+                    onEditingChange = { nowEditing, restoreParentFocus ->
+                        val wasEditing = fieldEditing
+                        fieldEditing = nowEditing
+                        if (wasEditing && !nowEditing) {
+                            text = fmt(value)
+                            if (restoreParentFocus && allowFocus) {
+                                restoreClusterSignal++
+                            }
                         }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.width(88.dp),
-            )
-            PmdIconButton(
-                painter = painterResource(R.drawable.ic_tabler_plus),
-                contentDescription = "Increase $label",
-                focusable = false,
-                onClick = { onChange(snap(value + step)) },
-            )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.width(64.dp),
+                )
+                PmdIconButton(
+                    painter = painterResource(R.drawable.ic_tabler_plus),
+                    contentDescription = "Increase $label",
+                    focusable = false,
+                    shape = incShape,
+                    onClick = { onChange(snap(value + step)) },
+                )
+            }
         }
         if (slider) {
             PmdFlatSlider(

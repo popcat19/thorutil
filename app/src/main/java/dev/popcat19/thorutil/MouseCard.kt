@@ -23,6 +23,7 @@ import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
@@ -87,20 +88,18 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text("Mouse emulation", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            PmdBadge(
-                when {
-                    !state.running -> "STOPPED"
-                    state.active -> "ACTIVE"
-                    else -> "IDLE"
-                }
-            )
-        }
+        PmdCardHeader(
+            title = "Mouse emulation",
+            trailing = {
+                PmdBadge(
+                    when {
+                        !state.running -> "STOPPED"
+                        state.active -> "ACTIVE"
+                        else -> "IDLE"
+                    },
+                )
+            },
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
             PmdButton(
                 text = when {

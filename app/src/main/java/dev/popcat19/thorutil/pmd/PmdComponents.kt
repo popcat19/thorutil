@@ -62,6 +62,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
@@ -77,6 +78,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -245,6 +247,80 @@ fun PmdTheme(palette: PmdPalette, content: @Composable () -> Unit) {
             shapes = PmdShapes,
             content = content,
         )
+    }
+}
+
+// Restrained bento tile header: base04 weight 500 so body metrics, bars, and active controls lead visual hierarchy.
+@Composable
+fun PmdCardHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val p = LocalPmdPalette.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+    ) {
+        Text(
+            text = title,
+            color = p.base04,
+            fontFamily = PmdFonts.fredoka,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.invoke(this)
+    }
+}
+
+enum class PmdTileSpan {
+    FULL,
+    HALF,
+}
+
+class PmdBentoGridScope {
+    internal val items = mutableListOf<Pair<PmdTileSpan, @Composable () -> Unit>>()
+
+    fun tile(span: PmdTileSpan = PmdTileSpan.FULL, content: @Composable () -> Unit) {
+        items.add(span to content)
+    }
+}
+
+// Inner 2-column bento grid supporting full-width (1 / -1) and paired 2-up (span 1) tiles sized to content.
+@Composable
+fun PmdBentoGrid(
+    modifier: Modifier = Modifier,
+    gap: Dp = PmdDimen.space0md,
+    content: PmdBentoGridScope.() -> Unit,
+) {
+    val scope = PmdBentoGridScope().apply(content)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(gap),
+    ) {
+        var i = 0
+        while (i < scope.items.size) {
+            val (span, first) = scope.items[i]
+            if (span == PmdTileSpan.HALF && i + 1 < scope.items.size && scope.items[i + 1].first == PmdTileSpan.HALF) {
+                val second = scope.items[i + 1].second
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    Box(Modifier.weight(1f)) { first() }
+                    Box(Modifier.weight(1f)) { second() }
+                }
+                i += 2
+            } else {
+                Box(Modifier.fillMaxWidth()) { first() }
+                i += 1
+            }
+        }
     }
 }
 
@@ -491,7 +567,8 @@ fun PmdButton(
     }
 }
 
-// PMD icon-only pill button (e.g. Tabler minus/plus on NumStep) sharing the exact button state matrix.
+// PMD icon-only button (e.g. Tabler minus/plus on NumStep) sharing the exact button state matrix.
+// Accepts a custom shape so joined [- value +] clusters can use 16dp outer / 8dp inward corners.
 @Composable
 fun PmdIconButton(
     painter: Painter,
@@ -503,6 +580,7 @@ fun PmdIconButton(
     focusable: Boolean = true,
     style: PmdButtonStyle = PmdButtonStyle.STANDARD,
     iconSize: Dp = 14.dp,
+    shape: Shape = RoundedCornerShape(PmdDimen.radiusPill),
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
@@ -511,7 +589,6 @@ fun PmdIconButton(
     val focused = rawFocused && allowFocus && focusable
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(PmdDimen.radiusPill)
     val (bg, fg, border) = resolvePmdButtonColors(p, style, enabled, selected, hovered, focused, pressed)
 
     Box(
@@ -583,7 +660,7 @@ fun PmdBadge(
     }
 }
 
-// PMD compact inline labeled choice (shared interaction source, +2dp base06 focus ring on row, inner pill synced).
+// PMD compact inline labeled choice: label before toggle pill, +2dp base06 focus ring on row, inner pill synced.
 @Composable
 fun PmdInlineChoice(
     label: String,
@@ -591,6 +668,7 @@ fun PmdInlineChoice(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    spaceBetween: Boolean = false,
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
@@ -614,20 +692,20 @@ fun PmdInlineChoice(
                 interactionSource = interaction,
                 indication = null,
             ) { onCheckedChange(!checked) }
-            .padding(horizontal = PmdDimen.space0sm, vertical = 2.dp),
+            .padding(PmdDimen.space0sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+        horizontalArrangement = if (spaceBetween) Arrangement.SpaceBetween else Arrangement.spacedBy(PmdDimen.space0sm),
     ) {
+        Text(
+            text = label,
+            color = if (enabled) p.base05 else p.base03,
+            style = MaterialTheme.typography.bodySmall,
+        )
         PmdPillToggle(
             checked = checked,
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             externalInteraction = interaction,
-        )
-        Text(
-            text = label,
-            color = if (enabled) p.base05 else p.base03,
-            style = MaterialTheme.typography.bodySmall,
         )
     }
 }
@@ -694,6 +772,8 @@ fun PmdTextField(
     isError: Boolean = false,
     enabled: Boolean = true,
     monospace: Boolean = false,
+    compact: Boolean = false,
+    centered: Boolean = false,
     focusableShell: Boolean = true,
     editSignal: Int = 0,
     onEditingChange: ((editing: Boolean, restoreParentFocus: Boolean) -> Unit)? = null,
@@ -848,7 +928,10 @@ fun PmdTextField(
         fontSize = 12.sp,
         fontWeight = if (monospace) FontWeight.Normal else FontWeight.Medium,
         fontFamily = if (monospace) PmdFonts.firaCode else PmdFonts.fredoka,
+        textAlign = if (centered) TextAlign.Center else TextAlign.Start,
     )
+    val shellPad = if (compact) PmdDimen.space0sm else PmdDimen.space0md
+    val shellAlign = if (centered) Alignment.Center else Alignment.CenterStart
     val effectiveKeyboardOptions = if (keyboardOptions.imeAction == ImeAction.Default) {
         keyboardOptions.copy(imeAction = ImeAction.Done)
     } else {
@@ -857,12 +940,14 @@ fun PmdTextField(
 
     val shellModifier = if (editing) {
         modifier
+            .defaultMinSize(minHeight = PmdDimen.controlMinH)
             .clip(shape)
             .background(p.base00, shape)
             .border(PmdDimen.stroke0xs, borderColor, shape)
-            .padding(PmdDimen.space0md)
+            .padding(shellPad)
     } else {
         modifier
+            .defaultMinSize(minHeight = PmdDimen.controlMinH)
             .clip(shape)
             .background(p.base00, shape)
             .border(PmdDimen.stroke0xs, borderColor, shape)
@@ -891,12 +976,12 @@ fun PmdTextField(
                 interactionSource = shellInteraction,
                 indication = null,
             ) { startEditing() }
-            .padding(PmdDimen.space0md)
+            .padding(shellPad)
     }
 
     Box(
         modifier = shellModifier,
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = shellAlign,
     ) {
         if (editing) {
             // Reset BringIntoViewSpec inside BasicTextField so its single-line internal text scroll
@@ -941,7 +1026,7 @@ fun PmdTextField(
                             }
                         },
                     decorationBox = { inner ->
-                        Box(contentAlignment = Alignment.CenterStart) {
+                        Box(contentAlignment = shellAlign) {
                             if (value.isEmpty() && placeholder.isNotEmpty()) {
                                 Text(placeholder, color = p.base04, fontFamily = PmdFonts.fredoka, fontSize = 12.sp, maxLines = 1)
                             }

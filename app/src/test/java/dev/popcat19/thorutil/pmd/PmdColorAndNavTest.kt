@@ -89,6 +89,23 @@ class PmdColorAndNavTest {
     }
 
     @Test
+    fun settingsNavResolvesAsymmetricBentoColumnWidths() {
+        // >= 960dp: wide 408, medium 344, narrow 296
+        assertEquals(344f, SettingsNav.resolvePaneWidth(SettingsPane.SYSTEM, 1280f), 0.01f)
+        assertEquals(408f, SettingsNav.resolvePaneWidth(SettingsPane.DISPLAY, 1280f), 0.01f)
+        assertEquals(296f, SettingsNav.resolvePaneWidth(SettingsPane.TOOLS, 1280f), 0.01f)
+
+        // 600..959dp: wide/medium 360, narrow 296
+        assertEquals(360f, SettingsNav.resolvePaneWidth(SettingsPane.DISPLAY, 720f), 0.01f)
+        assertEquals(360f, SettingsNav.resolvePaneWidth(SettingsPane.SYSTEM, 720f), 0.01f)
+        assertEquals(296f, SettingsNav.resolvePaneWidth(SettingsPane.TOOLS, 720f), 0.01f)
+
+        // < 600dp: viewportWidth - 16 clamped >= 280
+        assertEquals(384f, SettingsNav.resolvePaneWidth(SettingsPane.DISPLAY, 400f), 0.01f)
+        assertEquals(280f, SettingsNav.resolvePaneWidth(SettingsPane.DISPLAY, 280f), 0.01f)
+    }
+
+    @Test
     fun lookaheadScrollReservesThirdViewportBothDirectionsAndSnapsEndstops() {
         // Viewport 900, 1/3 lookahead = 300 (leading limit = current + 300, trailing limit = current + 600), maxScroll = 1200.
         assertEquals(0, PmdScroll.lookaheadTarget(0, 5, itemStart = 0, itemSize = 240, viewportSize = 900, currentScroll = 400, maxScroll = 1200))

@@ -30,6 +30,7 @@ import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
@@ -115,14 +116,10 @@ fun ExportCard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text("Config", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            PmdBadge("${picked.size}/${allSections.size}")
-        }
+        PmdCardHeader(
+            title = "Config",
+            trailing = { PmdBadge("${picked.size}/${allSections.size}") },
+        )
         Text(
             "Select sections to include when backing up or restoring ThorUtil preferences.",
             style = MaterialTheme.typography.bodySmall,

@@ -54,20 +54,7 @@ fun PmdThemeCard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text(
-                "PMD Theme",
-                color = p.base06,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            PmdBadge("${effectiveHue}°")
-            PmdBadge(if (dark) "DARK" else "LIGHT")
-        }
+        PmdCardHeader("PMD Theme")
 
         SwitchRow(
             title = "Inherit Material You hue",

@@ -15,7 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import dev.popcat19.thorutil.pmd.PmdBadge
+import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -39,16 +39,7 @@ fun PerfCard(epoch: Int = 0, uiActive: Boolean = true) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text("Adaptive performance", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            live?.let {
-                PmdBadge(if (it.running) PerfDaemon.modeName(it.mode) else "OFF")
-            }
-        }
+        PmdCardHeader("Adaptive performance")
         SwitchRow(
             title = "Adaptive Odin profile",
             subtitle = "Scales Odin performance_mode (Normal / Performance / High) from live CPU and GPU demand without throttling peak clocks",

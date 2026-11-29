@@ -105,7 +105,6 @@ object RecentsOverlay {
     private var clearBtn: TextView? = null
     private var footerFocusedView: PromptRowBar? = null
     private var footerDividerView: View? = null
-    private var footerGlobalLabelView: TextView? = null
     private var footerGlobalView: LinearLayout? = null
     private var rowViews: List<View> = emptyList()
     private var pmd: PmdPalette = PmdColor.generate(PmdColor.DEFAULT_HUE, dark = true)
@@ -1139,14 +1138,6 @@ object RecentsOverlay {
                 gravity = Gravity.CENTER_VERTICAL
             }
         }
-        val footerGlobalLabel = TextView(wctx).apply {
-            noFocus()
-            text = "GLOBAL"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-            typeface = PmdFonts.firaCodeTypeface(wctx, 600)
-            setTextColor(pmd.base04Argb)
-            setPadding(dp(2), 0, dp(4), 0)
-        }
         val footerRow = LinearLayout(wctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1158,7 +1149,6 @@ object RecentsOverlay {
             )
             addView(footerFocused)
             addView(footerDivider)
-            addView(footerGlobalLabel)
             addView(footerGlobal)
         }
         panel.addView(footerRow)
@@ -1198,7 +1188,6 @@ object RecentsOverlay {
             clearBtn = clearView
             footerFocusedView = footerFocused
             footerDividerView = footerDivider
-            footerGlobalLabelView = footerGlobalLabel
             footerGlobalView = footerGlobal
             openFlag = true
             updateSearchStyle()
@@ -1250,7 +1239,6 @@ object RecentsOverlay {
         clearBtn = null
         footerFocusedView = null
         footerDividerView = null
-        footerGlobalLabelView = null
         footerGlobalView = null
         rowViews = emptyList()
         imeShowSeq++
@@ -1695,7 +1683,6 @@ object RecentsOverlay {
         val globals = globalFooterPrompts()
         val showGlobal = globals.isNotEmpty()
         footerDividerView?.visibility = if (showGlobal) View.VISIBLE else View.GONE
-        footerGlobalLabelView?.visibility = if (showGlobal) View.VISIBLE else View.GONE
         footerGlobalView?.let { gv ->
             gv.visibility = if (showGlobal) View.VISIBLE else View.GONE
             gv.removeAllViews()
