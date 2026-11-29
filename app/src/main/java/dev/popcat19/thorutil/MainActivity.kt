@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -879,7 +880,9 @@ private fun SettingsBentoScreen(
                                                 focusState = cardFocus,
                                                 dimmed = dimSibling,
                                                 onSelectCard = {
-                                                    if (!isSelected || navLevel == SettingsNavLevel.CARDS) {
+                                                    if (isSelected && navLevel == SettingsNavLevel.INSIDE) {
+                                                        onExitToCards()
+                                                    } else {
                                                         onSelectCard(cardId, true)
                                                     }
                                                 },
@@ -984,7 +987,8 @@ private fun SettingsBentoScreen(
                 modifier = Modifier
                     .width(PmdDimen.stroke0xs)
                     .height(20.dp)
-                    .background(p.base02),
+                    .clip(CircleShape)
+                    .background(p.base02, CircleShape),
             )
 
             Row(

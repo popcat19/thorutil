@@ -138,87 +138,79 @@ object RecentsPrompts {
             )
         }
     }
+    fun buildSeparator(
+        ctx: Context,
+        palette: PmdPalette,
+        vertical: Boolean,
+        thicknessDp: Int = 2,
+        lengthPx: Int = LinearLayout.LayoutParams.MATCH_PARENT,
+    ): View {
+        val d = ctx.resources.displayMetrics.density
+        val thicknessPx = (thicknessDp * d).toInt().coerceAtLeast(1)
+        val capsule = thicknessDp >= 2
+        return View(ctx).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            background = GradientDrawable().apply {
+                setColor(palette.base02Argb)
+                if (capsule) cornerRadius = thicknessPx.toFloat()
+            }
+            layoutParams = if (vertical) {
+                LinearLayout.LayoutParams(thicknessPx, lengthPx)
+            } else {
+                LinearLayout.LayoutParams(lengthPx, thicknessPx)
+            }
+        }
+    }
 }
 
-// Centered horizontal flow layout for SteamOS-style footer button prompts.
-class PromptFlowLayout(
+// Single-row horizontal prompt bar with horizontal scroll on overflow (no multi-row wrap).
+class PromptRowBar(
     ctx: Context,
     private val hGapPx: Int,
-    private val vGapPx: Int,
-) : ViewGroup(ctx) {
-    private data class Row(val children: ArrayList<View> = ArrayList(), var width: Int = 0, var height: Int = 0)
-
-    private val rows = ArrayList<Row>()
-
-    init {
+) : android.widget.HorizontalScrollView(ctx) {
+    private val row = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         isFocusable = false
         isFocusableInTouchMode = false
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val maxW = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
-            Int.MAX_VALUE
-        } else {
-            (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
-        }
-        val childWSpec = if (maxW == Int.MAX_VALUE) {
-            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        } else {
-            MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST)
-        }
-        val childHSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-
-        rows.clear()
-        var cur = Row()
-        var widest = 0
-
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child.visibility == View.GONE) continue
-            child.measure(childWSpec, childHSpec)
-            val cw = child.measuredWidth
-            val ch = child.measuredHeight
-            val addW = if (cur.children.isEmpty()) cw else hGapPx + cw
-            if (cur.children.isNotEmpty() && cur.width + addW > maxW) {
-                rows.add(cur)
-                widest = max(widest, cur.width)
-                cur = Row()
-            }
-            if (cur.children.isNotEmpty()) cur.width += hGapPx
-            cur.children.add(child)
-            cur.width += cw
-            cur.height = max(cur.height, ch)
-        }
-        if (cur.children.isNotEmpty()) {
-            rows.add(cur)
-            widest = max(widest, cur.width)
-        }
-
-        var totalH = paddingTop + paddingBottom
-        rows.forEachIndexed { idx, row ->
-            totalH += row.height
-            if (idx > 0) totalH += vGapPx
-        }
-        val desiredW = widest + paddingLeft + paddingRight
-        setMeasuredDimension(
-            resolveSize(desiredW, widthMeasureSpec),
-            resolveSize(totalH, heightMeasureSpec),
+    init {
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        isFillViewport = true
+        isFocusable = false
+        isFocusableInTouchMode = false
+        addView(
+            row,
+            LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL,
+            ),
         )
     }
 
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val availW = (r - l) - paddingLeft - paddingRight
-        var y = paddingTop
-        for (row in rows) {
-            var x = paddingLeft + ((availW - row.width).coerceAtLeast(0) / 2)
-            for (child in row.children) {
-                val cw = child.measuredWidth
-                val ch = child.measuredHeight
-                val cy = y + (row.height - ch) / 2
-                child.layout(x, cy, x + cw, cy + ch)
-                x += cw + hGapPx
-            }
-            y += row.height + vGapPx
+    fun setRowGravity(gravity: Int) {
+        row.gravity = gravity
+    }
+
+    fun clearPrompts() {
+        row.removeAllViews()
+        scrollTo(0, 0)
+    }
+
+    fun addPromptView(child: View, startGapPx: Int = hGapPx) {
+        val lp = (child.layoutParams as? LinearLayout.LayoutParams) ?: LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        )
+        lp.gravity = Gravity.CENTER_VERTICAL
+        if (row.childCount > 0 && lp.marginStart == 0) {
+            lp.marginStart = startGapPx
         }
+        child.layoutParams = lp
+        row.addView(child)
     }
 }

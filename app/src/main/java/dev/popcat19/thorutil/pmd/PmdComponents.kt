@@ -1053,8 +1053,9 @@ fun PmdDivider(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(2.dp)
-            .background(p.base02),
+            .height(PmdDimen.stroke0xs)
+            .clip(CircleShape)
+            .background(p.base02, CircleShape),
     )
 }
 

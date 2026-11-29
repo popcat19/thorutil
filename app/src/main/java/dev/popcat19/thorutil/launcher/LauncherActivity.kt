@@ -44,8 +44,8 @@ import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdScroll
 import dev.popcat19.thorutil.recents.ActionPrompt
-import dev.popcat19.thorutil.recents.PromptFlowLayout
 import dev.popcat19.thorutil.recents.PromptGlyph
+import dev.popcat19.thorutil.recents.PromptRowBar
 import dev.popcat19.thorutil.recents.RecentsPrompts
 import dev.popcat19.thorutil.recents.RecentsSearch
 import dev.popcat19.thorutil.recents.RecentsTask
@@ -91,7 +91,11 @@ open class LauncherActivity : Activity() {
     private lateinit var search: EditText
     private lateinit var searchBox: LinearLayout
     private lateinit var searchClearBtn: ImageButton
-    private lateinit var footer: PromptFlowLayout
+    private lateinit var footerBar: LinearLayout
+    private lateinit var footerFocused: PromptRowBar
+    private lateinit var footerDivider: View
+    private lateinit var footerGlobalLabel: TextView
+    private lateinit var footerGlobal: LinearLayout
     private lateinit var pmd: PmdPalette
 
     private lateinit var favCard: LinearLayout
@@ -314,7 +318,7 @@ open class LauncherActivity : Activity() {
         )
         mediaCard = bentoCard(bottomMarginDp = 12).apply {
             visibility = View.GONE
-            setOnClickListener { selectCardAndEnter(BentoCard.MEDIA) }
+            setOnClickListener { toggleCardEntry(BentoCard.MEDIA) }
             addView(mediaHeader)
             addView(mediaTitle)
             addView(LinearLayout(context).apply {
@@ -333,7 +337,7 @@ open class LauncherActivity : Activity() {
             noFocus()
         }
         tasksCard = bentoCard().apply {
-            setOnClickListener { if (visibleTasks.isNotEmpty()) selectCardAndEnter(BentoCard.RUNNING) }
+            setOnClickListener { if (visibleTasks.isNotEmpty()) toggleCardEntry(BentoCard.RUNNING) }
             addView(tasksHeader)
             addView(tasksList)
         }
@@ -361,7 +365,7 @@ open class LauncherActivity : Activity() {
         }
         favCard = bentoCard(bottomMarginDp = 12).apply {
             visibility = View.GONE
-            setOnClickListener { if (favApps.isNotEmpty()) selectCardAndEnter(BentoCard.FAVORITES) }
+            setOnClickListener { if (favApps.isNotEmpty()) toggleCardEntry(BentoCard.FAVORITES) }
             addView(favHeader)
             addView(favGrid)
         }
@@ -374,7 +378,7 @@ open class LauncherActivity : Activity() {
         }
         freqCard = bentoCard().apply {
             visibility = View.GONE
-            setOnClickListener { if (freqApps.isNotEmpty()) selectCardAndEnter(BentoCard.FREQUENT) }
+            setOnClickListener { if (freqApps.isNotEmpty()) toggleCardEntry(BentoCard.FREQUENT) }
             addView(freqHeader)
             addView(freqGrid)
         }
@@ -392,7 +396,7 @@ open class LauncherActivity : Activity() {
 
         // Column 2: Inline fuzzel-style search + All Apps grid.
         rightCard = bentoCard().apply {
-            setOnClickListener { selectCardAndEnter(BentoCard.ALL_APPS) }
+            setOnClickListener { toggleCardEntry(BentoCard.ALL_APPS) }
             layoutParams = LinearLayout.LayoutParams(rightColW, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         searchBox = LinearLayout(this).apply {
@@ -529,11 +533,45 @@ open class LauncherActivity : Activity() {
         }
         rootView.addView(stripScroll)
 
-        footer = PromptFlowLayout(this, dp(12), dp(4)).apply {
-            setPadding(0, dp(6), 0, 0)
+        footerFocused = PromptRowBar(this, dp(4)).apply {
+            noFocus()
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        footerDivider = RecentsPrompts.buildSeparator(this, pmd, vertical = true, thicknessDp = 2, lengthPx = dp(20)).apply {
+            (layoutParams as LinearLayout.LayoutParams).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        }
+        footerGlobalLabel = TextView(this).apply {
+            noFocus()
+            text = "GLOBAL"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
+            setTextColor(pmd.base04Argb)
+            setPadding(dp(2), dp(4), dp(4), dp(4))
+        }
+        footerGlobal = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             noFocus()
         }
-        rootView.addView(footer)
+        footerBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            noFocus()
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+            addView(footerFocused)
+            addView(footerDivider)
+            addView(footerGlobalLabel)
+            addView(footerGlobal)
+        }
+        rootView.addView(footerBar)
         setContentView(rootView)
 
         rootView.setOnClickListener { if (imeActive || imeUp) dismissIme() }
@@ -618,6 +656,12 @@ open class LauncherActivity : Activity() {
             shape = GradientDrawable.OVAL
             setColor(pmd.base02Argb)
         }
+        footerBar.background = cardBg()
+        footerDivider.background = GradientDrawable().apply {
+            setColor(pmd.base02Argb)
+            cornerRadius = dp(2).toFloat()
+        }
+        footerGlobalLabel.setTextColor(pmd.base04Argb)
         updateSearchStyle()
         if (all.isNotEmpty()) applyFilter()
         renderTasks(visibleTasks)
@@ -700,6 +744,16 @@ open class LauncherActivity : Activity() {
             navLevel = NavLevel.CARDS
         } else if (navLevel == NavLevel.INSIDE && cardItemCount(selectedCard) == 0 && selectedCard != BentoCard.ALL_APPS) {
             navLevel = NavLevel.CARDS
+        }
+    }
+
+    private fun toggleCardEntry(card: BentoCard) {
+        if (selectedCard == card && navLevel == NavLevel.INSIDE) {
+            if (imeActive || imeUp) dismissIme()
+            navLevel = NavLevel.CARDS
+            updateSelectionVisuals(scrollToActive = true)
+        } else {
+            selectCardAndEnter(card)
         }
     }
 
@@ -966,7 +1020,20 @@ open class LauncherActivity : Activity() {
     }
 
     private fun updateFooter() {
-        footer.removeAllViews()
+        footerFocused.clearPrompts()
+        footerGlobal.removeAllViews()
+        val scopeLabel = if (navLevel == NavLevel.CARDS) "CARDS" else "INSIDE"
+        footerFocused.addPromptView(
+            TextView(this).apply {
+                noFocus()
+                text = scopeLabel
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
+                setTextColor(if (navLevel == NavLevel.INSIDE) pmd.base07Argb else pmd.base06Argb)
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+            },
+            startGapPx = 0,
+        )
         val focusedPrompts = when (navLevel) {
             NavLevel.CARDS -> listOf(
                 ActionPrompt(PromptGlyph.A, "Enter"),
@@ -990,7 +1057,7 @@ open class LauncherActivity : Activity() {
             ActionPrompt(PromptGlyph.Y, if (imeActive) "Hide KB" else "Search"),
         )
         for (p in focusedPrompts) {
-            footer.addView(
+            footerFocused.addPromptView(
                 RecentsPrompts.buildPromptChip(this, p, palette = pmd).apply {
                     noFocus()
                     setPadding(dp(6), dp(4), dp(6), dp(4))
@@ -998,30 +1065,8 @@ open class LauncherActivity : Activity() {
                 },
             )
         }
-        // Visual scope divider separating focused-card prompts from global navigation/search actions.
-        footer.addView(
-            View(this).apply {
-                noFocus()
-                setBackgroundColor(pmd.base02Argb)
-                layoutParams = LinearLayout.LayoutParams(dp(2), dp(16)).apply {
-                    marginStart = dp(4)
-                    marginEnd = dp(6)
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-            },
-        )
-        footer.addView(
-            TextView(this).apply {
-                noFocus()
-                text = "GLOBAL"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
-                setTextColor(pmd.base04Argb)
-                setPadding(0, dp(4), dp(4), dp(4))
-            },
-        )
         for (p in globalPrompts) {
-            footer.addView(
+            footerGlobal.addView(
                 RecentsPrompts.buildPromptChip(this, p, palette = pmd).apply {
                     noFocus()
                     setPadding(dp(6), dp(4), dp(6), dp(4))
@@ -1475,14 +1520,11 @@ open class LauncherActivity : Activity() {
             setPadding(dp(4), dp(2), dp(4), dp(8))
         })
 
-        card.addView(View(this).apply {
-            setBackgroundColor(palette.base02Argb)
-            noFocus()
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(2),
-            ).apply { bottomMargin = dp(8) }
-        })
+        card.addView(
+            RecentsPrompts.buildSeparator(this, palette, vertical = false, thicknessDp = 2).apply {
+                (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(8)
+            },
+        )
 
         items.forEachIndexed { idx, item ->
             val row = TextView(this).apply {
@@ -1506,15 +1548,16 @@ open class LauncherActivity : Activity() {
             card.addView(row)
         }
 
-        val footer = PromptFlowLayout(this, dp(10), dp(4)).apply {
+        val footer = PromptRowBar(this, dp(10)).apply {
+            setRowGravity(Gravity.CENTER)
             setPadding(dp(2), dp(10), dp(2), 0)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
-            addView(RecentsPrompts.buildPromptChip(context, ActionPrompt(PromptGlyph.DPAD, "Pick"), palette))
-            addView(RecentsPrompts.buildPromptChip(context, ActionPrompt(PromptGlyph.A, "Select"), palette))
-            addView(RecentsPrompts.buildPromptChip(context, ActionPrompt(PromptGlyph.B, "Back"), palette))
+            addPromptView(RecentsPrompts.buildPromptChip(context, ActionPrompt(PromptGlyph.DPAD, "Pick"), palette))
+            addPromptView(RecentsPrompts.buildPromptChip(context, ActionPrompt(PromptGlyph.A, "Select"), palette))
+            addPromptView(RecentsPrompts.buildPromptChip(context, ActionPrompt(PromptGlyph.B, "Back"), palette))
         }
         card.addView(footer)
 

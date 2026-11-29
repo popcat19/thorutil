@@ -103,7 +103,10 @@ object RecentsOverlay {
     private var tabLabelViews: Map<RecentsTab, TextView> = emptyMap()
     private var tabMetaViews: Map<RecentsTab, TextView> = emptyMap()
     private var clearBtn: TextView? = null
-    private var footerView: PromptFlowLayout? = null
+    private var footerFocusedView: PromptRowBar? = null
+    private var footerDividerView: View? = null
+    private var footerGlobalLabelView: TextView? = null
+    private var footerGlobalView: LinearLayout? = null
     private var rowViews: List<View> = emptyList()
     private var pmd: PmdPalette = PmdColor.generate(PmdColor.DEFAULT_HUE, dark = true)
     private var isDualPane = false
@@ -1090,10 +1093,8 @@ object RecentsOverlay {
                 })
                 addView(clearView)
             }
-            val vDivider = View(wctx).apply {
-                setBackgroundColor(pmd.base02Argb)
-                noFocus()
-                layoutParams = LinearLayout.LayoutParams(dp(2), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+            val vDivider = RecentsPrompts.buildSeparator(wctx, pmd, vertical = true, thicknessDp = 2).apply {
+                (layoutParams as LinearLayout.LayoutParams).apply {
                     marginStart = dp(10)
                     marginEnd = dp(10)
                 }
@@ -1114,28 +1115,53 @@ object RecentsOverlay {
             panel.addView(scroller)
         }
 
-        val hDivider = View(wctx).apply {
-            setBackgroundColor(pmd.base02Argb)
-            noFocus()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(2),
-            ).apply {
+        val hDivider = RecentsPrompts.buildSeparator(wctx, pmd, vertical = false, thicknessDp = 2).apply {
+            (layoutParams as LinearLayout.LayoutParams).apply {
                 topMargin = dp(8)
                 bottomMargin = dp(6)
             }
         }
         panel.addView(hDivider)
 
-        val footer = PromptFlowLayout(wctx, dp(10), dp(4)).apply {
+        val footerFocused = PromptRowBar(wctx, dp(8)).apply {
             minimumHeight = dp(22)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val footerGlobal = LinearLayout(wctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            noFocus()
+        }
+        val footerDivider = RecentsPrompts.buildSeparator(wctx, pmd, vertical = true, thicknessDp = 2, lengthPx = dp(18)).apply {
+            (layoutParams as LinearLayout.LayoutParams).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        }
+        val footerGlobalLabel = TextView(wctx).apply {
+            noFocus()
+            text = "GLOBAL"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            typeface = PmdFonts.firaCodeTypeface(wctx, 600)
+            setTextColor(pmd.base04Argb)
+            setPadding(dp(2), 0, dp(4), 0)
+        }
+        val footerRow = LinearLayout(wctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            noFocus()
             setPadding(dp(2), 0, dp(2), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
+            addView(footerFocused)
+            addView(footerDivider)
+            addView(footerGlobalLabel)
+            addView(footerGlobal)
         }
-        panel.addView(footer)
+        panel.addView(footerRow)
 
         scrim.addView(panel)
 
@@ -1170,7 +1196,10 @@ object RecentsOverlay {
             tabLabelViews = builtTabLabels
             tabMetaViews = builtTabMetas
             clearBtn = clearView
-            footerView = footer
+            footerFocusedView = footerFocused
+            footerDividerView = footerDivider
+            footerGlobalLabelView = footerGlobalLabel
+            footerGlobalView = footerGlobal
             openFlag = true
             updateSearchStyle()
             rebuildList(keepSelection = false)
@@ -1219,7 +1248,10 @@ object RecentsOverlay {
         tabLabelViews = emptyMap()
         tabMetaViews = emptyMap()
         clearBtn = null
-        footerView = null
+        footerFocusedView = null
+        footerDividerView = null
+        footerGlobalLabelView = null
+        footerGlobalView = null
         rowViews = emptyList()
         imeShowSeq++
         allTasks = emptyList()
@@ -1627,21 +1659,68 @@ object RecentsOverlay {
             }
         }
 
-        footerView?.let { fv ->
-            fv.removeAllViews()
-            for (p in footerPrompts()) {
+        footerFocusedView?.let { fv ->
+            fv.clearPrompts()
+            for (p in focusedFooterPrompts()) {
                 val chip = RecentsPrompts.buildPromptChip(fv.context, p, palette = pmd)
+                if (!p.muted) {
+                    chip.setOnClickListener {
+                        val ctx = appCtx ?: return@setOnClickListener
+                        when (p.glyph) {
+                            PromptGlyph.A -> shownItems.getOrNull(selectedIndex)?.let { triggerPrimary(ctx, it) }
+                            PromptGlyph.X -> {
+                                val item = shownItems.getOrNull(selectedIndex)
+                                if (item is RecentsItem.TaskItem) triggerClose(ctx, item.task)
+                            }
+                            PromptGlyph.Y -> when (val item = shownItems.getOrNull(selectedIndex)) {
+                                is RecentsItem.TaskItem -> triggerLock(ctx, item.task)
+                                is RecentsItem.AppItem -> triggerFavorite(ctx, item.app)
+                                null -> Unit
+                            }
+                            PromptGlyph.START -> when (val item = shownItems.getOrNull(selectedIndex)) {
+                                is RecentsItem.TaskItem -> triggerMove(ctx, item.task)
+                                is RecentsItem.AppItem -> triggerLaunchApp(ctx, item.app, otherDisplay(launchTargetDisplay()))
+                                null -> Unit
+                            }
+                            PromptGlyph.SELECT -> shownItems.getOrNull(selectedIndex)?.let { triggerAppInfo(ctx, it.pkg) }
+                            PromptGlyph.R2R3 -> handleClearShortcutOnMain(ctx)
+                            PromptGlyph.B -> handleBackOnMain()
+                            else -> Unit
+                        }
+                    }
+                }
+                fv.addPromptView(chip)
+            }
+        }
+        val globals = globalFooterPrompts()
+        val showGlobal = globals.isNotEmpty()
+        footerDividerView?.visibility = if (showGlobal) View.VISIBLE else View.GONE
+        footerGlobalLabelView?.visibility = if (showGlobal) View.VISIBLE else View.GONE
+        footerGlobalView?.let { gv ->
+            gv.visibility = if (showGlobal) View.VISIBLE else View.GONE
+            gv.removeAllViews()
+            val gap = (8 * gv.resources.displayMetrics.density).toInt()
+            globals.forEachIndexed { idx, p ->
+                val chip = RecentsPrompts.buildPromptChip(gv.context, p, palette = pmd)
                 if (p.glyph == PromptGlyph.L2L3) {
                     chip.setOnClickListener { toggleImeOnMain() }
-                } else if (p.glyph == PromptGlyph.B) {
-                    chip.setOnClickListener { handleBackOnMain() }
+                } else if (p.glyph == PromptGlyph.L1R1) {
+                    chip.setOnClickListener { stepTab(1) }
+                } else if (p.glyph == PromptGlyph.R2R3) {
+                    chip.setOnClickListener { appCtx?.let { handleClearShortcutOnMain(it) } }
                 }
-                fv.addView(chip)
+                if (idx > 0) {
+                    chip.layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginStart = gap }
+                }
+                gv.addView(chip)
             }
         }
     }
 
-    private fun footerPrompts(): List<ActionPrompt> {
+    private fun focusedFooterPrompts(): List<ActionPrompt> {
         val danger = pmd.base07Argb
         if (clearConfirmPending) {
             return listOf(
@@ -1651,20 +1730,17 @@ object RecentsOverlay {
         }
         val sel = shownItems.getOrNull(selectedIndex)
         val lockedDisp = AynActions.lockedDisplay()
-        val out = ArrayList<ActionPrompt>(10)
-        if (shownItems.size > 1) out.add(ActionPrompt(PromptGlyph.DPAD, "Select"))
-        out.add(ActionPrompt(PromptGlyph.L1R1, "Tab"))
-        out.add(ActionPrompt(PromptGlyph.L2L3, if (imeActive) "Hide KB" else "Search"))
+        val out = ArrayList<ActionPrompt>(8)
         when (sel) {
             is RecentsItem.TaskItem -> {
                 val task = sel.task
                 val onLocked = lockedDisp != null && task.display == lockedDisp
                 val appLocked = task.pkg in lockedPkgs
                 val target = if (task.display == AynActions.BOTTOM) "top" else "bottom"
-                out.add(ActionPrompt(PromptGlyph.A, "Switch to", muted = onLocked))
+                out.add(ActionPrompt(PromptGlyph.A, "Switch", muted = onLocked))
                 out.add(ActionPrompt(PromptGlyph.X, "Close", muted = onLocked || appLocked, accentColor = danger))
                 out.add(ActionPrompt(PromptGlyph.Y, if (appLocked) "Unlock" else "Lock"))
-                out.add(ActionPrompt(PromptGlyph.START, "Move to $target", muted = lockedDisp != null))
+                out.add(ActionPrompt(PromptGlyph.START, "To $target", muted = lockedDisp != null))
                 out.add(ActionPrompt(PromptGlyph.SELECT, "Info"))
             }
             is RecentsItem.AppItem -> {
@@ -1680,15 +1756,24 @@ object RecentsOverlay {
             }
             null -> Unit
         }
-        if (clearableCount() > 0) {
-            out.add(ActionPrompt(PromptGlyph.R2R3, "Clear all", accentColor = danger))
-        }
         val backLabel = when {
             imeActive -> "Hide KB"
             searchQuery.isNotEmpty() -> "Clear"
             else -> "Back"
         }
         out.add(ActionPrompt(PromptGlyph.B, backLabel))
+        return out
+    }
+
+    private fun globalFooterPrompts(): List<ActionPrompt> {
+        if (clearConfirmPending) return emptyList()
+        val danger = pmd.base07Argb
+        val out = ArrayList<ActionPrompt>(3)
+        out.add(ActionPrompt(PromptGlyph.L1R1, "Tab"))
+        out.add(ActionPrompt(PromptGlyph.L2L3, if (imeActive) "Hide KB" else "Search"))
+        if (clearableCount() > 0) {
+            out.add(ActionPrompt(PromptGlyph.R2R3, "Clear all", accentColor = danger))
+        }
         return out
     }
 
