@@ -83,6 +83,7 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
         ) {
             Text("Per-screen recents", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            PmdBadge("WIP")
             PmdBadge(if (enabled) "ON" else "OFF")
         }
         SwitchRow(

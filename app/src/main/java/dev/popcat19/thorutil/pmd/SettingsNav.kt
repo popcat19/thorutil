@@ -39,9 +39,10 @@ enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: Strin
     FAN(SettingsPane.THERMAL, 0, "Fan Curve"),
     PERF(SettingsPane.THERMAL, 1, "Perf Profile"),
 
-    RECENTS(SettingsPane.SHELL, 0, "Recents"),
-    LAUNCHER(SettingsPane.SHELL, 1, "Home Screen"),
-    FEEDBACK(SettingsPane.SHELL, 2, "Feedback"),
+    FEEDBACK(SettingsPane.SHELL, 0, "Feedback"),
+    EXPERIMENTAL(SettingsPane.SHELL, 1, "Experimental"),
+    RECENTS(SettingsPane.SHELL, 2, "Recents"),
+    LAUNCHER(SettingsPane.SHELL, 3, "Home Screen"),
 
     AUTOLAUNCH(SettingsPane.TOOLS, 0, "Boot & BG"),
     EXPORT(SettingsPane.TOOLS, 1, "Config"),
@@ -50,6 +51,15 @@ enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: Strin
 // Pure stratified parent-card traversal for the horizontal Niri bento settings strip.
 // Fresh directional taps wrap cleanly; held key/stick repeat passes wrap=false so it stops at edges.
 object SettingsNav {
+    fun visibleCards(experimentalShell: Boolean): Set<SettingsCardId> =
+        if (experimentalShell) {
+            SettingsCardId.entries.toSet()
+        } else {
+            SettingsCardId.entries.filterTo(LinkedHashSet()) {
+                it != SettingsCardId.RECENTS && it != SettingsCardId.LAUNCHER
+            }
+        }
+
     fun cardsInPane(pane: SettingsPane, available: Set<SettingsCardId>): List<SettingsCardId> =
         SettingsCardId.entries
             .filter { it.pane == pane && it in available }

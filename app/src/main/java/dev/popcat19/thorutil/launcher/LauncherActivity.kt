@@ -192,7 +192,8 @@ open class LauncherActivity : Activity() {
         defaultFocusHighlightEnabled = false
     }
 
-    // PMD bento container: flat base01 fill, 16dp outer radius, resting borderless; 2dp focus border only when active/selected.
+    // PMD bento container: interactive cards use flat base01 fill (resting borderless);
+    // uninteractable/passive cards use base00 floor fill with a 2dp base01 border.
     private fun cardBg(
         bg: Int = pmd.base01Argb,
         stroke: Int? = null,
@@ -202,6 +203,9 @@ open class LauncherActivity : Activity() {
         cornerRadius = dp(radiusDp).toFloat()
         if (stroke != null) setStroke(max(1, dp(STROKE_DP)), stroke)
     }
+
+    private fun passiveCardBg(radiusDp: Int = CARD_RADIUS_DP) =
+        cardBg(bg = pmd.base00Argb, stroke = pmd.base01Argb, radiusDp = radiusDp)
 
     // PMD flat interactive surface: base02 on card (base01), 2dp base06 focus ring when selected.
     private fun itemBg(
@@ -224,9 +228,9 @@ open class LauncherActivity : Activity() {
         setPadding(dp(2), 0, 0, dp(6))
     }
 
-    private fun bentoCard(bottomMarginDp: Int = 0): LinearLayout = LinearLayout(this).apply {
+    private fun bentoCard(bottomMarginDp: Int = 0, passive: Boolean = false): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = cardBg()
+        background = if (passive) passiveCardBg() else cardBg()
         noFocus()
         setPadding(dp(16), dp(14), dp(16), dp(14))
         layoutParams = LinearLayout.LayoutParams(
@@ -285,7 +289,7 @@ open class LauncherActivity : Activity() {
             setTextColor(pmd.base04Argb)
             noFocus()
         }
-        clockCard = bentoCard(bottomMarginDp = 12).apply {
+        clockCard = bentoCard(bottomMarginDp = 12, passive = true).apply {
             addView(clockTime)
             addView(clockDate)
             setOnClickListener {
@@ -336,8 +340,15 @@ open class LauncherActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
-        tasksCard = bentoCard().apply {
-            setOnClickListener { if (visibleTasks.isNotEmpty()) toggleCardEntry(BentoCard.RUNNING) }
+        tasksCard = bentoCard(passive = true).apply {
+            setOnClickListener {
+                if (visibleTasks.isNotEmpty()) {
+                    toggleCardEntry(BentoCard.RUNNING)
+                } else if (navLevel == NavLevel.INSIDE) {
+                    navLevel = NavLevel.CARDS
+                    updateSelectionVisuals(scrollToActive = true)
+                }
+            }
             addView(tasksHeader)
             addView(tasksList)
         }
@@ -641,7 +652,7 @@ open class LauncherActivity : Activity() {
             ic.setSystemBarsAppearance(if (pmd.dark) 0 else lightFlag, lightFlag)
         }
         rootView.setBackgroundColor(pmd.base00Argb)
-        clockCard.background = cardBg()
+        clockCard.background = passiveCardBg()
         clockTime.setTextColor(pmd.base06Argb)
         clockDate.setTextColor(pmd.base04Argb)
         mediaTitle.setTextColor(pmd.base06Argb)
@@ -923,14 +934,20 @@ open class LauncherActivity : Activity() {
     private fun updateSelectionVisuals(scrollToActive: Boolean = false) {
         ensureValidSelection()
 
+        val avail = availableCards()
         val insideAny = navLevel == NavLevel.INSIDE
         clockCard.alpha = if (insideAny) 0.48f else 1f
         for (card in BentoCard.entries) {
             val view = cardView(card)
             val header = cardHeader(card)
-            val isTarget = card == selectedCard
+            val interactive = card in avail
+            val isTarget = interactive && card == selectedCard
             view.alpha = if (insideAny && !isTarget) 0.48f else 1f
             when {
+                !interactive -> {
+                    view.background = passiveCardBg()
+                    header.setTextColor(pmd.base04Argb)
+                }
                 isTarget && navLevel == NavLevel.CARDS -> {
                     view.background = cardBg(bg = pmd.base01Argb, stroke = pmd.base06Argb)
                     header.setTextColor(pmd.base06Argb)

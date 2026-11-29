@@ -254,33 +254,40 @@ enum class PmdCardFocus {
     CARD_ACTIVE,
 }
 
-// PMD bento container: flat base01 fill, 16dp outer radius, 8dp outer padding + 8dp nested body (16dp text inset).
-// No shadows, no gradients, resting borderless; inactive cards dim immediately when another card holds nested focus.
+// PMD bento container: interactive cards use flat base01 fill, 16dp outer radius, resting borderless;
+// uninteractable/passive cards use base00 floor fill (no surface fill) with a 2dp base01 border.
+// Inactive cards dim immediately when another card holds nested focus.
 @Composable
 fun PmdBentoCard(
     modifier: Modifier = Modifier,
     focusState: PmdCardFocus = PmdCardFocus.NONE,
     dimmed: Boolean = false,
+    passive: Boolean = false,
     onSelectCard: (() -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPmdPalette.current
     val shape = RoundedCornerShape(PmdDimen.radius0xl)
-    val border = when (focusState) {
-        PmdCardFocus.CARD_SELECTED -> BorderStroke(PmdDimen.stroke0xs, p.base06)
-        PmdCardFocus.CARD_ACTIVE -> BorderStroke(PmdDimen.stroke0xs, p.base05)
-        PmdCardFocus.NONE -> null
+    val fill = if (passive) p.base00 else p.base01
+    val border = if (passive) {
+        BorderStroke(PmdDimen.stroke0xs, p.base01)
+    } else {
+        when (focusState) {
+            PmdCardFocus.CARD_SELECTED -> BorderStroke(PmdDimen.stroke0xs, p.base06)
+            PmdCardFocus.CARD_ACTIVE -> BorderStroke(PmdDimen.stroke0xs, p.base05)
+            PmdCardFocus.NONE -> null
+        }
     }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = if (dimmed) 0.48f else 1f }
             .clip(shape)
-            .background(p.base01, shape)
+            .background(fill, shape)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
             .then(
-                if (onSelectCard != null) {
+                if (!passive && onSelectCard != null) {
                     Modifier
                         .focusProperties { canFocus = false }
                         .clickable(

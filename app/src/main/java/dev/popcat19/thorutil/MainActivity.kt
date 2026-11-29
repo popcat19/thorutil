@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
     private var keyRepeatTask: Runnable? = null
     private var swallowedUpKeyCode = 0
 
-    private val allCards = SettingsCardId.entries.toSet()
+    private var visibleCards: Set<SettingsCardId> = SettingsNav.visibleCards(false)
 
     companion object {
         private const val REPEAT_DELAY_MS = 280L
@@ -165,11 +165,21 @@ class MainActivity : ComponentActivity() {
             PmdColor.argbToOklchHue(primary.toArgb())
         }.getOrNull()
 
+        visibleCards = SettingsNav.visibleCards(Prefs.experimentalShell(this))
         setContent {
             val ctx = LocalContext.current
             var inheritM3 by remember { mutableStateOf(Prefs.pmdInheritM3Hue(ctx)) }
             var manualHue by remember { mutableIntStateOf(Prefs.pmdHueDeg(ctx)) }
             var dark by remember { mutableStateOf(Prefs.pmdDark(ctx)) }
+            var experimentalShell by remember { mutableStateOf(Prefs.experimentalShell(ctx)) }
+            val activeCards = remember(experimentalShell) { SettingsNav.visibleCards(experimentalShell) }
+            SideEffect {
+                visibleCards = activeCards
+                if (selectedCard.value !in activeCards) {
+                    selectedCard.value = SettingsNav.initialCard(activeCards)
+                    navLevel.value = SettingsNavLevel.CARDS
+                }
+            }
 
             val effectiveHue = if (inheritM3 && m3SeedHue != null) m3SeedHue else manualHue
             val palette = remember(effectiveHue, dark) { PmdColor.generate(effectiveHue, dark = dark) }
@@ -190,6 +200,8 @@ class MainActivity : ComponentActivity() {
                     uiActive = uiActive.value,
                     navLevel = navLevel.value,
                     selectedCard = selectedCard.value,
+                    visibleCards = activeCards,
+                    experimentalShell = experimentalShell,
                     enterCardSignal = enterCardSignal.intValue,
                     exitCardSignal = exitCardSignal.intValue,
                     subBackActive = subBackRegistry.hasActive,
@@ -209,17 +221,24 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onSelectPane = { pane ->
-                        val first = SettingsNav.cardsInPane(pane, allCards).firstOrNull() ?: return@SettingsBentoScreen
+                        val first = SettingsNav.cardsInPane(pane, activeCards).firstOrNull() ?: return@SettingsBentoScreen
                         selectedCard.value = first
                         navLevel.value = SettingsNavLevel.CARDS
                         exitCardSignal.intValue++
                     },
                     onStepPane = { delta ->
-                        selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, allCards)
+                        selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, activeCards)
                         if (navLevel.value == SettingsNavLevel.INSIDE) {
                             navLevel.value = SettingsNavLevel.CARDS
                             exitCardSignal.intValue++
                         }
+                    },
+                    onExperimentalShellChange = { enabled ->
+                        experimentalShell = enabled
+                        Prefs.setExperimentalShell(ctx, enabled)
+                    },
+                    onSyncExperimentalShell = {
+                        experimentalShell = Prefs.experimentalShell(ctx)
                     },
                     onBackAction = {
                         if (navLevel.value == SettingsNavLevel.INSIDE) {
@@ -280,7 +299,7 @@ class MainActivity : ComponentActivity() {
         val r = object : Runnable {
             override fun run() {
                 if (keyRepeatCode != code || navLevel.value != SettingsNavLevel.CARDS) return stopKeyRepeat()
-                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = false)
+                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = false)
                 repeatHandler.postDelayed(this, REPEAT_MS)
             }
         }
@@ -311,7 +330,7 @@ class MainActivity : ComponentActivity() {
             override fun run() {
                 if (stickHeldDir != dir) return stopStickRepeat()
                 if (navLevel.value == SettingsNavLevel.CARDS) {
-                    selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = false)
+                    selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = false)
                 } else {
                     dispatchStickDpad(dir)
                 }
@@ -349,7 +368,7 @@ class MainActivity : ComponentActivity() {
                 stopKeyRepeat()
                 stopStickRepeat()
                 val delta = if (code == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
-                selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, allCards)
+                selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, visibleCards)
                 if (navLevel.value == SettingsNavLevel.INSIDE) {
                     navLevel.value = SettingsNavLevel.CARDS
                     exitCardSignal.intValue++
@@ -407,7 +426,7 @@ class MainActivity : ComponentActivity() {
             }
             if (dir != null) {
                 if (isDown && event.repeatCount == 0) {
-                    selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = true)
+                    selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = true)
                     startKeyRepeat(code, dir)
                 }
                 return true
@@ -443,7 +462,7 @@ class MainActivity : ComponentActivity() {
         stickHeldDir = dir
         if (dir != null) {
             if (navLevel.value == SettingsNavLevel.CARDS) {
-                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, allCards, wrap = true)
+                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = true)
             } else {
                 dispatchStickDpad(dir)
             }
@@ -481,6 +500,8 @@ private fun SettingsBentoScreen(
     uiActive: Boolean,
     navLevel: SettingsNavLevel,
     selectedCard: SettingsCardId,
+    visibleCards: Set<SettingsCardId>,
+    experimentalShell: Boolean,
     enterCardSignal: Int,
     exitCardSignal: Int,
     subBackActive: Boolean,
@@ -493,6 +514,8 @@ private fun SettingsBentoScreen(
     onSelectCard: (SettingsCardId, Boolean) -> Unit,
     onSelectPane: (SettingsPane) -> Unit,
     onStepPane: (Int) -> Unit,
+    onExperimentalShellChange: (Boolean) -> Unit,
+    onSyncExperimentalShell: () -> Unit,
     onBackAction: () -> Unit,
     onExitToCards: () -> Unit,
     onBindQuickDispatch: (((PromptGlyph) -> Boolean), (() -> Boolean)) -> Unit,
@@ -522,6 +545,7 @@ private fun SettingsBentoScreen(
         val sp = Prefs.prefs(ctx)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             prefsEpoch++
+            onSyncExperimentalShell()
         }
         sp.registerOnSharedPreferenceChangeListener(listener)
         onDispose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -665,11 +689,11 @@ private fun SettingsBentoScreen(
         if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
         else stripScroll.scrollTo(targetX)
     }
-    LaunchedEffect(selectedCard, navLevel, exitCardSignal) {
+    LaunchedEffect(selectedCard, navLevel, exitCardSignal, visibleCards) {
         // Wait one frame after expand/collapse so cardOffsets, cardHeights, and paneScroll.maxValue settle.
         withFrameNanos {}
         val paneScroll = paneScrolls[selectedCard.pane] ?: return@LaunchedEffect
-        val paneCards = SettingsCardId.entries.filter { it.pane == selectedCard.pane }.sortedBy { it.row }
+        val paneCards = SettingsNav.cardsInPane(selectedCard.pane, visibleCards)
         val idx = paneCards.indexOf(selectedCard).coerceAtLeast(0)
         val cardY = cardOffsets[selectedCard] ?: 0
         val cardH = cardHeights[selectedCard] ?: 0
@@ -810,9 +834,7 @@ private fun SettingsBentoScreen(
                             },
                         verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                     ) {
-                        val paneCards = SettingsCardId.entries
-                            .filter { it.pane == pane }
-                            .sortedBy { it.row }
+                        val paneCards = SettingsNav.cardsInPane(pane, visibleCards)
                         val paneTotal = paneCards.size
                         val paneCurrent = if (selectedCard.pane == pane) {
                             (paneCards.indexOf(selectedCard).coerceAtLeast(0)) + 1
@@ -898,13 +920,16 @@ private fun SettingsBentoScreen(
                                                         m3SeedHue = m3SeedHue,
                                                         manualHue = manualHue,
                                                         dark = dark,
+                                                        experimentalShell = experimentalShell,
                                                         exportPicked = exportPicked,
                                                         onRequestShizuku = summaryDeps.onRequestShizuku,
                                                         onRecheckPriv = summaryDeps.onRecheckPriv,
                                                         onOpenChangelog = summaryDeps.onOpenChangelog,
                                                         onDismissPending = summaryDeps.onDismissPending,
+                                                        onExperimentalShellChange = onExperimentalShellChange,
                                                         onImported = {
                                                             prefsEpoch++
+                                                            onSyncExperimentalShell()
                                                             onReloadTheme()
                                                         },
                                                         onInheritM3Change = onInheritM3Change,
@@ -1044,11 +1069,13 @@ private fun CardSlot(
     m3SeedHue: Int?,
     manualHue: Int,
     dark: Boolean,
+    experimentalShell: Boolean,
     exportPicked: MutableList<Export.Section>,
     onRequestShizuku: () -> Unit,
     onRecheckPriv: () -> Unit,
     onOpenChangelog: (Boolean) -> Unit,
     onDismissPending: () -> Unit,
+    onExperimentalShellChange: (Boolean) -> Unit,
     onImported: () -> Unit,
     onInheritM3Change: (Boolean) -> Unit,
     onManualHueChange: (Int) -> Unit,
@@ -1145,6 +1172,38 @@ private fun CardSlot(
         }
         SettingsCardId.FAN -> FanCard(prefsEpoch, uiActive)
         SettingsCardId.PERF -> PerfCard(prefsEpoch, uiActive)
+        SettingsCardId.EXPERIMENTAL -> {
+            val ctx = LocalContext.current
+            val activeHome = remember(prefsEpoch) { Prefs.launcherHome(ctx) }
+            val activeRecents = remember(prefsEpoch) { Prefs.recentsOverlay(ctx) }
+            Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                ) {
+                    Text("Experimental shell", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    PmdBadge("WIP")
+                    PmdBadge(if (experimentalShell) "ON" else "OFF")
+                }
+                SwitchRow(
+                    title = "Show WIP Home & Recents",
+                    subtitle = "Unlocks the experimental Gamepad Home screen and per-screen Recents overlay cards below. Both are still work-in-progress; hiding them keeps any saved preferences intact.",
+                    checked = experimentalShell,
+                    onCheckedChange = onExperimentalShellChange,
+                )
+                if (!experimentalShell && (activeHome || activeRecents)) {
+                    val active = buildList {
+                        if (activeRecents) add("Custom recents")
+                        if (activeHome) add("Gamepad home")
+                    }.joinToString(" and ")
+                    Text(
+                        "$active still active from saved preferences.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
         SettingsCardId.RECENTS -> RecentsCard(prefsEpoch, uiActive)
         SettingsCardId.LAUNCHER -> LauncherCard(prefsEpoch)
         SettingsCardId.FEEDBACK -> FeedbackCard(prefsEpoch)

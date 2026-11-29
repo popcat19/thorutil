@@ -72,6 +72,23 @@ class PmdColorAndNavTest {
     }
 
     @Test
+    fun settingsNavVisibleCardsGatesWipHomeAndRecentsBehindExperimentalShell() {
+        val stable = SettingsNav.visibleCards(experimentalShell = false)
+        assertEquals(
+            listOf(SettingsCardId.FEEDBACK, SettingsCardId.EXPERIMENTAL),
+            SettingsNav.cardsInPane(SettingsPane.SHELL, stable),
+        )
+        assertEquals(SettingsCardId.EXPERIMENTAL, SettingsNav.stepCard(SettingsCardId.FEEDBACK, SettingsNavDir.DOWN, stable))
+        assertEquals(SettingsCardId.FEEDBACK, SettingsNav.stepCard(SettingsCardId.EXPERIMENTAL, SettingsNavDir.DOWN, stable))
+
+        val wip = SettingsNav.visibleCards(experimentalShell = true)
+        assertEquals(
+            listOf(SettingsCardId.FEEDBACK, SettingsCardId.EXPERIMENTAL, SettingsCardId.RECENTS, SettingsCardId.LAUNCHER),
+            SettingsNav.cardsInPane(SettingsPane.SHELL, wip),
+        )
+    }
+
+    @Test
     fun lookaheadScrollReservesThirdViewportBothDirectionsAndSnapsEndstops() {
         // Viewport 900, 1/3 lookahead = 300 (leading limit = current + 300, trailing limit = current + 600), maxScroll = 1200.
         assertEquals(0, PmdScroll.lookaheadTarget(0, 5, itemStart = 0, itemSize = 240, viewportSize = 900, currentScroll = 400, maxScroll = 1200))

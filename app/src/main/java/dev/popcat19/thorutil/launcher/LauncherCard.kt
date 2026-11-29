@@ -35,6 +35,7 @@ fun LauncherCard(epoch: Int) {
             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
         ) {
             Text("Gamepad home screen", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            PmdBadge("WIP")
             PmdBadge(if (enabled) "ON" else "OFF")
         }
         SwitchRow(

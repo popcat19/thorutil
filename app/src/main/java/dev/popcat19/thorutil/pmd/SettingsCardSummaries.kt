@@ -190,12 +190,33 @@ object SettingsCardSummaries {
                 peek = if (on) "Scales Odin profile from live CPU/GPU load" else "Manual Odin performance profile",
             )
         }
+        SettingsCardId.EXPERIMENTAL -> {
+            val on = Prefs.experimentalShell(ctx)
+            val activeHome = Prefs.launcherHome(ctx)
+            val activeRecents = Prefs.recentsOverlay(ctx)
+            val hasActive = activeHome || activeRecents
+            PmdCardSummary(
+                title = "Experimental shell",
+                badges = listOf(
+                    PmdSummaryBadge("WIP"),
+                    PmdSummaryBadge(if (on) "ON" else "OFF"),
+                ),
+                peek = when {
+                    on -> "Custom Home & Recents unlocked (WIP)"
+                    hasActive -> "WIP cards hidden · saved prefs active"
+                    else -> "Opt in to WIP custom Home & Recents"
+                },
+            )
+        }
         SettingsCardId.RECENTS -> {
             val on = Prefs.recentsOverlay(ctx)
             val locked = Prefs.recentsLockedPackages(ctx).size
             PmdCardSummary(
                 title = "Per-screen recents",
-                badges = listOf(PmdSummaryBadge(if (on) "ON" else "OFF")),
+                badges = listOf(
+                    PmdSummaryBadge("WIP"),
+                    PmdSummaryBadge(if (on) "ON" else "OFF"),
+                ),
                 peek = if (on) {
                     "Dual-pane switcher${if (locked > 0) " · $locked locked" else ""}"
                 } else {
@@ -207,7 +228,10 @@ object SettingsCardSummaries {
             val on = Prefs.launcherHome(ctx)
             PmdCardSummary(
                 title = "Gamepad home screen",
-                badges = listOf(PmdSummaryBadge(if (on) "ON" else "OFF")),
+                badges = listOf(
+                    PmdSummaryBadge("WIP"),
+                    PmdSummaryBadge(if (on) "ON" else "OFF"),
+                ),
                 peek = if (on) "Stratified bento home on both displays" else "ThorUtil home disabled",
             )
         }
@@ -379,6 +403,15 @@ object SettingsCardSummaries {
                         if (next) PerfDaemon.start(ctx) else PerfDaemon.stop(ctx)
                         KeeperService.sync(ctx.applicationContext)
                     }
+                    deps.onBumpPrefs()
+                },
+            )
+        }
+        SettingsCardId.EXPERIMENTAL -> {
+            val on = Prefs.experimentalShell(ctx)
+            listOf(
+                PmdQuickAction(PromptGlyph.X, if (on) "Hide WIP" else "Unlock WIP") {
+                    Prefs.setExperimentalShell(ctx, !on)
                     deps.onBumpPrefs()
                 },
             )
