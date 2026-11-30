@@ -390,7 +390,7 @@ internal object RecentsViews {
             )
             emptyCol.addView(
                 TextView(ctx).apply {
-                    text = "Press L2 or type to launch an app"
+                    text = "Press Y or type to search installed apps"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     typeface = PmdFonts.fredokaTypeface(ctx, 500)
                     setTextColor(pmd.base03Argb)

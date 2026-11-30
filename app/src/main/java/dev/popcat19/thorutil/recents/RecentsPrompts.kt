@@ -57,7 +57,7 @@ object RecentsPrompts {
             inverted -> palette.base00Argb
             muted && glyph.face -> palette.base03Argb
             muted -> palette.base00Argb
-            danger && glyph.face -> palette.base07Argb
+            danger -> palette.base07Argb
             glyph.face -> palette.base06Argb
             else -> palette.base02Argb
         }
@@ -66,6 +66,7 @@ object RecentsPrompts {
             inverted -> if (danger) palette.base07Argb else palette.base06Argb
             muted && glyph.face -> palette.base00Argb
             muted -> palette.base03Argb
+            danger -> palette.base00Argb
             glyph.face -> palette.base00Argb
             else -> palette.base06Argb
         }

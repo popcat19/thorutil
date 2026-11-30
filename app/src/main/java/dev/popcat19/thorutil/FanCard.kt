@@ -124,13 +124,25 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
         dirty = true
     }
 
+    fun toggleManaged(next: Boolean) {
+        managed = next
+        Prefs.setFanManaged(ctx, next)
+        Bg.post {
+            if (next) FanDaemon.start(ctx, forceTakeover = true) else FanDaemon.stop(ctx)
+            KeeperService.sync(ctx.applicationContext)
+        }
+    }
+
     val quickActions = LocalPmdQuickActions.current
-    DisposableEffect(quickActions, dirty) {
+    DisposableEffect(quickActions, managed, dirty) {
         quickActions?.set(
             SettingsCardId.FAN,
             listOf(
-                PmdQuickAction(PromptGlyph.X, "Apply", enabled = dirty) { apply(); dirty = false },
+                PmdQuickAction(PromptGlyph.X, if (managed) "Smart off" else "Smart on") {
+                    toggleManaged(!managed)
+                },
                 PmdQuickAction(PromptGlyph.Y, "Defaults") { resetDefaults() },
+                PmdQuickAction(PromptGlyph.START, "Apply", enabled = dirty) { apply(); dirty = false },
             ),
         )
         onDispose { quickActions?.clear(SettingsCardId.FAN) }
@@ -148,12 +160,7 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
             subtitle = "Drives fan from board soak (xo-therm) when Smart is active; Quiet/Sport/Off go to Odin",
             checked = managed,
         ) {
-            managed = it
-            Prefs.setFanManaged(ctx, it)
-            Bg.post {
-                if (it) FanDaemon.start(ctx, forceTakeover = true) else FanDaemon.stop(ctx)
-                KeeperService.sync(ctx.applicationContext)
-            }
+            toggleManaged(it)
         }
         live?.let {
             val status = when {

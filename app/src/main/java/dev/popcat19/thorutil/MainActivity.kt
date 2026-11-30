@@ -127,9 +127,13 @@ class MainActivity : ComponentActivity() {
     private val quickActionRegistry = PmdQuickActionRegistry()
     private var quickActionDispatch: ((PromptGlyph) -> Boolean)? = null
     private var globalSelectDispatch: (() -> Boolean)? = null
+    private var rStickScrollDispatch: ((Float, Float) -> Unit)? = null
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var stickHeldDir: SettingsNavDir? = null
     private var stickRepeatTask: Runnable? = null
+    private var rStickX = 0f
+    private var rStickY = 0f
+    private var rStickTask: Runnable? = null
     private var keyRepeatCode = 0
     private var keyRepeatTask: Runnable? = null
     private var swallowedUpKeyCode = 0
@@ -139,6 +143,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val REPEAT_DELAY_MS = 280L
         private const val REPEAT_MS = 90L
+        private const val RSTICK_DEADZONE = 0.25f
+        private const val RSTICK_TICK_MS = 16L
     }
 
     override fun onStart() {
@@ -146,11 +152,26 @@ class MainActivity : ComponentActivity() {
         uiActive.value = true
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            stopKeyRepeat()
+            stopStickRepeat()
+            stopRStickScroll()
+            stickHeldDir = null
+            rStickX = 0f
+            rStickY = 0f
+        }
+    }
+
     override fun onStop() {
         uiActive.value = false
         stopKeyRepeat()
         stopStickRepeat()
+        stopRStickScroll()
         stickHeldDir = null
+        rStickX = 0f
+        rStickY = 0f
         super.onStop()
     }
 
@@ -223,11 +244,13 @@ class MainActivity : ComponentActivity() {
                     },
                     onSelectPane = { pane ->
                         val first = SettingsNav.cardsInPane(pane, activeCards).firstOrNull() ?: return@SettingsBentoScreen
+                        drainSubBack()
                         selectedCard.value = first
                         navLevel.value = SettingsNavLevel.CARDS
                         exitCardSignal.intValue++
                     },
                     onStepPane = { delta ->
+                        drainSubBack()
                         selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, activeCards)
                         if (navLevel.value == SettingsNavLevel.INSIDE) {
                             navLevel.value = SettingsNavLevel.CARDS
@@ -251,14 +274,15 @@ class MainActivity : ComponentActivity() {
                     },
                     onExitToCards = {
                         if (navLevel.value == SettingsNavLevel.INSIDE) {
-                            subBackRegistry.consume()
+                            drainSubBack()
                             navLevel.value = SettingsNavLevel.CARDS
                             exitCardSignal.intValue++
                         }
                     },
-                    onBindQuickDispatch = { focusedDispatch, selectDispatch ->
+                    onBindQuickDispatch = { focusedDispatch, selectDispatch, rStickDispatch ->
                         quickActionDispatch = focusedDispatch
                         globalSelectDispatch = selectDispatch
+                        rStickScrollDispatch = rStickDispatch
                     },
                     onInheritM3Change = { v ->
                         inheritM3 = v
@@ -342,6 +366,37 @@ class MainActivity : ComponentActivity() {
         repeatHandler.postDelayed(r, REPEAT_DELAY_MS)
     }
 
+    private fun drainSubBack() {
+        while (subBackRegistry.consume()) {
+            // Drain any active text field or slider sub-editor before leaving the card.
+        }
+    }
+
+    private fun startRStickScroll() {
+        if (rStickTask != null) return
+        val r = object : Runnable {
+            override fun run() {
+                if (subBackRegistry.inDialog || !hasWindowFocus() ||
+                    (abs(rStickX) < RSTICK_DEADZONE && abs(rStickY) < RSTICK_DEADZONE)
+                ) {
+                    rStickX = 0f
+                    rStickY = 0f
+                    stopRStickScroll()
+                    return
+                }
+                rStickScrollDispatch?.invoke(rStickX, rStickY)
+                repeatHandler.postDelayed(this, RSTICK_TICK_MS)
+            }
+        }
+        rStickTask = r
+        repeatHandler.post(r)
+    }
+
+    private fun stopRStickScroll() {
+        rStickTask?.let { repeatHandler.removeCallbacks(it) }
+        rStickTask = null
+    }
+
     private fun stopStickRepeat() {
         stickRepeatTask?.let { repeatHandler.removeCallbacks(it) }
         stickRepeatTask = null
@@ -368,6 +423,7 @@ class MainActivity : ComponentActivity() {
             if (isDown && event.repeatCount == 0) {
                 stopKeyRepeat()
                 stopStickRepeat()
+                drainSubBack()
                 val delta = if (code == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
                 selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, visibleCards)
                 if (navLevel.value == SettingsNavLevel.INSIDE) {
@@ -379,6 +435,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // B / Escape first backs out of any active text field / numstep editor; only pops INSIDE -> CARDS when none is active.
+        // In CARDS mode, consume B / Escape cleanly so an accidental double-B never exits ThorUtil (KEYCODE_BACK still exits).
         if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_ESCAPE) {
             if (navLevel.value == SettingsNavLevel.INSIDE) {
                 if (isDown && event.repeatCount == 0) {
@@ -390,9 +447,8 @@ class MainActivity : ComponentActivity() {
                     }
                     swallowedUpKeyCode = code
                 }
-                return true
             }
-            return super.dispatchKeyEvent(event)
+            return true
         }
 
         // Focused-card quick actions (X / Y / Start) & global Select dispatch directly without leaking unbalanced UP/DOWN events.
@@ -457,7 +513,30 @@ class MainActivity : ComponentActivity() {
         if (!isPad || event.action != MotionEvent.ACTION_MOVE) {
             return super.onGenericMotionEvent(event)
         }
-        val dir = resolveStickDir(event)
+        if (subBackRegistry.inDialog) {
+            stopRStickScroll()
+            rStickX = 0f
+            rStickY = 0f
+            return super.onGenericMotionEvent(event)
+        }
+
+        // Right stick passively scrolls the active pane vertically (AXIS_RZ) or the pane strip horizontally (AXIS_Z)
+        // without disturbing card or control focus.
+        if ((event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
+            val rx = event.getAxisValue(MotionEvent.AXIS_Z)
+            val rz = event.getAxisValue(MotionEvent.AXIS_RZ)
+            rStickX = if (abs(rx) >= RSTICK_DEADZONE) rx else 0f
+            rStickY = if (abs(rz) >= RSTICK_DEADZONE) rz else 0f
+            if (rStickX != 0f || rStickY != 0f) startRStickScroll() else stopRStickScroll()
+        }
+
+        val dir = SettingsNav.resolveStickDir(
+            hx = event.getAxisValue(MotionEvent.AXIS_HAT_X),
+            hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y),
+            lx = event.getAxisValue(MotionEvent.AXIS_X),
+            ly = event.getAxisValue(MotionEvent.AXIS_Y),
+            prev = stickHeldDir,
+        )
         if (dir == stickHeldDir) return true
         stopStickRepeat()
         stickHeldDir = dir
@@ -470,27 +549,6 @@ class MainActivity : ComponentActivity() {
             startStickRepeat(dir)
         }
         return true
-    }
-
-    private fun resolveStickDir(event: MotionEvent): SettingsNavDir? {
-        val hx = event.getAxisValue(MotionEvent.AXIS_HAT_X)
-        val hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
-        if (abs(hx) >= 0.5f || abs(hy) >= 0.5f) {
-            return if (abs(hx) >= abs(hy)) {
-                if (hx < 0f) SettingsNavDir.LEFT else SettingsNavDir.RIGHT
-            } else {
-                if (hy < 0f) SettingsNavDir.UP else SettingsNavDir.DOWN
-            }
-        }
-        val lx = event.getAxisValue(MotionEvent.AXIS_X)
-        val ly = event.getAxisValue(MotionEvent.AXIS_Y)
-        val thresh = if (stickHeldDir != null) 0.30f else 0.55f
-        if (abs(lx) < thresh && abs(ly) < thresh) return null
-        return if (abs(lx) >= abs(ly)) {
-            if (lx < 0f) SettingsNavDir.LEFT else SettingsNavDir.RIGHT
-        } else {
-            if (ly < 0f) SettingsNavDir.UP else SettingsNavDir.DOWN
-        }
     }
 }
 
@@ -519,7 +577,7 @@ private fun SettingsBentoScreen(
     onSyncExperimentalShell: () -> Unit,
     onBackAction: () -> Unit,
     onExitToCards: () -> Unit,
-    onBindQuickDispatch: (((PromptGlyph) -> Boolean), (() -> Boolean)) -> Unit,
+    onBindQuickDispatch: (((PromptGlyph) -> Boolean), (() -> Boolean), ((Float, Float) -> Unit)) -> Unit,
     onInheritM3Change: (Boolean) -> Unit,
     onManualHueChange: (Int) -> Unit,
     onDarkChange: (Boolean) -> Unit,
@@ -640,12 +698,35 @@ private fun SettingsBentoScreen(
                 true
             },
             {
-                if (pending.isNotEmpty()) {
-                    showAllChangelog = false
-                    showChangelog = true
-                    true
+                showAllChangelog = pending.isEmpty()
+                showChangelog = true
+                true
+            },
+            { rx, rz ->
+                fun stickDeltaPx(axis: Float): Int {
+                    val mag = ((abs(axis) - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                    if (mag <= 0f) return 0
+                    val sign = if (axis < 0f) -1f else 1f
+                    val raw = (sign * mag * mag * 20f * density.density).toInt()
+                    return if (raw == 0) (if (axis < 0f) -1 else 1) else raw
+                }
+                if (abs(rx) > abs(rz)) {
+                    val delta = stickDeltaPx(rx)
+                    if (delta != 0) {
+                        val target = (stripScroll.value + delta).coerceIn(0, stripScroll.maxValue)
+                        if (target != stripScroll.value) {
+                            scope.launch { stripScroll.scrollTo(target) }
+                        }
+                    }
                 } else {
-                    false
+                    val paneScroll = paneScrolls[selectedCard.pane]
+                    val delta = stickDeltaPx(rz)
+                    if (paneScroll != null && delta != 0) {
+                        val target = (paneScroll.value + delta).coerceIn(0, paneScroll.maxValue)
+                        if (target != paneScroll.value) {
+                            scope.launch { paneScroll.scrollTo(target) }
+                        }
+                    }
                 }
             },
         )
@@ -991,6 +1072,10 @@ private fun SettingsBentoScreen(
                     )
                 } else {
                     PmdPromptChip(
+                        glyph = PromptGlyph.A,
+                        label = if (subBackActive) "Confirm" else "Select",
+                    )
+                    PmdPromptChip(
                         glyph = PromptGlyph.B,
                         label = if (subBackActive) "Done" else "Cards",
                         onClick = onBackAction,
@@ -1024,16 +1109,14 @@ private fun SettingsBentoScreen(
                     label = "Pane",
                     onClick = { onStepPane(1) },
                 )
-                if (pending.isNotEmpty()) {
-                    PmdPromptChip(
-                        glyph = PromptGlyph.SELECT,
-                        label = "${pending.size} new",
-                        onClick = {
-                            showAllChangelog = false
-                            showChangelog = true
-                        },
-                    )
-                }
+                PmdPromptChip(
+                    glyph = PromptGlyph.SELECT,
+                    label = if (pending.isNotEmpty()) "${pending.size} new" else "Changes",
+                    onClick = {
+                        showAllChangelog = pending.isEmpty()
+                        showChangelog = true
+                    },
+                )
             }
         }
     }

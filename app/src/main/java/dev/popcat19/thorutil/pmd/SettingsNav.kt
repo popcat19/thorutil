@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.pmd
 
+import kotlin.math.abs
+
 enum class SettingsNavLevel {
     CARDS,
     INSIDE,
@@ -134,6 +136,41 @@ object SettingsNav {
         val nextPane = panes[(curIdx + delta).mod(panes.size)]
         val col = cardsInPane(nextPane, available)
         return col.firstOrNull() ?: current
+    }
+
+    // Left stick & hat directional resolver with 0.55 enter / 0.30 exit thresholds and 0.7x
+    // axis-dominance hysteresis so slight diagonal drift while holding never flips axes.
+    fun resolveStickDir(
+        hx: Float,
+        hy: Float,
+        lx: Float,
+        ly: Float,
+        prev: SettingsNavDir?,
+    ): SettingsNavDir? {
+        val ahx = abs(hx)
+        val ahy = abs(hy)
+        if (ahy >= 0.5f || ahx >= 0.5f) {
+            return if (ahy >= ahx) {
+                if (hy < 0f) SettingsNavDir.UP else SettingsNavDir.DOWN
+            } else {
+                if (hx < 0f) SettingsNavDir.LEFT else SettingsNavDir.RIGHT
+            }
+        }
+        val ax = abs(lx)
+        val ay = abs(ly)
+        when (prev) {
+            SettingsNavDir.UP -> if (ly <= -0.30f && ay >= ax * 0.7f) return SettingsNavDir.UP
+            SettingsNavDir.DOWN -> if (ly >= 0.30f && ay >= ax * 0.7f) return SettingsNavDir.DOWN
+            SettingsNavDir.LEFT -> if (lx <= -0.30f && ax >= ay * 0.7f) return SettingsNavDir.LEFT
+            SettingsNavDir.RIGHT -> if (lx >= 0.30f && ax >= ay * 0.7f) return SettingsNavDir.RIGHT
+            null -> Unit
+        }
+        if (ax < 0.55f && ay < 0.55f) return null
+        return if (ay >= ax) {
+            if (ly < 0f) SettingsNavDir.UP else SettingsNavDir.DOWN
+        } else {
+            if (lx < 0f) SettingsNavDir.LEFT else SettingsNavDir.RIGHT
+        }
     }
 }
 

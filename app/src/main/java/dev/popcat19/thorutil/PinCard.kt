@@ -61,10 +61,15 @@ fun PinCard(epoch: Int) {
     }
 
     val quickActions = LocalPmdQuickActions.current
-    DisposableEffect(quickActions) {
+    DisposableEffect(quickActions, managed, mode) {
         quickActions?.set(
             SettingsCardId.PIN,
-            listOf(PmdQuickAction(PromptGlyph.X, "Rebind IME") { rebindNow() }),
+            listOf(
+                PmdQuickAction(PromptGlyph.X, if (managed) "Pin off" else "Pin on") {
+                    commit(!managed, mode)
+                },
+                PmdQuickAction(PromptGlyph.Y, "Rebind IME") { rebindNow() },
+            ),
         )
         onDispose { quickActions?.clear(SettingsCardId.PIN) }
     }

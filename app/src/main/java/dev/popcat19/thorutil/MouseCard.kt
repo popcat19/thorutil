@@ -72,16 +72,19 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         quickActions?.set(
             SettingsCardId.MOUSE,
             listOf(
-                PmdQuickAction(PromptGlyph.X, "Apply tuning") { applyTuning() },
                 if (state.running) {
-                    PmdQuickAction(PromptGlyph.Y, if (state.active) "Mouse off" else "Mouse on") {
+                    PmdQuickAction(PromptGlyph.X, if (state.active) "Mouse off" else "Mouse on") {
                         act { Daemon.toggle() }
                     }
                 } else {
-                    PmdQuickAction(PromptGlyph.Y, "Start daemon") {
+                    PmdQuickAction(PromptGlyph.X, "Start daemon") {
                         act { Daemon.start(ctx) }
                     }
                 },
+                PmdQuickAction(PromptGlyph.Y, "Stop daemon", enabled = state.running, danger = true) {
+                    act { Daemon.stop() }
+                },
+                PmdQuickAction(PromptGlyph.START, "Apply tuning") { applyTuning() },
             ),
         )
         onDispose { quickActions?.clear(SettingsCardId.MOUSE) }

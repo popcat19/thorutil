@@ -93,6 +93,38 @@ object RecentsState {
         }
     }
 
+    fun initialSelectionIndex(
+        items: List<RecentsItem>,
+        overlayDisplay: Int,
+        hasQuery: Boolean,
+    ): Int {
+        if (hasQuery || items.size < 2) return 0
+        val firstTask = (items[0] as? RecentsItem.TaskItem)?.task ?: return 0
+        return if (firstTask.visible && firstTask.display == overlayDisplay) 1 else 0
+    }
+
+    fun resolveSelectionIndex(
+        prevItems: List<RecentsItem>,
+        prevIndex: Int,
+        nextItems: List<RecentsItem>,
+        keepSelection: Boolean,
+    ): Int {
+        if (nextItems.isEmpty() || !keepSelection) return 0
+        val prev = prevItems.getOrNull(prevIndex)
+        if (prev != null) {
+            val matched = when (prev) {
+                is RecentsItem.TaskItem -> nextItems.indexOfFirst {
+                    it is RecentsItem.TaskItem && it.task.rootId == prev.task.rootId
+                }
+                is RecentsItem.AppItem -> nextItems.indexOfFirst {
+                    it is RecentsItem.AppItem && it.app.pkg == prev.app.pkg
+                }
+            }
+            if (matched >= 0) return matched
+        }
+        return prevIndex.coerceIn(0, nextItems.lastIndex)
+    }
+
     fun resolveBack(
         clearConfirmPending: Boolean,
         imeActive: Boolean,
@@ -128,7 +160,6 @@ object RecentsState {
                 val moveBlocked = lockedDisplay != null
                 val closeBlocked = appLocked || onLocked
                 val targetName = screenName(otherDisplay(task.display))
-                val targetShort = screenShort(otherDisplay(task.display))
                 primary = RecentsAction(
                     id = RecentsActionId.PRIMARY,
                     glyph = PromptGlyph.A,
@@ -140,7 +171,7 @@ object RecentsState {
                 secondary = listOf(
                     RecentsAction(
                         id = RecentsActionId.LOCK,
-                        glyph = PromptGlyph.Y,
+                        glyph = PromptGlyph.L2L3,
                         label = if (appLocked) "Unlock app" else "Lock app",
                         compactLabel = if (appLocked) "Unlock" else "Lock",
                         tone = if (appLocked) RecentsButtonTone.ACTIVE else RecentsButtonTone.STANDARD,
@@ -150,7 +181,7 @@ object RecentsState {
                         id = RecentsActionId.MOVE_OR_LAUNCH_OTHER,
                         glyph = PromptGlyph.START,
                         label = "Move to $targetName",
-                        compactLabel = "To $targetShort",
+                        compactLabel = "→ $targetName",
                         tone = if (moveBlocked) RecentsButtonTone.DISABLED else RecentsButtonTone.STANDARD,
                         enabled = !moveBlocked,
                     ),
@@ -178,7 +209,6 @@ object RecentsState {
                 val primaryName = screenName(primaryDisp)
                 val otherName = screenName(otherDisp)
                 val primaryShort = screenShort(primaryDisp)
-                val otherShort = screenShort(otherDisp)
                 val primaryBlocked = lockedDisplay == primaryDisp
                 val otherBlocked = lockedDisplay == otherDisp
                 val isFav = selected.pkg in favoritePkgs
@@ -193,7 +223,7 @@ object RecentsState {
                 secondary = listOf(
                     RecentsAction(
                         id = RecentsActionId.FAVORITE,
-                        glyph = PromptGlyph.Y,
+                        glyph = PromptGlyph.L2L3,
                         label = if (isFav) "Unfavorite" else "Favorite",
                         compactLabel = if (isFav) "Unfav" else "Fav",
                         tone = if (isFav) RecentsButtonTone.ACTIVE else RecentsButtonTone.STANDARD,
@@ -203,7 +233,7 @@ object RecentsState {
                         id = RecentsActionId.MOVE_OR_LAUNCH_OTHER,
                         glyph = PromptGlyph.START,
                         label = "Launch on $otherName",
-                        compactLabel = "On $otherShort",
+                        compactLabel = "→ $otherName",
                         tone = if (otherBlocked) RecentsButtonTone.DISABLED else RecentsButtonTone.STANDARD,
                         enabled = !otherBlocked,
                     ),
@@ -223,11 +253,12 @@ object RecentsState {
             }
         }
 
+        val confirmActive = clearConfirmPending && clearableCount > 0
         val clearAll = when {
-            clearConfirmPending -> RecentsAction(
+            confirmActive -> RecentsAction(
                 id = RecentsActionId.CLEAR_ALL,
                 glyph = PromptGlyph.R2R3,
-                label = "Confirm clear $clearableCount",
+                label = if (hasQuery) "Confirm $clearableCount matches" else "Confirm clear $clearableCount",
                 compactLabel = "Confirm $clearableCount",
                 tone = RecentsButtonTone.CONFIRM,
                 enabled = true,
@@ -235,7 +266,7 @@ object RecentsState {
             clearableCount > 0 -> RecentsAction(
                 id = RecentsActionId.CLEAR_ALL,
                 glyph = PromptGlyph.R2R3,
-                label = "Clear $clearableCount",
+                label = if (hasQuery) "Clear $clearableCount matches" else "Clear $clearableCount",
                 compactLabel = "Clear $clearableCount",
                 tone = RecentsButtonTone.DANGER,
                 enabled = true,
@@ -251,18 +282,18 @@ object RecentsState {
         }
 
         val backLabel = when {
-            clearConfirmPending -> "Cancel"
+            confirmActive -> "Cancel"
             imeActive -> "Hide KB"
             hasQuery -> "Clear"
             else -> "Back"
         }
 
-        val footerFocused = if (clearConfirmPending) {
+        val footerFocused = if (confirmActive) {
             listOf(
                 RecentsFooterItem(
                     kind = RecentsFooterKind.CLEAR,
                     glyph = PromptGlyph.R2R3,
-                    label = "Confirm clear $clearableCount",
+                    label = clearAll.label,
                     danger = true,
                 ),
                 RecentsFooterItem(
@@ -274,21 +305,27 @@ object RecentsState {
         } else {
             buildList {
                 if (dualPane && selected != null) {
-                    add(RecentsFooterItem(RecentsFooterKind.NAVIGATE, PromptGlyph.DPAD, "Select"))
+                    add(RecentsFooterItem(RecentsFooterKind.NAVIGATE, PromptGlyph.DPAD, "Move"))
                 }
                 add(RecentsFooterItem(RecentsFooterKind.BACK, PromptGlyph.B, backLabel))
             }
         }
 
-        val footerGlobal = if (clearConfirmPending) {
+        val searchLabel = when {
+            !imeActive -> "Search"
+            hasQuery -> "Clear"
+            else -> "Hide KB"
+        }
+
+        val footerGlobal = if (confirmActive) {
             emptyList()
         } else {
             listOf(
                 RecentsFooterItem(RecentsFooterKind.TAB, PromptGlyph.L1R1, "Tab"),
                 RecentsFooterItem(
                     kind = RecentsFooterKind.SEARCH,
-                    glyph = PromptGlyph.L2L3,
-                    label = if (imeActive) "Hide KB" else "Search",
+                    glyph = PromptGlyph.Y,
+                    label = searchLabel,
                 ),
             )
         }

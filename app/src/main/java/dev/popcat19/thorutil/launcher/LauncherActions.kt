@@ -25,13 +25,28 @@ object LauncherActions {
 
     // ACTION_DELETE needs REQUEST_DELETE_PACKAGES and a real caller; pm uninstall is the privileged fallback.
     @Suppress("DEPRECATION")
-    fun uninstall(act: Activity, pkg: String) {
+    fun uninstall(
+        act: Activity,
+        pkg: String,
+        onPrivilegedFallback: ((confirmUninstall: () -> Unit) -> Unit)? = null,
+        onPrivilegedDone: (() -> Unit)? = null,
+    ) {
         val p = safe(pkg)
         if (p.isEmpty()) return
         val i = Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:$p"))
             .putExtra(Intent.EXTRA_RETURN_RESULT, false)
         if (runCatching { act.startActivity(i) }.isFailure) {
-            Bg.post { Priv.sh("pm uninstall --user 0 $p") }
+            val runPrivileged = {
+                Bg.post {
+                    Priv.sh("pm uninstall --user 0 $p")
+                    onPrivilegedDone?.let { cb -> act.runOnUiThread(cb) }
+                }
+            }
+            if (onPrivilegedFallback != null) {
+                onPrivilegedFallback(runPrivileged)
+            } else {
+                runPrivileged()
+            }
         }
     }
 

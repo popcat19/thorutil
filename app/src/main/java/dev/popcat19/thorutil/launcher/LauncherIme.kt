@@ -5,6 +5,7 @@ import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.PinMode
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
+import dev.popcat19.thorutil.ayn.AynActions
 
 // Bottom home cannot hide a keyboard owned by the top screen (hideSoftInput only reaches our own
 // window), so a tap or launch there sends Back to the screen holding the IME instead.
@@ -20,8 +21,7 @@ object LauncherIme {
             val pinned = PinMode.current(app)
             val target = when (pinned) {
                 PinMode.BOTTOM -> return@post
-                PinMode.TOP -> 0
-                PinMode.OFF -> 0
+                PinMode.TOP, PinMode.OFF -> AynActions.TOP
             }
             Priv.sh("input -d $target keyevent BACK")
         }

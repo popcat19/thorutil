@@ -131,4 +131,39 @@ class PmdColorAndNavTest {
         // Oversized intermediate card (920px > viewport - 2*margin) aligns top cleanly at margin.
         assertEquals(568, PmdScroll.lookaheadTarget(2, 5, itemStart = 580, itemSize = 920, viewportSize = 900, currentScroll = 0, maxScroll = 1200, margin = 12))
     }
+
+    @Test
+    fun resolveStickDirRespectsHatPriorityEnterExitAndDiagonalHysteresis() {
+        // Hat (>= 0.5f) takes priority over analog stick even when stick is pegged opposite.
+        assertEquals(SettingsNavDir.LEFT, SettingsNav.resolveStickDir(hx = -0.5f, hy = 0f, lx = 1f, ly = 0f, prev = SettingsNavDir.RIGHT))
+        assertEquals(SettingsNavDir.DOWN, SettingsNav.resolveStickDir(hx = 0f, hy = 0.5f, lx = 0f, ly = -1f, prev = SettingsNavDir.UP))
+        assertEquals(SettingsNavDir.UP, SettingsNav.resolveStickDir(hx = 0.5f, hy = -0.5f, lx = 0f, ly = 0f, prev = null))
+        assertNull(SettingsNav.resolveStickDir(hx = 0.49f, hy = -0.49f, lx = 0f, ly = 0f, prev = null))
+
+        // Enter threshold from neutral is 0.55f; sub-threshold stays null.
+        assertNull(SettingsNav.resolveStickDir(0f, 0f, lx = 0.54f, ly = 0f, prev = null))
+        assertNull(SettingsNav.resolveStickDir(0f, 0f, lx = 0f, ly = -0.54f, prev = null))
+        assertEquals(SettingsNavDir.RIGHT, SettingsNav.resolveStickDir(0f, 0f, lx = 0.55f, ly = 0f, prev = null))
+        assertEquals(SettingsNavDir.LEFT, SettingsNav.resolveStickDir(0f, 0f, lx = -0.55f, ly = 0f, prev = null))
+        assertEquals(SettingsNavDir.UP, SettingsNav.resolveStickDir(0f, 0f, lx = 0f, ly = -0.55f, prev = null))
+        assertEquals(SettingsNavDir.DOWN, SettingsNav.resolveStickDir(0f, 0f, lx = 0f, ly = 0.55f, prev = null))
+
+        // Exit hysteresis holds previous direction down to 0.30f and releases below 0.30f.
+        assertEquals(SettingsNavDir.RIGHT, SettingsNav.resolveStickDir(0f, 0f, lx = 0.30f, ly = 0f, prev = SettingsNavDir.RIGHT))
+        assertNull(SettingsNav.resolveStickDir(0f, 0f, lx = 0.29f, ly = 0f, prev = SettingsNavDir.RIGHT))
+        assertEquals(SettingsNavDir.UP, SettingsNav.resolveStickDir(0f, 0f, lx = 0f, ly = -0.30f, prev = SettingsNavDir.UP))
+        assertNull(SettingsNav.resolveStickDir(0f, 0f, lx = 0f, ly = -0.29f, prev = SettingsNavDir.UP))
+        assertNull(SettingsNav.resolveStickDir(0f, 0f, lx = -0.45f, ly = 0f, prev = SettingsNavDir.RIGHT))
+        assertEquals(SettingsNavDir.LEFT, SettingsNav.resolveStickDir(0f, 0f, lx = -0.55f, ly = 0f, prev = SettingsNavDir.RIGHT))
+
+        // Diagonal 0.7x axis-dominance preservation: slight drift across 45deg keeps held axis.
+        assertEquals(SettingsNavDir.UP, SettingsNav.resolveStickDir(0f, 0f, lx = 0.65f, ly = -0.50f, prev = SettingsNavDir.UP))
+        assertEquals(SettingsNavDir.DOWN, SettingsNav.resolveStickDir(0f, 0f, lx = -0.65f, ly = 0.50f, prev = SettingsNavDir.DOWN))
+        assertEquals(SettingsNavDir.RIGHT, SettingsNav.resolveStickDir(0f, 0f, lx = 0.50f, ly = 0.65f, prev = SettingsNavDir.RIGHT))
+        assertEquals(SettingsNavDir.LEFT, SettingsNav.resolveStickDir(0f, 0f, lx = -0.50f, ly = -0.65f, prev = SettingsNavDir.LEFT))
+
+        // Clear dominance on the perpendicular axis (held < perp * 0.7 and perp >= 0.55) switches cleanly.
+        assertEquals(SettingsNavDir.RIGHT, SettingsNav.resolveStickDir(0f, 0f, lx = 0.70f, ly = -0.40f, prev = SettingsNavDir.UP))
+        assertEquals(SettingsNavDir.DOWN, SettingsNav.resolveStickDir(0f, 0f, lx = 0.40f, ly = 0.70f, prev = SettingsNavDir.RIGHT))
+    }
 }

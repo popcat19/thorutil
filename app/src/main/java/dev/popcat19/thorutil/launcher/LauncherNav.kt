@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.launcher
 
+import kotlin.math.abs
+
 enum class NavLevel {
     CARDS,
     INSIDE,
@@ -73,13 +75,15 @@ object LauncherNav {
     fun stepPane(current: BentoCard, delta: Int, available: Set<BentoCard>): BentoCard {
         if (available.isEmpty()) return current
         val cur = if (current in available) current else initialCard(available)
-        var col = (cur.col + delta + 3) % 3
+        if (delta == 0) return cur
+        val stepDir = if (delta > 0) 1 else -1
+        var col = (cur.col + delta).mod(3)
         repeat(3) {
             val colCards = BentoCard.entries.filter { it.col == col && it in available }
             if (colCards.isNotEmpty()) {
                 return colCards.first()
             }
-            col = (col + delta + 3) % 3
+            col = (col + stepDir).mod(3)
         }
         return cur
     }
@@ -111,7 +115,7 @@ object LauncherNav {
                 cur >= c -> cur - c
                 wrap -> {
                     val target = lastRow * c + col
-                    if (target <= last) target else ((lastRow - 1).coerceAtLeast(0) * c + col).coerceAtMost(last)
+                    if (target <= last) target else last
                 }
                 else -> cur
             }
@@ -129,5 +133,50 @@ object LauncherNav {
         if (count <= 0) return 0
         val cur = index.coerceIn(0, count - 1)
         return if (wrap) (cur + delta).mod(count) else (cur + delta).coerceIn(0, count - 1)
+    }
+
+    // Preserves selection by item identity across list refreshes; falls back to clamped previous index.
+    fun <T, K> remapSelectionIndex(
+        oldItems: List<T>,
+        oldIndex: Int,
+        newItems: List<T>,
+        keySelector: (T) -> K,
+    ): Int {
+        if (newItems.isEmpty()) return 0
+        val prev = oldItems.getOrNull(oldIndex)
+        if (prev != null) {
+            val prevKey = keySelector(prev)
+            val found = newItems.indexOfFirst { keySelector(it) == prevKey }
+            if (found >= 0) return found
+        }
+        return oldIndex.coerceIn(0, newItems.lastIndex)
+    }
+
+    // Resolves hat + left-stick input with hysteresis to prevent diagonal jitter.
+    fun resolveStickDir(hatX: Float, hatY: Float, sx: Float, sy: Float, prev: NavDir?): NavDir? {
+        val ahx = abs(hatX)
+        val ahy = abs(hatY)
+        if (ahy >= 0.5f || ahx >= 0.5f) {
+            return if (ahy >= ahx) {
+                if (hatY < 0f) NavDir.UP else NavDir.DOWN
+            } else {
+                if (hatX < 0f) NavDir.LEFT else NavDir.RIGHT
+            }
+        }
+        val ax = abs(sx)
+        val ay = abs(sy)
+        when (prev) {
+            NavDir.UP -> if (sy <= -0.30f && ay >= ax * 0.7f) return NavDir.UP
+            NavDir.DOWN -> if (sy >= 0.30f && ay >= ax * 0.7f) return NavDir.DOWN
+            NavDir.LEFT -> if (sx <= -0.30f && ax >= ay * 0.7f) return NavDir.LEFT
+            NavDir.RIGHT -> if (sx >= 0.30f && ax >= ay * 0.7f) return NavDir.RIGHT
+            null -> Unit
+        }
+        if (ax < 0.55f && ay < 0.55f) return null
+        return if (ay >= ax) {
+            if (sy < 0f) NavDir.UP else NavDir.DOWN
+        } else {
+            if (sx < 0f) NavDir.LEFT else NavDir.RIGHT
+        }
     }
 }

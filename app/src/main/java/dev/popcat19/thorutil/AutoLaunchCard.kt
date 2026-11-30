@@ -69,8 +69,8 @@ fun AutoLaunchCard(epoch: Int = 0) {
         quickActions?.set(
             SettingsCardId.AUTOLAUNCH,
             buildList {
-                add(PmdQuickAction(PromptGlyph.X, "Add app") { showPicker = true })
-                if (hasApps) add(PmdQuickAction(PromptGlyph.Y, "Run now") { runBootNow() })
+                if (hasApps) add(PmdQuickAction(PromptGlyph.X, "Run now") { runBootNow() })
+                add(PmdQuickAction(PromptGlyph.Y, "Add app") { showPicker = true })
             },
         )
         onDispose { quickActions?.clear(SettingsCardId.AUTOLAUNCH) }

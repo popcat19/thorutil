@@ -79,8 +79,8 @@ fun DensityCard(epoch: Int = 0) {
             quickActions?.set(
                 SettingsCardId.DENSITY,
                 listOf(
-                    PmdQuickAction(PromptGlyph.X, "Apply") { applyDraft() },
                     PmdQuickAction(PromptGlyph.Y, "Reset both") { resetBoth() },
+                    PmdQuickAction(PromptGlyph.START, "Apply") { applyDraft() },
                 ),
             )
         } else {

@@ -69,10 +69,25 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
     }
 
     val quickActions = LocalPmdQuickActions.current
-    DisposableEffect(quickActions, hasA11y, overlay) {
+    DisposableEffect(quickActions, enabled, hasA11y, overlay) {
         quickActions?.set(
             SettingsCardId.RECENTS,
-            listOf(PmdQuickAction(PromptGlyph.X, "Open now") { openRecentsNow() }),
+            listOf(
+                PmdQuickAction(PromptGlyph.X, if (enabled) "Turn off" else "Turn on") {
+                    val next = !enabled
+                    enabled = next
+                    Prefs.setRecentsOverlay(ctx, next)
+                    if (!next) {
+                        RecentsOverlay.dismiss()
+                    } else if (!hasA11y && !overlay) {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
+                            overlay = Rotation.canOverlay(ctx)
+                        }
+                    }
+                },
+                PmdQuickAction(PromptGlyph.Y, "Open now") { openRecentsNow() },
+            ),
         )
         onDispose { quickActions?.clear(SettingsCardId.RECENTS) }
     }
@@ -114,7 +129,7 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
         if (enabled) {
             val trigger = if (homeDouble) "Home 2x" else "AYN + B"
             Text(
-                "Trigger: $trigger. D-pad / stick navigate, L1/R1 tabs (Top / Bottom / All), L2/L3 or type to fuzzy-search running tasks and installed apps, A switch/launch, X close, Y lock/fav, Start move/launch other screen, Select app info, R2/R3 clear all (2x), B back.",
+                "Trigger: $trigger. D-pad / stick navigate, R-stick scroll, L1/R1 tabs (Top / Bottom / All), Y or type to fuzzy-search running tasks and installed apps, A switch/launch, X close, L2/L3 lock/fav, Start move/launch other screen, Select app info, R2/R3 clear all (2x), B back.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

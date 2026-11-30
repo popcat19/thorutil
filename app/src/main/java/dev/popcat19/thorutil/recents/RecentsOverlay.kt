@@ -29,6 +29,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.PinMode
@@ -70,6 +71,11 @@ object RecentsOverlay {
     private const val HAT_THRESH = 0.5f
     private const val STICK_ENTER = 0.55f
     private const val STICK_EXIT = 0.30f
+    private const val STICK_X_ENTER = 0.72f
+    private const val STICK_X_DOMINANCE = 1.4f
+    private const val RIGHT_STICK_DEADZONE = 0.25f
+    private const val RIGHT_STICK_TICK_MS = 16L
+    private const val RIGHT_STICK_MAX_DP_PER_TICK = 12f
     private const val TRIGGER_ENTER = 0.35f
     private const val TRIGGER_EXIT = 0.15f
     private const val TRIGGER_DEBOUNCE_MS = 220L
@@ -133,6 +139,8 @@ object RecentsOverlay {
     private var keyRepeatTask: Runnable? = null
     private var motionDir = NavDir.NONE
     private var motionRepeatTask: Runnable? = null
+    private var rightStickY = 0f
+    private var rightStickTask: Runnable? = null
     private var scrollAnim: ObjectAnimator? = null
     private var scrollTargetY: Int? = null
     private var l2DigitalDown = false
@@ -387,13 +395,16 @@ object RecentsOverlay {
             }
         }
 
+        // Passive right-stick vertical scrolling without moving selection.
+        updateRightStickScroll(e.getAxisValue(MotionEvent.AXIS_RZ))
+
         // Gamepads often emit both BTN_TL2/BTN_TR2 keys and AXIS_LTRIGGER/RTRIGGER on one pull.
         // Deduplicate digital and analog edges into a single latched press per trigger.
         val l2 = max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE))
         if (!l2AnalogDown && l2 >= TRIGGER_ENTER) {
             val wasPressed = l2DigitalDown
             l2AnalogDown = true
-            if (!wasPressed) fireL2OnMain()
+            if (!wasPressed) fireL2OnMain(ctx)
         } else if (l2AnalogDown && l2 < TRIGGER_EXIT) {
             l2AnalogDown = false
         }
@@ -429,16 +440,17 @@ object RecentsOverlay {
         when (prev) {
             NavDir.UP -> if (stickY <= -STICK_EXIT && ay >= ax * 0.7f) return NavDir.UP
             NavDir.DOWN -> if (stickY >= STICK_EXIT && ay >= ax * 0.7f) return NavDir.DOWN
-            NavDir.LEFT -> if (stickX <= -STICK_EXIT && ax >= ay * 0.7f) return NavDir.LEFT
-            NavDir.RIGHT -> if (stickX >= STICK_EXIT && ax >= ay * 0.7f) return NavDir.RIGHT
+            NavDir.LEFT -> if (stickX <= -STICK_EXIT && ax >= ay * STICK_X_DOMINANCE) return NavDir.LEFT
+            NavDir.RIGHT -> if (stickX >= STICK_EXIT && ax >= ay * STICK_X_DOMINANCE) return NavDir.RIGHT
             NavDir.NONE -> Unit
         }
-        if (ay < STICK_ENTER && ax < STICK_ENTER) return NavDir.NONE
-        return if (ay >= ax) {
-            if (stickY < 0f) NavDir.UP else NavDir.DOWN
-        } else {
-            if (stickX < 0f) NavDir.LEFT else NavDir.RIGHT
+        if (ay >= STICK_ENTER && ay >= ax) {
+            return if (stickY < 0f) NavDir.UP else NavDir.DOWN
         }
+        if (ax >= STICK_X_ENTER && ax > ay * STICK_X_DOMINANCE) {
+            return if (stickX < 0f) NavDir.LEFT else NavDir.RIGHT
+        }
+        return NavDir.NONE
     }
 
     private fun handleKeyDownOnMain(ctx: Context, code: Int) {
@@ -460,21 +472,21 @@ object RecentsOverlay {
             KeyEvent.KEYCODE_BUTTON_L2 -> {
                 val wasPressed = l2DigitalDown || l2AnalogDown
                 l2DigitalDown = true
-                if (!wasPressed) fireL2OnMain()
+                if (!wasPressed) fireL2OnMain(ctx)
             }
-            KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_SEARCH -> toggleImeOnMain()
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> fireL2OnMain(ctx)
+            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_SEARCH -> handleSearchToggleOnMain()
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                dispatchAction(ctx, RecentsActionId.PRIMARY)
-            }
-            KeyEvent.KEYCODE_BUTTON_X -> dispatchAction(ctx, RecentsActionId.CLOSE)
-            KeyEvent.KEYCODE_BUTTON_Y -> {
-                when (shownItems.getOrNull(selectedIndex)) {
-                    is RecentsItem.TaskItem -> dispatchAction(ctx, RecentsActionId.LOCK)
-                    is RecentsItem.AppItem -> dispatchAction(ctx, RecentsActionId.FAVORITE)
-                    null -> Unit
+                if (imeActive && shownItems.isEmpty() &&
+                    (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)
+                ) {
+                    closeImeOnMain()
+                } else {
+                    dispatchAction(ctx, RecentsActionId.PRIMARY)
                 }
             }
+            KeyEvent.KEYCODE_BUTTON_X -> dispatchAction(ctx, RecentsActionId.CLOSE)
             KeyEvent.KEYCODE_BUTTON_START -> dispatchAction(ctx, RecentsActionId.MOVE_OR_LAUNCH_OTHER)
             KeyEvent.KEYCODE_BUTTON_SELECT -> dispatchAction(ctx, RecentsActionId.APP_INFO)
             KeyEvent.KEYCODE_BUTTON_R2 -> {
@@ -482,7 +494,7 @@ object RecentsOverlay {
                 r2DigitalDown = true
                 if (!wasPressed) fireR2OnMain(ctx)
             }
-            KeyEvent.KEYCODE_BUTTON_THUMBR -> handleClearShortcutOnMain(ctx)
+            KeyEvent.KEYCODE_BUTTON_THUMBR -> fireR2OnMain(ctx)
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                 if (!wasPending) handleBackOnMain()
             }
@@ -578,11 +590,15 @@ object RecentsOverlay {
         updateControlsAndFooter()
     }
 
-    private fun fireL2OnMain() {
+    private fun fireL2OnMain(ctx: Context) {
         val now = android.os.SystemClock.uptimeMillis()
         if (now - l2LastFireAt < TRIGGER_DEBOUNCE_MS) return
         l2LastFireAt = now
-        toggleImeOnMain()
+        when (shownItems.getOrNull(selectedIndex)) {
+            is RecentsItem.TaskItem -> dispatchAction(ctx, RecentsActionId.LOCK)
+            is RecentsItem.AppItem -> dispatchAction(ctx, RecentsActionId.FAVORITE)
+            null -> Unit
+        }
     }
 
     private fun fireR2OnMain(ctx: Context) {
@@ -592,17 +608,23 @@ object RecentsOverlay {
         handleClearShortcutOnMain(ctx)
     }
 
-    private fun toggleImeOnMain() {
-        if (imeActive) closeImeOnMain() else openImeOnMain()
+    private fun handleSearchToggleOnMain() {
+        if (!imeActive) {
+            openImeOnMain()
+        } else {
+            if (searchQuery.isNotEmpty()) clearQueryOnMain()
+            closeImeOnMain()
+        }
     }
 
     private fun clearQueryOnMain() {
+        cancelClearConfirm()
         val ed = searchInput ?: return
         if (ed.text.isNotEmpty()) ed.text.clear()
     }
 
     private fun handleClearShortcutOnMain(ctx: Context) {
-        if (clearConfirmPending) {
+        if (clearConfirmPending && clearableCount() > 0) {
             cancelClearConfirm()
             triggerClearAll(ctx)
         } else if (clearableCount() > 0) {
@@ -612,6 +634,7 @@ object RecentsOverlay {
             buzz(ctx, false)
             updateControlsAndFooter()
         } else {
+            cancelClearConfirm()
             Feedback.show(ctx, FeedbackType.RECENTS, "Nothing to clear", false, overlayDisplay)
         }
     }
@@ -654,11 +677,52 @@ object RecentsOverlay {
         motionRepeatTask = null
     }
 
-    private fun cancelClearConfirm() {
+    private fun updateRightStickScroll(rz: Float) {
+        if (abs(rz) < RIGHT_STICK_DEADZONE) {
+            stopRightStickScroll()
+            return
+        }
+        rightStickY = rz
+        if (rightStickTask != null) return
+        scrollAnim?.cancel()
+        scrollAnim = null
+        scrollTargetY = null
+        val r = object : Runnable {
+            override fun run() {
+                if (!openFlag || abs(rightStickY) < RIGHT_STICK_DEADZONE) {
+                    stopRightStickScroll()
+                    return
+                }
+                val scroller = scrollView
+                if (scroller == null) {
+                    stopRightStickScroll()
+                    return
+                }
+                val mag = ((abs(rightStickY) - RIGHT_STICK_DEADZONE) / (1f - RIGHT_STICK_DEADZONE))
+                    .coerceIn(0f, 1f)
+                val density = scroller.resources.displayMetrics.density
+                val stepPx = (mag * (0.35f + 0.65f * mag) * RIGHT_STICK_MAX_DP_PER_TICK * density)
+                    .toInt()
+                    .coerceAtLeast(1)
+                scroller.scrollBy(0, if (rightStickY > 0f) stepPx else -stepPx)
+                main.postDelayed(this, RIGHT_STICK_TICK_MS)
+            }
+        }
+        rightStickTask = r
+        main.post(r)
+    }
+
+    private fun stopRightStickScroll() {
+        rightStickTask?.let { main.removeCallbacks(it) }
+        rightStickTask = null
+        rightStickY = 0f
+    }
+
+    private fun cancelClearConfirm(refresh: Boolean = true) {
         if (!clearConfirmPending) return
         clearConfirmPending = false
         main.removeCallbacks(clearConfirmTimeout)
-        updateControlsAndFooter()
+        if (refresh) updateControlsAndFooter()
     }
 
     private fun launchTargetDisplay(): Int =
@@ -745,7 +809,11 @@ object RecentsOverlay {
                     MotionEvent.ACTION_UP -> {
                         if (outsideDownValid && !inPanel) {
                             outsideDownValid = false
-                            dismiss()
+                            if (imeActive) {
+                                closeImeOnMain()
+                            } else {
+                                dismiss()
+                            }
                         }
                         outsideDownValid = false
                     }
@@ -860,11 +928,7 @@ object RecentsOverlay {
             minimumHeight = dp(wctx, 32)
             noFocus()
             setPadding(dp(wctx, 10), dp(wctx, 5), dp(wctx, 6), dp(wctx, 5))
-            setOnClickListener { openImeOnMain() }
-            setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_UP && !imeActive) openImeOnMain()
-                false
-            }
+            setOnClickListener { if (!imeActive) openImeOnMain() }
         }
         val searchIcon = ImageView(wctx).apply {
             setImageResource(R.drawable.ic_recents_search)
@@ -878,10 +942,18 @@ object RecentsOverlay {
         searchBox.addView(searchIcon)
 
         val edit = object : EditText(wctx) {
+            private var backDownConsumed = false
             override fun onKeyPreIme(keyCode: Int, event: KeyEvent?): Boolean {
-                if (keyCode == KeyEvent.KEYCODE_BACK && event?.action == KeyEvent.ACTION_UP && imeActive) {
-                    closeImeOnMain()
-                    return true
+                if (keyCode == KeyEvent.KEYCODE_BACK && event != null) {
+                    if (event.action == KeyEvent.ACTION_DOWN && imeActive) {
+                        backDownConsumed = true
+                        if (event.repeatCount == 0) closeImeOnMain()
+                        return true
+                    }
+                    if (event.action == KeyEvent.ACTION_UP && (imeActive || backDownConsumed)) {
+                        backDownConsumed = false
+                        return true
+                    }
                 }
                 return super.onKeyPreIme(keyCode, event)
             }
@@ -896,14 +968,11 @@ object RecentsOverlay {
             setPadding(0, 0, 0, 0)
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             noFocus()
-            setOnClickListener { openImeOnMain() }
-            setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_UP && !imeActive) openImeOnMain()
-                false
-            }
+            setOnClickListener { if (!imeActive) openImeOnMain() }
             doAfterTextChanged { editable ->
                 val q = editable?.toString() ?: ""
                 if (q != searchQuery) {
+                    cancelClearConfirm()
                     searchQuery = q
                     selectedIndex = 0
                     searchClearBtn?.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
@@ -914,7 +983,11 @@ object RecentsOverlay {
                 if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE ||
                     actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_UNSPECIFIED
                 ) {
-                    dispatchAction(app, RecentsActionId.PRIMARY)
+                    if (imeActive && shownItems.isEmpty()) {
+                        closeImeOnMain()
+                    } else {
+                        dispatchAction(app, RecentsActionId.PRIMARY)
+                    }
                     true
                 } else {
                     false
@@ -1177,7 +1250,7 @@ object RecentsOverlay {
             footerGlobalView = footerGlobal
             openFlag = true
             updateSearchStyle()
-            rebuildList(keepSelection = false)
+            rebuildList(keepSelection = false, useInitialSelection = true)
             scrim.requestFocus()
             buzz(app, true)
         }.onFailure {
@@ -1191,15 +1264,20 @@ object RecentsOverlay {
     private fun removeOnMain() {
         stopKeyRepeat()
         stopMotionRepeat()
+        stopRightStickScroll()
         scrollAnim?.cancel()
         scrollAnim = null
         scrollTargetY = null
         motionDir = NavDir.NONE
         l2DigitalDown = false
         l2AnalogDown = false
+        l2LastFireAt = 0L
         r2DigitalDown = false
         r2AnalogDown = false
+        r2LastFireAt = 0L
         imeActive = false
+        imeWasVisible = false
+        imeBottomInset = 0
         main.removeCallbacks(clearConfirmTimeout)
         clearConfirmPending = false
         val ed = searchInput
@@ -1207,8 +1285,12 @@ object RecentsOverlay {
         val manager = wm
         if (ed != null) {
             runCatching {
+                ed.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
                 ed.context.getSystemService(InputMethodManager::class.java)
                     ?.hideSoftInputFromWindow(ed.windowToken, 0)
+                ed.clearFocus()
+                ed.isFocusable = false
+                ed.isFocusableInTouchMode = false
             }
         }
         rootView = null
@@ -1254,6 +1336,7 @@ object RecentsOverlay {
     }
 
     private fun stepTab(delta: Int) {
+        cancelClearConfirm()
         activeTab = RecentsState.stepTab(activeTab, delta)
         selectedIndex = 0
         rebuildList(keepSelection = false)
@@ -1286,18 +1369,30 @@ object RecentsOverlay {
         )
     }
 
-    private fun rebuildList(keepSelection: Boolean) {
+    private fun rebuildList(keepSelection: Boolean, useInitialSelection: Boolean = false) {
         val container = listContainer ?: return
         val app = appCtx ?: return
         val wctx = container.context
 
+        val prevItems = shownItems
+        val prevIndex = selectedIndex
         shownItems = RecentsSearch.buildItems(allTasks, installedApps, usageScores, activeTab, searchQuery)
-        selectedIndex = if (shownItems.isEmpty()) {
-            0
-        } else if (keepSelection) {
-            selectedIndex.coerceIn(0, shownItems.lastIndex)
-        } else {
-            0
+        selectedIndex = when {
+            shownItems.isEmpty() -> 0
+            useInitialSelection -> RecentsState.initialSelectionIndex(
+                items = shownItems,
+                overlayDisplay = overlayDisplay,
+                hasQuery = searchQuery.isNotEmpty(),
+            )
+            else -> RecentsState.resolveSelectionIndex(
+                prevItems = prevItems,
+                prevIndex = prevIndex,
+                nextItems = shownItems,
+                keepSelection = keepSelection,
+            )
+        }
+        if (clearConfirmPending && clearableCount() == 0) {
+            cancelClearConfirm(refresh = false)
         }
 
         container.removeAllViews()
@@ -1338,7 +1433,7 @@ object RecentsOverlay {
             if (searchQuery.isBlank()) {
                 emptyBox.addView(
                     TextView(wctx).apply {
-                        text = "Press L2 or type to search installed apps"
+                        text = "Press Y or type to search installed apps"
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         typeface = PmdFonts.fredokaTypeface(wctx, 500)
                         setTextColor(pmd.base03Argb)
@@ -1670,8 +1765,11 @@ object RecentsOverlay {
 
     private fun handleFooterClick(app: Context, kind: RecentsFooterKind) {
         when (kind) {
-            RecentsFooterKind.TAB -> stepTab(1)
-            RecentsFooterKind.SEARCH -> toggleImeOnMain()
+            RecentsFooterKind.TAB -> {
+                cancelClearConfirm()
+                stepTab(1)
+            }
+            RecentsFooterKind.SEARCH -> handleSearchToggleOnMain()
             RecentsFooterKind.CLEAR -> handleClearShortcutOnMain(app)
             RecentsFooterKind.BACK -> handleBackOnMain()
             RecentsFooterKind.NAVIGATE -> Unit
@@ -1776,11 +1874,14 @@ object RecentsOverlay {
         buzz(ctx, false)
         rebuildList(keepSelection = true)
         Bg.post {
-            RecentsTasks.close(ctx, task)
+            val closed = RecentsTasks.close(ctx, task)
             val updated = RecentsTasks.query(ctx)
             LauncherActivity.refreshTasksIfLive(updated)
             val pkgs = Prefs.recentsLockedPackages(ctx)
             main.post {
+                if (!closed) {
+                    Toast.makeText(ctx, "Couldn't close ${task.label}", Toast.LENGTH_SHORT).show()
+                }
                 if (!openFlag || sessionSeq.get() != seq || mutateSeq.get() != mseq) return@post
                 allTasks = updated
                 lockedPkgs = pkgs
@@ -1810,11 +1911,14 @@ object RecentsOverlay {
         allTasks = allTasks.map { if (it.rootId == task.rootId) it.copy(display = target) else it }
         rebuildList(keepSelection = true)
         Bg.post {
-            RecentsTasks.move(ctx, task)
+            val moved = RecentsTasks.move(ctx, task) != null
             val updated = RecentsTasks.query(ctx)
             LauncherActivity.refreshTasksIfLive(updated)
             val pkgs = Prefs.recentsLockedPackages(ctx)
             main.post {
+                if (!moved) {
+                    Toast.makeText(ctx, "Couldn't move ${task.label}", Toast.LENGTH_SHORT).show()
+                }
                 if (!openFlag || sessionSeq.get() != seq || mutateSeq.get() != mseq) return@post
                 allTasks = updated
                 lockedPkgs = pkgs

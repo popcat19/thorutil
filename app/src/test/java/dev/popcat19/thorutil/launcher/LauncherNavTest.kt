@@ -65,6 +65,62 @@ class LauncherNavTest {
         assertEquals(4, LauncherNav.stepGrid(2, 5, 4, NavDir.DOWN, wrap = true))
         assertEquals(4, LauncherNav.stepGrid(4, 5, 4, NavDir.RIGHT, wrap = true))
         assertEquals(0, LauncherNav.stepGrid(4, 5, 4, NavDir.DOWN, wrap = true))
-        assertEquals(2, LauncherNav.stepGrid(2, 5, 4, NavDir.UP, wrap = true))
+        assertEquals(4, LauncherNav.stepGrid(2, 5, 4, NavDir.UP, wrap = true))
+        assertEquals(2, LauncherNav.stepGrid(2, 5, 4, NavDir.UP, wrap = false))
+    }
+
+    @Test
+    fun edgeCasesForEmptySingleAndNegativePaneDeltas() {
+        val empty = emptySet<BentoCard>()
+        assertEquals(BentoCard.ALL_APPS, LauncherNav.stepCard(BentoCard.ALL_APPS, NavDir.RIGHT, empty))
+        assertEquals(BentoCard.ALL_APPS, LauncherNav.stepPane(BentoCard.ALL_APPS, 1, empty))
+
+        val onlyApps = setOf(BentoCard.ALL_APPS)
+        assertEquals(BentoCard.ALL_APPS, LauncherNav.stepCard(BentoCard.ALL_APPS, NavDir.LEFT, onlyApps))
+        assertEquals(BentoCard.ALL_APPS, LauncherNav.stepCard(BentoCard.ALL_APPS, NavDir.DOWN, onlyApps))
+        assertEquals(BentoCard.ALL_APPS, LauncherNav.stepPane(BentoCard.ALL_APPS, -4, onlyApps))
+
+        val all = BentoCard.entries.toSet()
+        // Negative deltas beyond -3 wrap cleanly via Kotlin mod(3).
+        assertEquals(BentoCard.MEDIA, LauncherNav.stepPane(BentoCard.FAVORITES, -4, all))
+        assertEquals(BentoCard.ALL_APPS, LauncherNav.stepPane(BentoCard.FAVORITES, 4, all))
+        assertEquals(BentoCard.FAVORITES, LauncherNav.stepPane(BentoCard.FAVORITES, 0, all))
+
+        // Linear step wraps on fresh tap, clamps on repeat, handles count <= 1.
+        assertEquals(0, LauncherNav.stepLinear(0, 0, 1, wrap = true))
+        assertEquals(0, LauncherNav.stepLinear(0, 1, -1, wrap = true))
+        assertEquals(2, LauncherNav.stepLinear(0, 3, -1, wrap = true))
+        assertEquals(0, LauncherNav.stepLinear(0, 3, -1, wrap = false))
+        assertEquals(0, LauncherNav.stepLinear(2, 3, 1, wrap = true))
+        assertEquals(2, LauncherNav.stepLinear(2, 3, 1, wrap = false))
+    }
+
+    @Test
+    fun remapSelectionIndexFollowsIdentityAndClampsOnRemoval() {
+        val old = listOf("a", "b", "c")
+        // Reordered: "b" moved to index 0 -> follows "b"
+        assertEquals(0, LauncherNav.remapSelectionIndex(old, 1, listOf("b", "a", "c")) { it })
+        // Removed middle item "b" -> clamps to index 1 ("c")
+        assertEquals(1, LauncherNav.remapSelectionIndex(old, 1, listOf("a", "c")) { it })
+        // Removed last item "c" -> clamps to new lastIndex 1 ("b")
+        assertEquals(1, LauncherNav.remapSelectionIndex(old, 2, listOf("a", "b")) { it })
+        // Empty new list -> 0
+        assertEquals(0, LauncherNav.remapSelectionIndex(old, 1, emptyList<String>()) { it })
+    }
+
+    @Test
+    fun resolveStickDirRespectsHatAndHysteresis() {
+        // Hat overrides stick
+        assertEquals(NavDir.LEFT, LauncherNav.resolveStickDir(-1f, 0f, 0.9f, 0f, null))
+        // Deadzone entry >= 0.55
+        assertEquals(null, LauncherNav.resolveStickDir(0f, 0f, 0.40f, 0.20f, null))
+        assertEquals(NavDir.RIGHT, LauncherNav.resolveStickDir(0f, 0f, 0.60f, 0.20f, null))
+        // Hold hysteresis stays latched at 0.35 and releases below 0.30
+        assertEquals(NavDir.RIGHT, LauncherNav.resolveStickDir(0f, 0f, 0.35f, 0.20f, NavDir.RIGHT))
+        assertEquals(null, LauncherNav.resolveStickDir(0f, 0f, 0.25f, 0.10f, NavDir.RIGHT))
+        // Diagonal 0.7f dominance preserves prior axis
+        assertEquals(NavDir.DOWN, LauncherNav.resolveStickDir(0f, 0f, 0.60f, 0.50f, NavDir.DOWN))
+        // Dominant orthogonal axis switches direction
+        assertEquals(NavDir.RIGHT, LauncherNav.resolveStickDir(0f, 0f, 0.85f, 0.35f, NavDir.DOWN))
     }
 }

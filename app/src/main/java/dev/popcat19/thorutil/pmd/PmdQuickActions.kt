@@ -60,8 +60,8 @@ data class PmdQuickAction(
     val onTrigger: () -> Unit,
 )
 
-// Per-card quick-action registry bound by active expanded cards (e.g. X=Apply, Y=Defaults/Reset)
-// so both gamepad face keys and clickable footer glyph chips dispatch the same handlers.
+// Per-card quick-action registry bound by active expanded cards (e.g. X=Toggle, Y=Defaults/Reset, Start=Apply)
+// so both gamepad face/menu keys and clickable footer glyph chips dispatch the same handlers.
 class PmdQuickActionRegistry {
     private val map = mutableStateMapOf<SettingsCardId, List<PmdQuickAction>>()
 
