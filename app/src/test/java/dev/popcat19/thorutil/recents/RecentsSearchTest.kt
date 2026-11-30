@@ -157,4 +157,124 @@ RootTask id=1954 bounds=[1328,693][1892,1010] displayId=0 userId=0
         assertEquals(1952, tasks[0].rootId)
         assertEquals("com.mixplorer", tasks[0].pkg)
     }
+
+    @Test
+    fun recentsStateResolvesTaskControlsForNormalLockedAndScreenLocked() {
+        val topTask = RecentsItem.TaskItem(task(1, AynActions.TOP, "com.top.a", "TopApp", visible = true))
+
+        val normal = RecentsState.resolveControls(
+            selected = topTask,
+            activeTab = RecentsTab.TOP,
+            overlayDisplay = AynActions.TOP,
+            lockedDisplay = null,
+            lockedPkgs = emptySet(),
+            favoritePkgs = emptySet(),
+            clearableCount = 2,
+            clearConfirmPending = false,
+            imeActive = false,
+            hasQuery = false,
+            dualPane = true,
+        )
+        assertEquals(RecentsButtonTone.CTA, normal.primary?.tone)
+        assertEquals("Switch", normal.primary?.label)
+        assertEquals(4, normal.secondary.size)
+        assertEquals(RecentsButtonTone.STANDARD, normal.secondary[0].tone)
+        assertEquals("Lock app", normal.secondary[0].label)
+        assertEquals("Move to Bottom", normal.secondary[1].label)
+        assertEquals("App info", normal.secondary[2].label)
+        assertEquals(RecentsButtonTone.DANGER, normal.secondary[3].tone)
+        assertEquals(RecentsButtonTone.DANGER, normal.clearAll.tone)
+        assertEquals("Clear 2", normal.clearAll.label)
+        assertEquals(listOf(RecentsFooterKind.NAVIGATE, RecentsFooterKind.BACK), normal.footerFocused.map { it.kind })
+        assertEquals(listOf(RecentsFooterKind.TAB, RecentsFooterKind.SEARCH), normal.footerGlobal.map { it.kind })
+
+        val appLocked = RecentsState.resolveControls(
+            selected = topTask,
+            activeTab = RecentsTab.TOP,
+            overlayDisplay = AynActions.TOP,
+            lockedDisplay = null,
+            lockedPkgs = setOf("com.top.a"),
+            favoritePkgs = emptySet(),
+            clearableCount = 0,
+            clearConfirmPending = false,
+            imeActive = false,
+            hasQuery = false,
+            dualPane = false,
+        )
+        assertEquals(RecentsButtonTone.ACTIVE, appLocked.secondary[0].tone)
+        assertEquals("Unlock app", appLocked.secondary[0].label)
+        assertEquals(RecentsButtonTone.DISABLED, appLocked.secondary[3].tone)
+        assertEquals(false, appLocked.secondary[3].enabled)
+        assertEquals(RecentsButtonTone.DISABLED, appLocked.clearAll.tone)
+
+        val screenLocked = RecentsState.resolveControls(
+            selected = topTask,
+            activeTab = RecentsTab.TOP,
+            overlayDisplay = AynActions.BOTTOM,
+            lockedDisplay = AynActions.TOP,
+            lockedPkgs = emptySet(),
+            favoritePkgs = emptySet(),
+            clearableCount = 0,
+            clearConfirmPending = false,
+            imeActive = false,
+            hasQuery = false,
+            dualPane = true,
+        )
+        assertEquals(RecentsButtonTone.DISABLED, screenLocked.primary?.tone)
+        assertEquals(RecentsButtonTone.DISABLED, screenLocked.secondary[1].tone)
+        assertEquals(RecentsButtonTone.DISABLED, screenLocked.secondary[3].tone)
+    }
+
+    @Test
+    fun recentsStateResolvesAppControlsConfirmAndBackPrecedence() {
+        val appItem = RecentsItem.AppItem(app("com.foo.bar", "Foo"))
+        val model = RecentsState.resolveControls(
+            selected = appItem,
+            activeTab = RecentsTab.BOTTOM,
+            overlayDisplay = AynActions.TOP,
+            lockedDisplay = null,
+            lockedPkgs = emptySet(),
+            favoritePkgs = setOf("com.foo.bar"),
+            clearableCount = 3,
+            clearConfirmPending = true,
+            imeActive = false,
+            hasQuery = true,
+            dualPane = true,
+        )
+        assertEquals("Launch on Bottom", model.primary?.label)
+        assertEquals("Unfavorite", model.secondary[0].label)
+        assertEquals(RecentsButtonTone.ACTIVE, model.secondary[0].tone)
+        assertEquals("Launch on Top", model.secondary[1].label)
+        assertEquals(RecentsButtonTone.CONFIRM, model.clearAll.tone)
+        assertEquals("Confirm clear 3", model.clearAll.label)
+        assertEquals(listOf(RecentsFooterKind.CLEAR, RecentsFooterKind.BACK), model.footerFocused.map { it.kind })
+        assertTrue(model.footerGlobal.isEmpty())
+
+        assertEquals(
+            RecentsBackOutcome.CANCEL_CLEAR_CONFIRM,
+            RecentsState.resolveBack(clearConfirmPending = true, imeActive = true, hasQuery = true),
+        )
+        assertEquals(
+            RecentsBackOutcome.EXIT_IME,
+            RecentsState.resolveBack(clearConfirmPending = false, imeActive = true, hasQuery = true),
+        )
+        assertEquals(
+            RecentsBackOutcome.CLEAR_QUERY,
+            RecentsState.resolveBack(clearConfirmPending = false, imeActive = false, hasQuery = true),
+        )
+        assertEquals(
+            RecentsBackOutcome.DISMISS,
+            RecentsState.resolveBack(clearConfirmPending = false, imeActive = false, hasQuery = false),
+        )
+    }
+
+    @Test
+    fun recentsStateStepsTabsAndIndicesWithWrapAndRepeatClamp() {
+        assertEquals(RecentsTab.BOTTOM, RecentsState.stepTab(RecentsTab.TOP, 1))
+        assertEquals(RecentsTab.ALL, RecentsState.stepTab(RecentsTab.TOP, -1))
+        assertEquals(2, RecentsState.stepIndex(0, 3, -1, wrap = true))
+        assertEquals(0, RecentsState.stepIndex(0, 3, -1, wrap = false))
+        assertEquals(0, RecentsState.stepIndex(2, 3, 1, wrap = true))
+        assertEquals(2, RecentsState.stepIndex(2, 3, 1, wrap = false))
+    }
 }

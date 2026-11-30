@@ -27,14 +27,15 @@ enum class PromptGlyph(
     DPAD("D-pad", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
     START("Start", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
     SELECT("Select", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
-    L2L3("L2/L3", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
-    R2R3("R2/R3", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
+    L2L3("L2", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
+    R2R3("R2", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
 }
 
 data class ActionPrompt(
     val glyph: PromptGlyph,
     val label: String,
     val muted: Boolean = false,
+    val danger: Boolean = false,
     val accentColor: Int? = null,
 )
 
@@ -45,19 +46,24 @@ object RecentsPrompts {
         compact: Boolean = false,
         palette: PmdPalette? = null,
         muted: Boolean = false,
+        danger: Boolean = false,
+        inverted: Boolean = false,
     ): TextView {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
-        val size = dp(if (compact) 17 else 19)
+        val size = dp(if (compact) 17 else 18)
         val fill = when {
             palette == null -> glyph.fillColor
+            inverted -> palette.base00Argb
             muted && glyph.face -> palette.base03Argb
             muted -> palette.base00Argb
+            danger && glyph.face -> palette.base07Argb
             glyph.face -> palette.base06Argb
             else -> palette.base02Argb
         }
         val fg = when {
             palette == null -> glyph.textColor
+            inverted -> if (danger) palette.base07Argb else palette.base06Argb
             muted && glyph.face -> palette.base00Argb
             muted -> palette.base03Argb
             glyph.face -> palette.base00Argb
@@ -71,8 +77,8 @@ object RecentsPrompts {
             setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
                 when {
-                    glyph.face -> if (compact) 10f else 11f
-                    else -> if (compact) 9.5f else 10f
+                    glyph.face -> if (compact) 9.5f else 10f
+                    else -> if (compact) 9f else 10f
                 },
             )
             setTextColor(fg)
@@ -90,7 +96,7 @@ object RecentsPrompts {
                     cornerRadius = dp(if (palette != null) 8 else 5).toFloat()
                     if (palette == null) {
                         setStroke(max(1, dp(1)), 0x38FFFFFF)
-                    } else if (muted) {
+                    } else if (muted && !inverted) {
                         setStroke(dp(2), palette.base03Argb)
                     }
                 }
@@ -108,9 +114,11 @@ object RecentsPrompts {
     fun buildPromptChip(ctx: Context, prompt: ActionPrompt, palette: PmdPalette? = null): LinearLayout {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
+        val isDanger = prompt.danger || (palette != null && prompt.accentColor == palette.base07Argb)
         val labelColor = when {
             palette != null && prompt.muted -> palette.base03Argb
             prompt.accentColor != null -> prompt.accentColor
+            palette != null && prompt.danger -> palette.base07Argb
             palette != null -> palette.base05Argb
             else -> 0xDCE2E8F0.toInt()
         }
@@ -119,12 +127,22 @@ object RecentsPrompts {
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = false
             isFocusableInTouchMode = false
+            minimumHeight = dp(26)
+            setPadding(dp(4), dp(3), dp(4), dp(3))
             alpha = if (palette == null && prompt.muted) 0.45f else 1f
-            addView(buildGlyphBadge(ctx, prompt.glyph, palette = palette, muted = prompt.muted))
+            addView(
+                buildGlyphBadge(
+                    ctx,
+                    prompt.glyph,
+                    palette = palette,
+                    muted = prompt.muted,
+                    danger = isDanger,
+                ),
+            )
             addView(
                 TextView(ctx).apply {
                     text = prompt.label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     setTextColor(labelColor)
                     typeface = PmdFonts.fredokaTypeface(ctx, 500)
                     maxLines = 1

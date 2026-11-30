@@ -1,0 +1,304 @@
+package dev.popcat19.thorutil.recents
+
+import dev.popcat19.thorutil.ayn.AynActions
+
+enum class RecentsActionId {
+    PRIMARY,
+    CLOSE,
+    LOCK,
+    FAVORITE,
+    MOVE_OR_LAUNCH_OTHER,
+    APP_INFO,
+    CLEAR_ALL,
+}
+
+enum class RecentsButtonTone {
+    STANDARD,
+    CTA,
+    ACTIVE,
+    DANGER,
+    CONFIRM,
+    DISABLED,
+}
+
+data class RecentsAction(
+    val id: RecentsActionId,
+    val glyph: PromptGlyph,
+    val label: String,
+    val compactLabel: String,
+    val tone: RecentsButtonTone,
+    val enabled: Boolean = true,
+)
+
+enum class RecentsFooterKind {
+    NAVIGATE,
+    CLEAR,
+    TAB,
+    SEARCH,
+    BACK,
+}
+
+data class RecentsFooterItem(
+    val kind: RecentsFooterKind,
+    val glyph: PromptGlyph,
+    val label: String,
+    val muted: Boolean = false,
+    val danger: Boolean = false,
+)
+
+enum class RecentsBackOutcome {
+    CANCEL_CLEAR_CONFIRM,
+    EXIT_IME,
+    CLEAR_QUERY,
+    DISMISS,
+}
+
+data class RecentsControlsModel(
+    val primary: RecentsAction?,
+    val secondary: List<RecentsAction>,
+    val clearAll: RecentsAction,
+    val footerFocused: List<RecentsFooterItem>,
+    val footerGlobal: List<RecentsFooterItem>,
+)
+
+// Pure state and control resolver for RecentsOverlay (shared by dual-pane and single-pane layouts).
+object RecentsState {
+    fun launchTargetDisplay(tab: RecentsTab, overlayDisplay: Int): Int = when (tab) {
+        RecentsTab.TOP -> AynActions.TOP
+        RecentsTab.BOTTOM -> AynActions.BOTTOM
+        RecentsTab.ALL -> overlayDisplay
+    }
+
+    fun otherDisplay(display: Int): Int =
+        if (display == AynActions.BOTTOM) AynActions.TOP else AynActions.BOTTOM
+
+    fun screenName(display: Int): String =
+        if (display == AynActions.BOTTOM) "Bottom" else "Top"
+
+    fun screenShort(display: Int): String =
+        if (display == AynActions.BOTTOM) "Bot" else "Top"
+
+    fun stepTab(current: RecentsTab, delta: Int): RecentsTab {
+        val tabs = RecentsTab.entries
+        return tabs[(tabs.indexOf(current) + delta).mod(tabs.size)]
+    }
+
+    fun stepIndex(current: Int, count: Int, delta: Int, wrap: Boolean): Int {
+        if (count <= 1) return 0
+        val clamped = current.coerceIn(0, count - 1)
+        return if (wrap) {
+            (clamped + delta).mod(count)
+        } else {
+            (clamped + delta).coerceIn(0, count - 1)
+        }
+    }
+
+    fun resolveBack(
+        clearConfirmPending: Boolean,
+        imeActive: Boolean,
+        hasQuery: Boolean,
+    ): RecentsBackOutcome = when {
+        clearConfirmPending -> RecentsBackOutcome.CANCEL_CLEAR_CONFIRM
+        imeActive -> RecentsBackOutcome.EXIT_IME
+        hasQuery -> RecentsBackOutcome.CLEAR_QUERY
+        else -> RecentsBackOutcome.DISMISS
+    }
+
+    fun resolveControls(
+        selected: RecentsItem?,
+        activeTab: RecentsTab,
+        overlayDisplay: Int,
+        lockedDisplay: Int?,
+        lockedPkgs: Set<String>,
+        favoritePkgs: Set<String>,
+        clearableCount: Int,
+        clearConfirmPending: Boolean,
+        imeActive: Boolean,
+        hasQuery: Boolean,
+        dualPane: Boolean,
+    ): RecentsControlsModel {
+        val primary: RecentsAction?
+        val secondary: List<RecentsAction>
+
+        when (selected) {
+            is RecentsItem.TaskItem -> {
+                val task = selected.task
+                val onLocked = lockedDisplay != null && task.display == lockedDisplay
+                val appLocked = task.pkg in lockedPkgs
+                val moveBlocked = lockedDisplay != null
+                val closeBlocked = appLocked || onLocked
+                val targetName = screenName(otherDisplay(task.display))
+                val targetShort = screenShort(otherDisplay(task.display))
+                primary = RecentsAction(
+                    id = RecentsActionId.PRIMARY,
+                    glyph = PromptGlyph.A,
+                    label = "Switch",
+                    compactLabel = "Switch",
+                    tone = if (onLocked) RecentsButtonTone.DISABLED else RecentsButtonTone.CTA,
+                    enabled = !onLocked,
+                )
+                secondary = listOf(
+                    RecentsAction(
+                        id = RecentsActionId.LOCK,
+                        glyph = PromptGlyph.Y,
+                        label = if (appLocked) "Unlock app" else "Lock app",
+                        compactLabel = if (appLocked) "Unlock" else "Lock",
+                        tone = if (appLocked) RecentsButtonTone.ACTIVE else RecentsButtonTone.STANDARD,
+                        enabled = true,
+                    ),
+                    RecentsAction(
+                        id = RecentsActionId.MOVE_OR_LAUNCH_OTHER,
+                        glyph = PromptGlyph.START,
+                        label = "Move to $targetName",
+                        compactLabel = "To $targetShort",
+                        tone = if (moveBlocked) RecentsButtonTone.DISABLED else RecentsButtonTone.STANDARD,
+                        enabled = !moveBlocked,
+                    ),
+                    RecentsAction(
+                        id = RecentsActionId.APP_INFO,
+                        glyph = PromptGlyph.SELECT,
+                        label = "App info",
+                        compactLabel = "Info",
+                        tone = RecentsButtonTone.STANDARD,
+                        enabled = true,
+                    ),
+                    RecentsAction(
+                        id = RecentsActionId.CLOSE,
+                        glyph = PromptGlyph.X,
+                        label = "Close app",
+                        compactLabel = "Close",
+                        tone = if (closeBlocked) RecentsButtonTone.DISABLED else RecentsButtonTone.DANGER,
+                        enabled = !closeBlocked,
+                    ),
+                )
+            }
+            is RecentsItem.AppItem -> {
+                val primaryDisp = launchTargetDisplay(activeTab, overlayDisplay)
+                val otherDisp = otherDisplay(primaryDisp)
+                val primaryName = screenName(primaryDisp)
+                val otherName = screenName(otherDisp)
+                val primaryShort = screenShort(primaryDisp)
+                val otherShort = screenShort(otherDisp)
+                val primaryBlocked = lockedDisplay == primaryDisp
+                val otherBlocked = lockedDisplay == otherDisp
+                val isFav = selected.pkg in favoritePkgs
+                primary = RecentsAction(
+                    id = RecentsActionId.PRIMARY,
+                    glyph = PromptGlyph.A,
+                    label = "Launch on $primaryName",
+                    compactLabel = "Open $primaryShort",
+                    tone = if (primaryBlocked) RecentsButtonTone.DISABLED else RecentsButtonTone.CTA,
+                    enabled = !primaryBlocked,
+                )
+                secondary = listOf(
+                    RecentsAction(
+                        id = RecentsActionId.FAVORITE,
+                        glyph = PromptGlyph.Y,
+                        label = if (isFav) "Unfavorite" else "Favorite",
+                        compactLabel = if (isFav) "Unfav" else "Fav",
+                        tone = if (isFav) RecentsButtonTone.ACTIVE else RecentsButtonTone.STANDARD,
+                        enabled = true,
+                    ),
+                    RecentsAction(
+                        id = RecentsActionId.MOVE_OR_LAUNCH_OTHER,
+                        glyph = PromptGlyph.START,
+                        label = "Launch on $otherName",
+                        compactLabel = "On $otherShort",
+                        tone = if (otherBlocked) RecentsButtonTone.DISABLED else RecentsButtonTone.STANDARD,
+                        enabled = !otherBlocked,
+                    ),
+                    RecentsAction(
+                        id = RecentsActionId.APP_INFO,
+                        glyph = PromptGlyph.SELECT,
+                        label = "App info",
+                        compactLabel = "Info",
+                        tone = RecentsButtonTone.STANDARD,
+                        enabled = true,
+                    ),
+                )
+            }
+            null -> {
+                primary = null
+                secondary = emptyList()
+            }
+        }
+
+        val clearAll = when {
+            clearConfirmPending -> RecentsAction(
+                id = RecentsActionId.CLEAR_ALL,
+                glyph = PromptGlyph.R2R3,
+                label = "Confirm clear $clearableCount",
+                compactLabel = "Confirm $clearableCount",
+                tone = RecentsButtonTone.CONFIRM,
+                enabled = true,
+            )
+            clearableCount > 0 -> RecentsAction(
+                id = RecentsActionId.CLEAR_ALL,
+                glyph = PromptGlyph.R2R3,
+                label = "Clear $clearableCount",
+                compactLabel = "Clear $clearableCount",
+                tone = RecentsButtonTone.DANGER,
+                enabled = true,
+            )
+            else -> RecentsAction(
+                id = RecentsActionId.CLEAR_ALL,
+                glyph = PromptGlyph.R2R3,
+                label = "Clear all",
+                compactLabel = "Clear",
+                tone = RecentsButtonTone.DISABLED,
+                enabled = false,
+            )
+        }
+
+        val backLabel = when {
+            clearConfirmPending -> "Cancel"
+            imeActive -> "Hide KB"
+            hasQuery -> "Clear"
+            else -> "Back"
+        }
+
+        val footerFocused = if (clearConfirmPending) {
+            listOf(
+                RecentsFooterItem(
+                    kind = RecentsFooterKind.CLEAR,
+                    glyph = PromptGlyph.R2R3,
+                    label = "Confirm clear $clearableCount",
+                    danger = true,
+                ),
+                RecentsFooterItem(
+                    kind = RecentsFooterKind.BACK,
+                    glyph = PromptGlyph.B,
+                    label = "Cancel",
+                ),
+            )
+        } else {
+            buildList {
+                if (dualPane && selected != null) {
+                    add(RecentsFooterItem(RecentsFooterKind.NAVIGATE, PromptGlyph.DPAD, "Select"))
+                }
+                add(RecentsFooterItem(RecentsFooterKind.BACK, PromptGlyph.B, backLabel))
+            }
+        }
+
+        val footerGlobal = if (clearConfirmPending) {
+            emptyList()
+        } else {
+            listOf(
+                RecentsFooterItem(RecentsFooterKind.TAB, PromptGlyph.L1R1, "Tab"),
+                RecentsFooterItem(
+                    kind = RecentsFooterKind.SEARCH,
+                    glyph = PromptGlyph.L2L3,
+                    label = if (imeActive) "Hide KB" else "Search",
+                ),
+            )
+        }
+
+        return RecentsControlsModel(
+            primary = primary,
+            secondary = secondary,
+            clearAll = clearAll,
+            footerFocused = footerFocused,
+            footerGlobal = footerGlobal,
+        )
+    }
+}
