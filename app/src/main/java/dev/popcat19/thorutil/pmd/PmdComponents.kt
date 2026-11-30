@@ -85,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.PinMode
+import dev.popcat19.thorutil.diag.DiagDomain
+import dev.popcat19.thorutil.diag.DiagLog
 
 // Canonical PMD numeric tokens: stroke, spacing, radius, font.
 object PmdDimen {
@@ -803,7 +805,13 @@ fun PmdTextField(
     fun hideIme() {
         keyboardController?.hide()
         val imm = ctx.getSystemService(InputMethodManager::class.java)
-        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+        val ok = imm?.hideSoftInputFromWindow(view.windowToken, 0)
+        DiagLog.log(
+            "settings",
+            DiagDomain.IME,
+            "textfield_hide_ime",
+            mapOf("placeholder" to placeholder, "immOk" to ok, "imeVis" to imeVisible),
+        )
     }
 
     fun startEditing() {
@@ -811,6 +819,12 @@ fun PmdTextField(
         imeWasVisible = false
         imeOpenedAtMs = SystemClock.uptimeMillis()
         editing = true
+        DiagLog.log(
+            "settings",
+            DiagDomain.IME,
+            "textfield_start_edit",
+            mapOf("placeholder" to placeholder, "pin" to PinMode.current(ctx.applicationContext).label),
+        )
         onEditingChange?.invoke(true, false)
     }
 
@@ -819,6 +833,12 @@ fun PmdTextField(
         editing = false
         inputHadFocus = false
         imeWasVisible = false
+        DiagLog.log(
+            "settings",
+            DiagDomain.IME,
+            "textfield_finish_edit",
+            mapOf("placeholder" to placeholder, "restoreShell" to restoreShell),
+        )
         hideIme()
         onEditingChange?.invoke(false, restoreShell)
         if (restoreShell && focusableShell && allowFocus && enabled) {
@@ -831,6 +851,19 @@ fun PmdTextField(
     }
 
     LaunchedEffect(imeVisible, editing) {
+        if (editing) {
+            DiagLog.log(
+                "settings",
+                DiagDomain.IME,
+                "textfield_insets",
+                mapOf(
+                    "placeholder" to placeholder,
+                    "imeVis" to imeVisible,
+                    "wasVis" to imeWasVisible,
+                    "ageMs" to (SystemClock.uptimeMillis() - imeOpenedAtMs),
+                ),
+            )
+        }
         if (!editing) {
             imeWasVisible = false
         } else if (imeVisible) {
@@ -883,20 +916,32 @@ fun PmdTextField(
                 if (editing) {
                     keyboardController?.show()
                     imm?.restartInput(view)
-                    imm?.showSoftInput(view, 0)
+                    val shown = imm?.showSoftInput(view, 0)
                     view.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+                    DiagLog.log(
+                        "settings",
+                        DiagDomain.IME,
+                        "textfield_show_ime",
+                        mapOf("pass" to "initial", "immOk" to shown, "hasFocus" to view.hasFocus()),
+                    )
                 }
             }
             val app = ctx.applicationContext
             if (PinMode.current(app) != PinMode.OFF) {
                 Bg.post {
-                    PinMode.rebindIme(app)
+                    val rebound = PinMode.rebindIme(app)
                     view.postDelayed({
                         if (editing) {
                             keyboardController?.show()
                             imm?.restartInput(view)
-                            imm?.showSoftInput(view, 0)
+                            val shown = imm?.showSoftInput(view, 0)
                             view.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+                            DiagLog.log(
+                                "settings",
+                                DiagDomain.IME,
+                                "textfield_show_ime",
+                                mapOf("pass" to "rebind", "rebound" to rebound, "immOk" to shown),
+                            )
                         }
                     }, 90L)
                 }

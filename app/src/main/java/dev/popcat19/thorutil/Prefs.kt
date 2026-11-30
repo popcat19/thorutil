@@ -65,6 +65,7 @@ object Prefs {
     private const val PMD_HUE_MODE = "pmd_hue_mode" // "m3" or "manual"
     private const val PMD_HUE_DEG = "pmd_hue_deg"
     private const val PMD_DARK = "pmd_dark"
+    private const val DIAG_TELEMETRY = "diag_telemetry"
 
     // Board soak (xo-therm) curve: flat quiet 20% through idle/light loads (<=48 °C),
     // progressive ramp through medium (54-60 °C) and heavy gaming (66-72 °C).
@@ -304,4 +305,7 @@ object Prefs {
 
     fun pmdDark(ctx: Context): Boolean = sp(ctx).getBoolean(PMD_DARK, true)
     fun setPmdDark(ctx: Context, dark: Boolean) = sp(ctx).edit().putBoolean(PMD_DARK, dark).apply()
+
+    fun diagTelemetry(ctx: Context): Boolean = sp(ctx).getBoolean(DIAG_TELEMETRY, false)
+    fun setDiagTelemetry(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(DIAG_TELEMETRY, v).apply()
 }

@@ -54,6 +54,7 @@ enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: Strin
 
     AUTOLAUNCH(SettingsPane.TOOLS, 0, "Boot & BG"),
     EXPORT(SettingsPane.TOOLS, 1, "Config"),
+    DIAG(SettingsPane.TOOLS, 2, "Diagnostics"),
 }
 
 // Pure stratified parent-card traversal for the horizontal Niri bento settings strip.

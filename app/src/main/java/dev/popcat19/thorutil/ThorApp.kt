@@ -17,6 +17,7 @@ class ThorApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        dev.popcat19.thorutil.diag.DiagLog.init(this)
         Shizuku.addBinderReceivedListenerSticky(onBinder)
         Shizuku.addBinderDeadListener(onBinderDead)
         Shizuku.addRequestPermissionResultListener(onPermission)

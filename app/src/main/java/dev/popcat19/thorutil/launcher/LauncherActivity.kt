@@ -44,6 +44,8 @@ import dev.popcat19.thorutil.PinMode
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.diag.DiagDomain
+import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
@@ -500,6 +502,12 @@ open class LauncherActivity : Activity() {
                     if (event?.action == KeyEvent.ACTION_DOWN) {
                         if (imeActive || imeUp) {
                             consumedBackDown = true
+                            DiagLog.log(
+                                "home",
+                                DiagDomain.IME,
+                                "pre_ime_back",
+                                mapOf("disp" to display, "action" to "DOWN", "imeActive" to imeActive, "imeUp" to imeUp),
+                            )
                             if (event.repeatCount == 0) dismissIme()
                             return true
                         }
@@ -655,7 +663,23 @@ open class LauncherActivity : Activity() {
         rootView.setOnClickListener { if (imeActive || imeUp) dismissIme() }
         rootView.setOnApplyWindowInsetsListener { v, insets ->
             val vis = insets.isVisible(android.view.WindowInsets.Type.ime())
+            val prevUp = imeUp
             imeUp = vis
+            if (vis != prevUp || imeActive) {
+                DiagLog.log(
+                    "home",
+                    DiagDomain.IME,
+                    "ime_insets",
+                    mapOf(
+                        "disp" to display,
+                        "vis" to vis,
+                        "prev" to prevUp,
+                        "imeActive" to imeActive,
+                        "wasVis" to imeWasVisible,
+                        "ageMs" to (android.os.SystemClock.uptimeMillis() - imeOpenedAt),
+                    ),
+                )
+            }
             if (vis) {
                 imeWasVisible = true
             } else if (imeWasVisible && imeActive &&
@@ -673,6 +697,18 @@ open class LauncherActivity : Activity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val (leftColW, midColW, rightColW) = computeColumnMetrics()
+        DiagLog.log(
+            "home",
+            DiagDomain.LAYOUT,
+            "config_change",
+            mapOf(
+                "disp" to display,
+                "wDp" to newConfig.screenWidthDp,
+                "hDp" to newConfig.screenHeightDp,
+                "cols" to "$leftColW/$midColW/$rightColW",
+                "card" to selectedCard.name,
+            ),
+        )
         val colGap = dp(COL_GAP_DP)
         (leftPane.layoutParams as? LinearLayout.LayoutParams)?.apply {
             width = leftColW
@@ -814,6 +850,20 @@ open class LauncherActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        DiagLog.log(
+            "home",
+            DiagDomain.LAYOUT,
+            "window_focus",
+            mapOf(
+                "disp" to display,
+                "hasFocus" to hasFocus,
+                "nav" to navLevel.name,
+                "card" to selectedCard.name,
+                "imeActive" to imeActive,
+                "imeUp" to imeUp,
+                "menu" to menuShowing,
+            ),
+        )
         if (!hasFocus) {
             stopKeyRepeat()
             stopStickRepeat()
@@ -952,6 +1002,19 @@ open class LauncherActivity : Activity() {
             )
             if (animRunning && stripScrollTargetX == targetX) return@post
             if (!animRunning && stripScroll.scrollX == targetX) return@post
+            DiagLog.log(
+                "home",
+                DiagDomain.LAYOUT,
+                "strip_scroll",
+                mapOf(
+                    "disp" to display,
+                    "card" to selectedCard.name,
+                    "from" to stripScroll.scrollX,
+                    "to" to targetX,
+                    "max" to maxScroll,
+                    "vp" to viewW,
+                ),
+            )
             stripScrollAnim?.cancel()
             stripScrollTargetX = targetX
             if (allowMotion()) {
@@ -2128,42 +2191,64 @@ open class LauncherActivity : Activity() {
         val seq = ++imeShowSeq
         search.isFocusable = true
         search.isFocusableInTouchMode = true
-        search.requestFocus()
+        val focused = search.requestFocus()
         search.setSelection(search.text.length)
         updateSearchStyle()
         updateFooter()
+        val pinMode = PinMode.current(applicationContext)
+        DiagLog.log(
+            "home",
+            DiagDomain.IME,
+            "show_ime_start",
+            mapOf("disp" to display, "seq" to seq, "focused" to focused, "pin" to pinMode.label),
+        )
 
-        fun showNow() {
+        fun showNow(pass: String) {
             if (!imeActive || imeShowSeq != seq) return
             if (!search.hasFocus()) search.requestFocus()
             ime().restartInput(search)
             // Explicit flag 0 (not SHOW_IMPLICIT) ensures soft IME appears even with gamepad/hard-keyboard present.
-            ime().showSoftInput(search, 0)
+            val shown = ime().showSoftInput(search, 0)
             search.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+            DiagLog.log(
+                "home",
+                DiagDomain.IME,
+                "show_ime_call",
+                mapOf("disp" to display, "seq" to seq, "pass" to pass, "immOk" to shown, "hasFocus" to search.hasFocus()),
+            )
         }
 
-        search.post { showNow() }
+        search.post { showNow("initial") }
         // Rebind Odin's cached mImeInputTargetForSecond so pinned-screen IME never routes to a stale background window.
         val app = applicationContext
-        if (PinMode.current(app) != PinMode.OFF) {
+        if (pinMode != PinMode.OFF) {
             Bg.post {
-                PinMode.rebindIme(app)
-                mediaHandler.postDelayed({ showNow() }, 80L)
+                val rebound = PinMode.rebindIme(app)
+                DiagLog.log("home", DiagDomain.IME, "rebind_ime", mapOf("disp" to display, "seq" to seq, "ok" to rebound))
+                mediaHandler.postDelayed({ showNow("rebind") }, 80L)
             }
         }
     }
 
     private fun dismissIme() {
+        val wasActive = imeActive
+        val wasUp = imeUp
         imeActive = false
         imeWasVisible = false
         imeShowSeq++
-        ime().hideSoftInputFromWindow(search.windowToken, 0)
+        val immOk = ime().hideSoftInputFromWindow(search.windowToken, 0)
         search.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
         search.clearFocus()
         search.noFocus()
         rootView.requestFocus()
         updateSearchStyle()
         updateFooter()
+        DiagLog.log(
+            "home",
+            DiagDomain.IME,
+            "dismiss_ime",
+            mapOf("disp" to display, "wasActive" to wasActive, "wasUp" to wasUp, "immOk" to immOk),
+        )
     }
 
     private fun triggerCurrentItem() {
@@ -2676,7 +2761,25 @@ open class LauncherActivity : Activity() {
             if (isConsumedNavKey(code)) return true
             return super.dispatchKeyEvent(e)
         }
-        if (e.action == KeyEvent.ACTION_DOWN && handleKeyDown(code, e)) return true
+        if (e.action == KeyEvent.ACTION_DOWN && handleKeyDown(code, e)) {
+            if (e.repeatCount == 0) {
+                DiagLog.log(
+                    "home",
+                    DiagDomain.INPUT,
+                    "key_down",
+                    mapOf(
+                        "disp" to display,
+                        "key" to KeyEvent.keyCodeToString(code),
+                        "nav" to navLevel.name,
+                        "card" to selectedCard.name,
+                        "idx" to innerIdx(selectedCard),
+                        "imeActive" to imeActive,
+                        "menu" to menuShowing,
+                    ),
+                )
+            }
+            return true
+        }
         return super.dispatchKeyEvent(e)
     }
 

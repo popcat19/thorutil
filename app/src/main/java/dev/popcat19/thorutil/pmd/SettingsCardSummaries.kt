@@ -20,6 +20,7 @@ import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.RotationMode
 import dev.popcat19.thorutil.VolumeLink
 import dev.popcat19.thorutil.ayn.AynService
+import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.launcher.LauncherSwitch
 import dev.popcat19.thorutil.recents.PromptGlyph
@@ -260,6 +261,19 @@ object SettingsCardSummaries {
             badges = listOf(PmdSummaryBadge("${Export.Section.entries.size} sections")),
             peek = "Backup or restore ThorUtil preferences as JSON",
         )
+        SettingsCardId.DIAG -> {
+            val on = Prefs.diagTelemetry(ctx)
+            val stats = DiagLog.stats(ctx)
+            PmdCardSummary(
+                title = "Diagnostics",
+                badges = listOf(PmdSummaryBadge(if (on) "ON" else "OFF")),
+                peek = if (on) {
+                    "Logging IME, input & layout · ${stats.eventCount} events"
+                } else {
+                    "Opt-in debug telemetry (JSONL + ThorDiag)"
+                },
+            )
+        }
     }
 
     // Contextual quick actions bound to the currently focused card in CARDS mode
@@ -468,5 +482,18 @@ object SettingsCardSummaries {
             }
         }
         SettingsCardId.EXPORT -> emptyList()
+        SettingsCardId.DIAG -> {
+            val on = Prefs.diagTelemetry(ctx)
+            listOf(
+                PmdQuickAction(PromptGlyph.X, if (on) "Log off" else "Log on") {
+                    DiagLog.setEnabled(ctx, !on)
+                    deps.onBumpPrefs()
+                },
+                PmdQuickAction(PromptGlyph.Y, "Snapshot", enabled = on) {
+                    DiagLog.logSnapshot(ctx, "settings", "quick_action")
+                    deps.onBumpPrefs()
+                },
+            )
+        }
     }
 }

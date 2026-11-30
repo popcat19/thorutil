@@ -37,6 +37,8 @@ import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.Rotation
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.diag.DiagDomain
+import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
 import dev.popcat19.thorutil.launcher.LauncherActions
@@ -198,6 +200,12 @@ object RecentsOverlay {
                     Bg.post { AynActions.releaseFocusLockOverride(app) }
                     return@post
                 }
+                DiagLog.log(
+                    "recents",
+                    DiagDomain.STATE,
+                    "open",
+                    mapOf("disp" to targetDisplay, "tasks" to tasks.size, "locked" to pkgs.size),
+                )
                 showOnMain(app, targetDisplay, tasks, pkgs, favs, quickScores)
             }
             // Load installed apps and weekly usage stats asynchronously so opening has zero added latency.
@@ -213,9 +221,19 @@ object RecentsOverlay {
     }
 
     fun dismiss(releaseInput: Boolean = true) {
+        val wasOpen = openFlag
+        val wasIme = imeActive
         sessionSeq.incrementAndGet()
         openFlag = false
         imeActive = false
+        if (wasOpen) {
+            DiagLog.log(
+                "recents",
+                DiagDomain.STATE,
+                "dismiss",
+                mapOf("disp" to overlayDisplay, "wasIme" to wasIme, "releaseInput" to releaseInput),
+            )
+        }
         val app = lastAppCtx
         if (Looper.myLooper() == Looper.getMainLooper()) {
             removeOnMain()
@@ -502,7 +520,19 @@ object RecentsOverlay {
     }
 
     private fun handleBackOnMain() {
-        when (RecentsState.resolveBack(clearConfirmPending, imeActive, searchQuery.isNotEmpty())) {
+        val outcome = RecentsState.resolveBack(clearConfirmPending, imeActive, searchQuery.isNotEmpty())
+        DiagLog.log(
+            "recents",
+            DiagDomain.INPUT,
+            "back",
+            mapOf(
+                "outcome" to outcome.name,
+                "imeActive" to imeActive,
+                "clearConfirm" to clearConfirmPending,
+                "qLen" to searchQuery.length,
+            ),
+        )
+        when (outcome) {
             RecentsBackOutcome.CANCEL_CLEAR_CONFIRM -> cancelClearConfirm()
             RecentsBackOutcome.EXIT_IME -> closeImeOnMain()
             RecentsBackOutcome.CLEAR_QUERY -> clearQueryOnMain()
@@ -511,6 +541,12 @@ object RecentsOverlay {
     }
 
     private fun dispatchAction(ctx: Context, id: RecentsActionId) {
+        DiagLog.log(
+            "recents",
+            DiagDomain.INPUT,
+            "action",
+            mapOf("id" to id.name, "tab" to activeTab.name, "sel" to selectedIndex, "items" to shownItems.size),
+        )
         if (id == RecentsActionId.CLEAR_ALL) {
             handleClearShortcutOnMain(ctx)
             return
@@ -545,28 +581,42 @@ object RecentsOverlay {
         val seq = ++imeShowSeq
         ed.isFocusable = true
         ed.isFocusableInTouchMode = true
-        ed.requestFocus()
+        val focused = ed.requestFocus()
         ed.setSelection(ed.text.length)
         updateSearchStyle()
         updateControlsAndFooter()
+        val pinMode = PinMode.current(app)
+        DiagLog.log(
+            "recents",
+            DiagDomain.IME,
+            "open_ime_start",
+            mapOf("disp" to overlayDisplay, "seq" to seq, "focused" to focused, "pin" to pinMode.label),
+        )
 
-        fun showNow() {
+        fun showNow(pass: String) {
             if (!openFlag || !imeActive || imeShowSeq != seq) return
             val cur = searchInput ?: return
             if (!cur.hasFocus()) cur.requestFocus()
             val imm = cur.context.getSystemService(InputMethodManager::class.java)
             imm?.restartInput(cur)
             // Explicit flag 0 (not SHOW_IMPLICIT) ensures soft IME appears even with gamepad/hard-keyboard present.
-            imm?.showSoftInput(cur, 0)
+            val shown = imm?.showSoftInput(cur, 0)
             cur.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+            DiagLog.log(
+                "recents",
+                DiagDomain.IME,
+                "open_ime_call",
+                mapOf("disp" to overlayDisplay, "seq" to seq, "pass" to pass, "immOk" to shown, "hasFocus" to cur.hasFocus()),
+            )
         }
 
-        ed.post { showNow() }
+        ed.post { showNow("initial") }
         // Rebind Odin's cached mImeInputTargetForSecond so pinned-screen IME never routes to a stale background window.
-        if (PinMode.current(app) != PinMode.OFF) {
+        if (pinMode != PinMode.OFF) {
             Bg.post {
-                PinMode.rebindIme(app)
-                main.postDelayed({ showNow() }, 80L)
+                val rebound = PinMode.rebindIme(app)
+                DiagLog.log("recents", DiagDomain.IME, "rebind_ime", mapOf("disp" to overlayDisplay, "seq" to seq, "ok" to rebound))
+                main.postDelayed({ showNow("rebind") }, 80L)
             }
         }
     }
@@ -574,12 +624,14 @@ object RecentsOverlay {
     private fun closeImeOnMain() {
         val ed = searchInput
         val root = rootView
+        val wasActive = imeActive
         imeActive = false
         imeWasVisible = false
         imeShowSeq++
+        var immOk: Boolean? = null
         if (ed != null) {
             val imm = ed.context.getSystemService(InputMethodManager::class.java)
-            imm?.hideSoftInputFromWindow(ed.windowToken, 0)
+            immOk = imm?.hideSoftInputFromWindow(ed.windowToken, 0)
             ed.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
             ed.clearFocus()
             ed.isFocusable = false
@@ -588,6 +640,12 @@ object RecentsOverlay {
         root?.requestFocus()
         updateSearchStyle()
         updateControlsAndFooter()
+        DiagLog.log(
+            "recents",
+            DiagDomain.IME,
+            "close_ime",
+            mapOf("disp" to overlayDisplay, "wasActive" to wasActive, "immOk" to immOk),
+        )
     }
 
     private fun fireL2OnMain(ctx: Context) {
@@ -836,6 +894,22 @@ object RecentsOverlay {
             setOnApplyWindowInsetsListener { v, insets ->
                 val vis = insets.isVisible(android.view.WindowInsets.Type.ime())
                 val bottom = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                if (bottom != imeBottomInset || imeActive) {
+                    DiagLog.log(
+                        "recents",
+                        DiagDomain.IME,
+                        "ime_insets",
+                        mapOf(
+                            "disp" to overlayDisplay,
+                            "vis" to vis,
+                            "bottom" to bottom,
+                            "prevBottom" to imeBottomInset,
+                            "imeActive" to imeActive,
+                            "wasVis" to imeWasVisible,
+                            "ageMs" to (android.os.SystemClock.uptimeMillis() - imeOpenedAt),
+                        ),
+                    )
+                }
                 if (bottom != imeBottomInset) {
                     imeBottomInset = bottom
                     v.setPadding(0, 0, 0, bottom)
@@ -947,6 +1021,12 @@ object RecentsOverlay {
                 if (keyCode == KeyEvent.KEYCODE_BACK && event != null) {
                     if (event.action == KeyEvent.ACTION_DOWN && imeActive) {
                         backDownConsumed = true
+                        DiagLog.log(
+                            "recents",
+                            DiagDomain.IME,
+                            "pre_ime_back",
+                            mapOf("disp" to overlayDisplay, "action" to "DOWN", "imeActive" to imeActive),
+                        )
                         if (event.repeatCount == 0) closeImeOnMain()
                         return true
                     }
@@ -1806,6 +1886,19 @@ object RecentsOverlay {
             }
             if (animRunning && scrollTargetY == target) return@post
             if (!animRunning && scroller.scrollY == target) return@post
+            DiagLog.log(
+                "recents",
+                DiagDomain.LAYOUT,
+                "list_scroll",
+                mapOf(
+                    "sel" to selectedIndex,
+                    "rows" to rowHolders.size,
+                    "from" to scroller.scrollY,
+                    "to" to target,
+                    "max" to maxScroll,
+                    "vp" to scroller.height,
+                ),
+            )
             scrollAnim?.cancel()
             scrollTargetY = target
             if (allowMotion) {

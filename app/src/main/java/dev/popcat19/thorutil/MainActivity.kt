@@ -74,6 +74,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.ayn.AynCard
+import dev.popcat19.thorutil.diag.DiagCard
+import dev.popcat19.thorutil.diag.DiagDomain
+import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.FeedbackCard
 import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherCard
@@ -154,6 +157,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        DiagLog.log(
+            "settings",
+            DiagDomain.LAYOUT,
+            "window_focus",
+            mapOf("hasFocus" to hasFocus, "nav" to navLevel.value.name, "card" to selectedCard.value.name),
+        )
         if (!hasFocus) {
             stopKeyRepeat()
             stopStickRepeat()
@@ -234,6 +243,8 @@ class MainActivity : ComponentActivity() {
                     manualHue = manualHue,
                     dark = dark,
                     onSelectCard = { card, enter ->
+                        val prevCard = selectedCard.value
+                        val prevNav = navLevel.value
                         selectedCard.value = card
                         if (enter) {
                             navLevel.value = SettingsNavLevel.INSIDE
@@ -241,21 +252,48 @@ class MainActivity : ComponentActivity() {
                         } else {
                             navLevel.value = SettingsNavLevel.CARDS
                         }
+                        DiagLog.log(
+                            "settings",
+                            DiagDomain.INPUT,
+                            "select_card",
+                            mapOf(
+                                "from" to prevCard.name,
+                                "to" to card.name,
+                                "prevNav" to prevNav.name,
+                                "nav" to navLevel.value.name,
+                                "enter" to enter,
+                            ),
+                        )
                     },
                     onSelectPane = { pane ->
                         val first = SettingsNav.cardsInPane(pane, activeCards).firstOrNull() ?: return@SettingsBentoScreen
                         drainSubBack()
+                        val prevCard = selectedCard.value
                         selectedCard.value = first
                         navLevel.value = SettingsNavLevel.CARDS
                         exitCardSignal.intValue++
+                        DiagLog.log(
+                            "settings",
+                            DiagDomain.INPUT,
+                            "select_pane",
+                            mapOf("pane" to pane.name, "from" to prevCard.name, "to" to first.name),
+                        )
                     },
                     onStepPane = { delta ->
                         drainSubBack()
-                        selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, activeCards)
+                        val prevCard = selectedCard.value
+                        val nextCard = SettingsNav.stepPane(prevCard, delta, activeCards)
+                        selectedCard.value = nextCard
                         if (navLevel.value == SettingsNavLevel.INSIDE) {
                             navLevel.value = SettingsNavLevel.CARDS
                             exitCardSignal.intValue++
                         }
+                        DiagLog.log(
+                            "settings",
+                            DiagDomain.INPUT,
+                            "step_pane",
+                            mapOf("delta" to delta, "from" to prevCard.name, "to" to nextCard.name),
+                        )
                     },
                     onExperimentalShellChange = { enabled ->
                         experimentalShell = enabled
@@ -367,8 +405,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun drainSubBack() {
+        var count = 0
         while (subBackRegistry.consume()) {
-            // Drain any active text field or slider sub-editor before leaving the card.
+            count++
+        }
+        if (count > 0) {
+            DiagLog.log(
+                "settings",
+                DiagDomain.INPUT,
+                "drain_sub_back",
+                mapOf("count" to count, "card" to selectedCard.value.name),
+            )
         }
     }
 
@@ -425,11 +472,19 @@ class MainActivity : ComponentActivity() {
                 stopStickRepeat()
                 drainSubBack()
                 val delta = if (code == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
-                selectedCard.value = SettingsNav.stepPane(selectedCard.value, delta, visibleCards)
+                val prevCard = selectedCard.value
+                val nextCard = SettingsNav.stepPane(prevCard, delta, visibleCards)
+                selectedCard.value = nextCard
                 if (navLevel.value == SettingsNavLevel.INSIDE) {
                     navLevel.value = SettingsNavLevel.CARDS
                     exitCardSignal.intValue++
                 }
+                DiagLog.log(
+                    "settings",
+                    DiagDomain.INPUT,
+                    "key_pane",
+                    mapOf("key" to KeyEvent.keyCodeToString(code), "from" to prevCard.name, "to" to nextCard.name),
+                )
             }
             return true
         }
@@ -441,11 +496,23 @@ class MainActivity : ComponentActivity() {
                 if (isDown && event.repeatCount == 0) {
                     stopKeyRepeat()
                     stopStickRepeat()
-                    if (!subBackRegistry.consume()) {
+                    val consumedSub = subBackRegistry.consume()
+                    if (!consumedSub) {
                         navLevel.value = SettingsNavLevel.CARDS
                         exitCardSignal.intValue++
                     }
                     swallowedUpKeyCode = code
+                    DiagLog.log(
+                        "settings",
+                        DiagDomain.INPUT,
+                        "key_back",
+                        mapOf(
+                            "key" to KeyEvent.keyCodeToString(code),
+                            "card" to selectedCard.value.name,
+                            "subBack" to consumedSub,
+                            "nav" to navLevel.value.name,
+                        ),
+                    )
                 }
             }
             return true
@@ -461,13 +528,30 @@ class MainActivity : ComponentActivity() {
             }
             if (quickGlyph != null) {
                 if (isDown && event.repeatCount == 0) {
-                    quickActionDispatch?.invoke(quickGlyph)
+                    val handled = quickActionDispatch?.invoke(quickGlyph) ?: false
+                    DiagLog.log(
+                        "settings",
+                        DiagDomain.INPUT,
+                        "quick_action",
+                        mapOf(
+                            "glyph" to quickGlyph.name,
+                            "card" to selectedCard.value.name,
+                            "nav" to navLevel.value.name,
+                            "handled" to handled,
+                        ),
+                    )
                 }
                 return true
             }
             if (code == KeyEvent.KEYCODE_BUTTON_SELECT) {
                 if (isDown && event.repeatCount == 0) {
-                    globalSelectDispatch?.invoke()
+                    val handled = globalSelectDispatch?.invoke() ?: false
+                    DiagLog.log(
+                        "settings",
+                        DiagDomain.INPUT,
+                        "global_select",
+                        mapOf("card" to selectedCard.value.name, "handled" to handled),
+                    )
                 }
                 return true
             }
@@ -483,8 +567,16 @@ class MainActivity : ComponentActivity() {
             }
             if (dir != null) {
                 if (isDown && event.repeatCount == 0) {
-                    selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = true)
+                    val prev = selectedCard.value
+                    val next = SettingsNav.stepCard(prev, dir, visibleCards, wrap = true)
+                    selectedCard.value = next
                     startKeyRepeat(code, dir)
+                    DiagLog.log(
+                        "settings",
+                        DiagDomain.INPUT,
+                        "step_card",
+                        mapOf("src" to "dpad", "dir" to dir.name, "from" to prev.name, "to" to next.name),
+                    )
                 }
                 return true
             }
@@ -499,6 +591,12 @@ class MainActivity : ComponentActivity() {
                     navLevel.value = SettingsNavLevel.INSIDE
                     enterCardSignal.intValue++
                     swallowedUpKeyCode = code
+                    DiagLog.log(
+                        "settings",
+                        DiagDomain.INPUT,
+                        "enter_card",
+                        mapOf("key" to KeyEvent.keyCodeToString(code), "card" to selectedCard.value.name),
+                    )
                 }
                 return true
             }
@@ -768,6 +866,18 @@ private fun SettingsBentoScreen(
             margin = lookaheadPadPx.toInt(),
         )
         if (stripScroll.value == targetX) return@LaunchedEffect
+        DiagLog.log(
+            "settings",
+            DiagDomain.LAYOUT,
+            "strip_scroll",
+            mapOf(
+                "pane" to selectedCard.pane.name,
+                "from" to stripScroll.value,
+                "to" to targetX,
+                "max" to stripScroll.maxValue,
+                "vp" to stripViewportWidth,
+            ),
+        )
         if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
         else stripScroll.scrollTo(targetX)
     }
@@ -791,6 +901,21 @@ private fun SettingsBentoScreen(
             margin = lookaheadPadPx.toInt(),
         )
         if (paneScroll.value == targetY) return@LaunchedEffect
+        DiagLog.log(
+            "settings",
+            DiagDomain.LAYOUT,
+            "pane_scroll",
+            mapOf(
+                "card" to selectedCard.name,
+                "nav" to navLevel.name,
+                "from" to paneScroll.value,
+                "to" to targetY,
+                "max" to paneScroll.maxValue,
+                "cardY" to cardY,
+                "cardH" to cardH,
+                "vpH" to viewportH,
+            ),
+        )
         if (allowMotion) paneScroll.animateScrollTo(targetY, tween(durationMillis = 160))
         else paneScroll.scrollTo(targetY)
     }
@@ -1012,6 +1137,7 @@ private fun SettingsBentoScreen(
                                                             onSyncExperimentalShell()
                                                             onReloadTheme()
                                                         },
+                                                        onBumpPrefs = { prefsEpoch++ },
                                                         onInheritM3Change = onInheritM3Change,
                                                         onManualHueChange = onManualHueChange,
                                                         onDarkChange = onDarkChange,
@@ -1158,6 +1284,7 @@ private fun CardSlot(
     onDismissPending: () -> Unit,
     onExperimentalShellChange: (Boolean) -> Unit,
     onImported: () -> Unit,
+    onBumpPrefs: () -> Unit,
     onInheritM3Change: (Boolean) -> Unit,
     onManualHueChange: (Int) -> Unit,
     onDarkChange: (Boolean) -> Unit,
@@ -1281,5 +1408,6 @@ private fun CardSlot(
         SettingsCardId.FEEDBACK -> FeedbackCard(prefsEpoch)
         SettingsCardId.AUTOLAUNCH -> AutoLaunchCard(prefsEpoch)
         SettingsCardId.EXPORT -> ExportCard(picked = exportPicked, onImported = onImported)
+        SettingsCardId.DIAG -> DiagCard(prefsEpoch = prefsEpoch, uiActive = uiActive, onBumpPrefs = onBumpPrefs)
     }
 }
