@@ -3,6 +3,7 @@ package dev.popcat19.thorutil
 import android.app.Application
 import android.content.pm.PackageManager
 import android.util.Log
+import dev.popcat19.thorutil.audio.AppVolumeController
 import rikka.shizuku.Shizuku
 
 // Starts daemons whenever Shizuku becomes usable: at boot once Shizuku's own
@@ -10,7 +11,10 @@ import rikka.shizuku.Shizuku
 // ShizukuProvider wakes this process when the server comes up.
 class ThorApp : Application() {
     private val onBinder = Shizuku.OnBinderReceivedListener { kick("binder") }
-    private val onBinderDead = Shizuku.OnBinderDeadListener { Priv.onShizukuDead() }
+    private val onBinderDead = Shizuku.OnBinderDeadListener {
+        Priv.onShizukuDead()
+        AppVolumeController.onShizukuDead()
+    }
     private val onPermission = Shizuku.OnRequestPermissionResultListener { _, result ->
         if (result == PackageManager.PERMISSION_GRANTED) kick("granted")
     }
@@ -25,11 +29,15 @@ class ThorApp : Application() {
     }
 
     private fun kick(why: String) {
-        if (!Prefs.daemonOnBoot(this) && !Prefs.fanManaged(this) && !Prefs.perfAdaptive(this)) return
+        val wantAudio = Prefs.appVolumeEnabled(this) || Prefs.multiSound(this)
+        if (!Prefs.daemonOnBoot(this) && !Prefs.fanManaged(this) && !Prefs.perfAdaptive(this) && !wantAudio) return
         Bg.post {
             if (!Priv.shizukuReady()) {
                 Log.i(TAG, "$why: shizuku not ready")
                 return@post
+            }
+            if (wantAudio) {
+                AppVolumeController.sync(this, force = true)
             }
             if (Prefs.daemonOnBoot(this) && !Daemon.state().running) {
                 Log.i(TAG, "$why: start daemon -> ${Daemon.start(this)}")

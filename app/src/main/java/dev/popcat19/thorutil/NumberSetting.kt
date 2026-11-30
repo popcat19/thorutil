@@ -216,7 +216,7 @@ fun NumberSetting(
 }
 
 @Composable
-private fun PmdFlatSlider(
+internal fun PmdFlatSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     step: Float,

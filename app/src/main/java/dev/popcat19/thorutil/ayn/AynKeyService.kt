@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.Prefs
+import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.recents.RecentsOverlay
 import java.util.concurrent.atomic.AtomicBoolean
@@ -43,6 +44,9 @@ class AynKeyService : AccessibilityService() {
     private var backAt = 0L
     private val pendingBrightness = AtomicInteger(0)
     private val brightnessBusy = AtomicBoolean(false)
+    private val pendingAppVol = AtomicInteger(0)
+    private val appVolBusy = AtomicBoolean(false)
+    private val appVolRepeatFlag = AtomicBoolean(false)
     private val main = Handler(Looper.getMainLooper())
     private val deviceFlags = SparseIntArray()
     private val inputListener = object : InputManager.InputDeviceListener {
@@ -52,6 +56,8 @@ class AynKeyService : AccessibilityService() {
     }
     private var repeatCode = 0
     private var repeatTask: Runnable? = null
+    private var homeVolRepeatCode = 0
+    private var homeVolRepeatTask: Runnable? = null
 
     private val brightnessDrain: Runnable = object : Runnable {
         override fun run() {
@@ -76,6 +82,33 @@ class AynKeyService : AccessibilityService() {
         pendingBrightness.addAndGet(if (action == AynAction.BRIGHTNESS_UP) 1 else -1)
         if (brightnessBusy.compareAndSet(false, true)) {
             worker.post(brightnessDrain)
+        }
+    }
+
+    private val appVolDrain: Runnable = object : Runnable {
+        override fun run() {
+            try {
+                while (true) {
+                    val delta = pendingAppVol.getAndSet(0)
+                    if (delta == 0) break
+                    val rep = appVolRepeatFlag.getAndSet(false)
+                    AppVolumeController.stepFocusedApp(applicationContext, delta, fromRepeat = rep)
+                }
+            } finally {
+                appVolBusy.set(false)
+                if (pendingAppVol.get() != 0 && appVolBusy.compareAndSet(false, true)) {
+                    worker.post(this)
+                }
+            }
+        }
+    }
+
+    private fun queueAppVol(delta: Int, fromRepeat: Boolean = false) {
+        if (fromRepeat && (appVolBusy.get() || pendingAppVol.get() != 0)) return
+        if (fromRepeat) appVolRepeatFlag.set(true)
+        pendingAppVol.addAndGet(delta)
+        if (appVolBusy.compareAndSet(false, true)) {
+            worker.post(appVolDrain)
         }
     }
 
@@ -150,6 +183,27 @@ class AynKeyService : AccessibilityService() {
         repeatCode = 0
     }
 
+    private fun startHomeVolRepeat(code: Int, delta: Int) {
+        stopHomeVolRepeat()
+        homeVolRepeatCode = code
+        val task = object : Runnable {
+            override fun run() {
+                if (!homeHeld) return stopHomeVolRepeat()
+                homeAt = android.os.SystemClock.uptimeMillis()
+                queueAppVol(delta, fromRepeat = true)
+                main.postDelayed(this, APP_VOL_REPEAT_MS)
+            }
+        }
+        homeVolRepeatTask = task
+        main.postDelayed(task, REPEAT_DELAY_MS)
+    }
+
+    private fun stopHomeVolRepeat() {
+        homeVolRepeatTask?.let { main.removeCallbacks(it) }
+        homeVolRepeatTask = null
+        homeVolRepeatCode = 0
+    }
+
     override fun onCreate() {
         super.onCreate()
         thread = HandlerThread("ayn-actions").apply { start() }
@@ -159,6 +213,10 @@ class AynKeyService : AccessibilityService() {
 
     override fun onServiceConnected() {
         Feedback.a11y = this
+        val app = applicationContext
+        if (Prefs.appVolumeEnabled(app) || Prefs.multiSound(app)) {
+            Bg.post { AppVolumeController.sync(app) }
+        }
     }
 
     override fun onDestroy() {
@@ -172,7 +230,9 @@ class AynKeyService : AccessibilityService() {
         pendingScopeCode = 0
         pendingBackScopeCode = 0
         stopRepeat()
+        stopHomeVolRepeat()
         pendingBrightness.set(0)
+        pendingAppVol.set(0)
         RecentsOverlay.dismiss()
         if (AynActions.lockedDisplay() != null) {
             val app = applicationContext
@@ -195,6 +255,7 @@ class AynKeyService : AccessibilityService() {
         if (homeHeld && now - homeAt > MOD_STALE_MS) {
             homeHeld = false
             homeCombo = true
+            stopHomeVolRepeat()
         }
         if (backHeld && now - backAt > MOD_STALE_MS) {
             backHeld = false
@@ -234,6 +295,7 @@ class AynKeyService : AccessibilityService() {
                 }
                 KeyEvent.ACTION_UP -> {
                     homeHeld = false
+                    stopHomeVolRepeat()
                     flushPendingHomeScope()
                     if (!homeCombo) {
                         if (dbl) {
@@ -309,6 +371,22 @@ class AynKeyService : AccessibilityService() {
             }
         }
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && homeHeld) {
+            if ((code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+                Prefs.appVolumeEnabled(applicationContext) &&
+                Prefs.appVolumeHomeVol(applicationContext)
+            ) {
+                main.removeCallbacks(homeSingleRun)
+                main.removeCallbacks(homeScopeSingleRun)
+                pendingScopeCode = 0
+                homeTapPending = false
+                homeCombo = true
+                homeAt = now
+                swallowed.add(code)
+                val delta = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
+                queueAppVol(delta, fromRepeat = false)
+                startHomeVolRepeat(code, delta)
+                return true
+            }
             val scoped = Prefs.aynScopedShoulders(applicationContext)
             if (scoped && code == KeyEvent.KEYCODE_BUTTON_THUMBL) {
                 main.removeCallbacks(homeSingleRun)
@@ -403,6 +481,7 @@ class AynKeyService : AccessibilityService() {
             if (e.action == KeyEvent.ACTION_UP) {
                 swallowed.remove(code)
                 if (code == repeatCode) stopRepeat()
+                if (code == homeVolRepeatCode) stopHomeVolRepeat()
                 RecentsOverlay.onKeyUp(code)
             }
             return true
@@ -442,6 +521,7 @@ class AynKeyService : AccessibilityService() {
         const val GPIO_VENDOR = 0x0001
         const val REPEAT_DELAY_MS = 280L
         const val REPEAT_MS = 65L
+        const val APP_VOL_REPEAT_MS = 120L
         const val DOUBLE_TAP_MS = 260L
         const val HOLD_MS = 450L
         const val SCOPE_DOUBLE_MS = 280L

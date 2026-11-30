@@ -29,6 +29,7 @@ enum class PromptGlyph(
     SELECT("Select", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
     L2L3("L2", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
     R2R3("R2", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
+    VOL("Vol", false, 0xFF2B3342.toInt(), 0xFFF1F5F9.toInt()),
 }
 
 data class ActionPrompt(

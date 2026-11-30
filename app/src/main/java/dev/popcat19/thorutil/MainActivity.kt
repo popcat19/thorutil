@@ -1360,7 +1360,7 @@ private fun CardSlot(
         SettingsCardId.ROTATION -> RotationCard(prefsEpoch)
         SettingsCardId.PIP -> PipCard(prefsEpoch)
         SettingsCardId.DENSITY -> DensityCard(prefsEpoch)
-        SettingsCardId.VOLUME -> VolumeCard(prefsEpoch)
+        SettingsCardId.VOLUME -> VolumeCard(prefsEpoch, uiActive)
         SettingsCardId.AYN -> AynCard(prefsEpoch, uiActive)
         SettingsCardId.MOUSE -> MouseCard(prefsEpoch, uiActive)
         SettingsCardId.MOUSE_MAP -> {

@@ -180,6 +180,9 @@ fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
         AynBinds.HOME.forEach { (code, d) ->
             Text("Home + ${AynBinds.label(code)} → Home on ${if (d == AynActions.BOTTOM) "bottom" else "top"}", style = MaterialTheme.typography.bodySmall)
         }
+        if (Prefs.appVolumeEnabled(ctx) && Prefs.appVolumeHomeVol(ctx)) {
+            Text("Home + VOLUME_UP/DOWN → Focused app volume (10%)", style = MaterialTheme.typography.bodySmall)
+        }
         if (homeDoubleRecents) {
             Text("Home 2x → Recents toggle", style = MaterialTheme.typography.bodySmall)
         }

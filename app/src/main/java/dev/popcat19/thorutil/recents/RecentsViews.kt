@@ -2,22 +2,29 @@ package dev.popcat19.thorutil.recents
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.popcat19.thorutil.R
+import dev.popcat19.thorutil.audio.AppVolumeCodec
+import dev.popcat19.thorutil.audio.AppVolumeEntry
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
+import kotlin.math.roundToInt
 
 internal data class RecentsTabViews(
     val container: LinearLayout,
@@ -29,7 +36,125 @@ internal data class RecentsTabViews(
 internal data class RecentsRowHolder(
     val root: LinearLayout,
     val title: TextView,
+    val volBadge: TextView,
 )
+
+internal data class RecentsVolumeViews(
+    val container: LinearLayout,
+    val bar: PmdVolumeSeekView,
+    val pctLabel: TextView,
+    val muteBtn: TextView,
+)
+
+// Flat PMD touch-draggable volume bar (6dp pill rail + 4x16dp handle, 5% snap steps).
+internal class PmdVolumeSeekView(
+    ctx: Context,
+    private val pmd: PmdPalette,
+    private val onPercent: (Int) -> Unit,
+) : View(ctx) {
+    private val railPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pmd.base02Argb }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pmd.base06Argb }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pmd.base06Argb }
+    private val rect = RectF()
+    private val density = ctx.resources.displayMetrics.density
+    private var percent = 100
+    private var muted = false
+    private var dragging = false
+
+    init {
+        isFocusable = false
+        isFocusableInTouchMode = false
+        defaultFocusHighlightEnabled = false
+    }
+
+    fun setVolume(pct: Int, isMuted: Boolean) {
+        val clamped = pct.coerceIn(0, 100)
+        if (percent == clamped && muted == isMuted) return
+        percent = clamped
+        muted = isMuted
+        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val minH = (26f * density).roundToInt()
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = resolveSize(minH, heightMeasureSpec)
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val handleW = 4f * density
+        val handleH = 16f * density
+        val railH = 6f * density
+        val railR = railH * 0.5f
+        val cy = height * 0.5f
+        val left = paddingLeft.toFloat()
+        val right = (width - paddingRight).toFloat().coerceAtLeast(left + handleW)
+        val usable = (right - left - handleW).coerceAtLeast(1f)
+        val frac = (if (muted) 0 else percent) / 100f
+        val handleLeft = left + frac * usable
+
+        rect.set(left, cy - railH * 0.5f, right, cy + railH * 0.5f)
+        canvas.drawRoundRect(rect, railR, railR, railPaint)
+
+        val activeColor = when {
+            muted -> pmd.base07Argb
+            dragging -> pmd.base07Argb
+            else -> pmd.base06Argb
+        }
+        fillPaint.color = activeColor
+        handlePaint.color = activeColor
+
+        if (frac > 0f) {
+            val fillRight = (handleLeft + handleW * 0.5f).coerceIn(left, right)
+            rect.set(left, cy - railH * 0.5f, fillRight, cy + railH * 0.5f)
+            canvas.drawRoundRect(rect, railR, railR, fillPaint)
+        }
+
+        val hr = handleW * 0.5f
+        rect.set(handleLeft, cy - handleH * 0.5f, handleLeft + handleW, cy + handleH * 0.5f)
+        canvas.drawRoundRect(rect, hr, hr, handlePaint)
+    }
+
+    private fun updateFromX(x: Float) {
+        val handleW = 4f * density
+        val left = paddingLeft.toFloat()
+        val right = (width - paddingRight).toFloat().coerceAtLeast(left + handleW)
+        val usable = (right - left - handleW).coerceAtLeast(1f)
+        val f = ((x - left - handleW * 0.5f) / usable).coerceIn(0f, 1f)
+        val snapped = AppVolumeCodec.snapPercent(f * 100f, step = 5)
+        if (snapped != (if (muted) 0 else percent)) {
+            percent = snapped
+            muted = snapped == 0
+            invalidate()
+            onPercent(snapped)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                dragging = true
+                updateFromX(event.x)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                updateFromX(event.x)
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                invalidate()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+}
 
 // PMD Android View builders for the Recents overlay: zero micro-animations, instant press states,
 // canonical OKLCH surface hierarchy, joined control clusters, and Tabler stroke iconography.
@@ -475,7 +600,7 @@ internal object RecentsViews {
         return box
     }
 
-    // Clean task/app row: icon, title + highlight, concise subtitle, quiet right status pill.
+    // Clean task/app row: icon, title + highlight, concise subtitle, quiet right status pills.
     fun buildListRow(
         ctx: Context,
         pmd: PmdPalette,
@@ -485,6 +610,8 @@ internal object RecentsViews {
         lockedPkgs: Set<String>,
         favoritePkgs: Set<String>,
         launchTarget: Int,
+        volumeEntry: AppVolumeEntry?,
+        playing: Boolean,
         onClick: () -> Unit,
     ): RecentsRowHolder {
         val row = LinearLayout(ctx).apply {
@@ -569,6 +696,19 @@ internal object RecentsViews {
         textCol.addView(subTv)
         row.addView(textCol)
 
+        val volBadge = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            typeface = PmdFonts.firaCodeTypeface(ctx, 600)
+            noFocus()
+            setPadding(dp(ctx, 6), dp(ctx, 2), dp(ctx, 6), dp(ctx, 2))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(ctx, 6) }
+        }
+        styleRowVolumeBadge(ctx, pmd, volBadge, volumeEntry, playing)
+        row.addView(volBadge)
+
         when (item) {
             is RecentsItem.TaskItem -> {
                 val task = item.task
@@ -650,7 +790,200 @@ internal object RecentsViews {
             }
         }
 
-        return RecentsRowHolder(row, titleTv)
+        return RecentsRowHolder(row, titleTv, volBadge)
+    }
+
+    fun styleRowVolumeBadge(
+        ctx: Context,
+        pmd: PmdPalette,
+        badge: TextView,
+        entry: AppVolumeEntry?,
+        playing: Boolean,
+    ) {
+        val label = AppVolumeCodec.formatBadge(entry, playing)
+        if (label == null) {
+            badge.visibility = View.GONE
+            return
+        }
+        val muted = entry?.muted == true
+        badge.visibility = View.VISIBLE
+        badge.text = label
+        badge.setTextColor(
+            when {
+                muted -> pmd.base07Argb
+                playing -> pmd.base06Argb
+                else -> pmd.base05Argb
+            },
+        )
+        badge.background = GradientDrawable().apply {
+            setColor(if (muted) pmd.base00Argb else pmd.base01Argb)
+            cornerRadius = dp(ctx, 40).toFloat()
+            if (muted) setStroke(dp(ctx, 2), pmd.base07Argb)
+        }
+    }
+
+    fun buildInspectorVolumeBox(
+        ctx: Context,
+        pmd: PmdPalette,
+        entry: AppVolumeEntry,
+        playing: Boolean,
+        onPercent: (Int) -> Unit,
+        onToggleMute: () -> Unit,
+    ): RecentsVolumeViews {
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = passiveBoxBackground(ctx, pmd, radiusDp = 12)
+            setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 10), dp(ctx, 6))
+            noFocus()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(ctx, 8) }
+        }
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            noFocus()
+        }
+        header.addView(
+            RecentsPrompts.buildGlyphBadge(
+                ctx = ctx,
+                glyph = PromptGlyph.VOL,
+                compact = true,
+                palette = pmd,
+            ),
+        )
+        header.addView(
+            TextView(ctx).apply {
+                text = if (playing) "Playing" else "Volume"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = PmdFonts.fredokaTypeface(ctx, 500)
+                setTextColor(if (playing) pmd.base06Argb else pmd.base04Argb)
+                maxLines = 1
+                noFocus()
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(ctx, 6)
+                }
+            },
+        )
+        val pctLabel = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = PmdFonts.firaCodeTypeface(ctx, 600)
+            maxLines = 1
+            noFocus()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(ctx, 6) }
+        }
+        header.addView(pctLabel)
+
+        val muteBtn = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = PmdFonts.fredokaTypeface(ctx, 600)
+            gravity = Gravity.CENTER
+            minHeight = dp(ctx, 24)
+            setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3))
+            noFocus()
+            setOnClickListener { onToggleMute() }
+        }
+        header.addView(muteBtn)
+        box.addView(header)
+
+        val bar = PmdVolumeSeekView(ctx, pmd, onPercent).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(ctx, 26),
+            ).apply { topMargin = dp(ctx, 2) }
+        }
+        box.addView(bar)
+
+        val views = RecentsVolumeViews(box, bar, pctLabel, muteBtn)
+        updateVolumeViews(ctx, pmd, views, entry)
+        return views
+    }
+
+    fun buildCompactVolumeBar(
+        ctx: Context,
+        pmd: PmdPalette,
+        entry: AppVolumeEntry,
+        onPercent: (Int) -> Unit,
+        onToggleMute: () -> Unit,
+    ): RecentsVolumeViews {
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = passiveBoxBackground(ctx, pmd, radiusDp = 12)
+            setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 4))
+            noFocus()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        row.addView(
+            RecentsPrompts.buildGlyphBadge(
+                ctx = ctx,
+                glyph = PromptGlyph.VOL,
+                compact = true,
+                palette = pmd,
+            ),
+        )
+        val bar = PmdVolumeSeekView(ctx, pmd, onPercent).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(ctx, 26), 1f).apply {
+                marginStart = dp(ctx, 8)
+                marginEnd = dp(ctx, 8)
+            }
+        }
+        row.addView(bar)
+
+        val pctLabel = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = PmdFonts.firaCodeTypeface(ctx, 600)
+            maxLines = 1
+            noFocus()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(ctx, 6) }
+        }
+        row.addView(pctLabel)
+
+        val muteBtn = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = PmdFonts.fredokaTypeface(ctx, 600)
+            gravity = Gravity.CENTER
+            minHeight = dp(ctx, 24)
+            setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3))
+            noFocus()
+            setOnClickListener { onToggleMute() }
+        }
+        row.addView(muteBtn)
+
+        val views = RecentsVolumeViews(row, bar, pctLabel, muteBtn)
+        updateVolumeViews(ctx, pmd, views, entry)
+        return views
+    }
+
+    fun updateVolumeViews(
+        ctx: Context,
+        pmd: PmdPalette,
+        views: RecentsVolumeViews,
+        entry: AppVolumeEntry,
+    ) {
+        val effective = entry.effectivePercent
+        views.bar.setVolume(effective, entry.muted)
+        views.pctLabel.text = if (entry.muted) "MUTE" else "$effective%"
+        views.pctLabel.setTextColor(if (entry.muted) pmd.base07Argb else pmd.base05Argb)
+        views.muteBtn.text = if (entry.muted) "Unmute" else "Mute"
+        val tone = if (entry.muted) RecentsButtonTone.CONFIRM else RecentsButtonTone.STANDARD
+        views.muteBtn.setTextColor(if (entry.muted) pmd.base00Argb else pmd.base05Argb)
+        views.muteBtn.background = buttonBackground(
+            pmd = pmd,
+            tone = tone,
+            radii = radiiAll(dp(ctx, 40).toFloat()),
+            strokePx = dp(ctx, 2),
+        )
     }
 
     fun styleRowSelection(ctx: Context, pmd: PmdPalette, holder: RecentsRowHolder, selected: Boolean) {

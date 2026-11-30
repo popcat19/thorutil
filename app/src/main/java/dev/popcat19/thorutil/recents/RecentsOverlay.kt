@@ -36,6 +36,10 @@ import dev.popcat19.thorutil.PinMode
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.Rotation
+import dev.popcat19.thorutil.audio.AppVolumeCodec
+import dev.popcat19.thorutil.audio.AppVolumeController
+import dev.popcat19.thorutil.audio.AppVolumeEntry
+import dev.popcat19.thorutil.audio.AppVolumeStore
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
@@ -110,6 +114,8 @@ object RecentsOverlay {
     private var tabViews: Map<RecentsTab, RecentsTabViews> = emptyMap()
     private var headerClearSlot: FrameLayout? = null
     private var inspectorContainer: LinearLayout? = null
+    private var compactVolumeSlot: FrameLayout? = null
+    private var activeVolumeViews: RecentsVolumeViews? = null
     private var actionDockScroll: HorizontalScrollView? = null
     private var actionDockRow: LinearLayout? = null
     private var footerFocusedView: PromptRowBar? = null
@@ -118,6 +124,8 @@ object RecentsOverlay {
     private var rowHolders: List<RecentsRowHolder> = emptyList()
     private var pmd: PmdPalette = PmdColor.generate(PmdColor.DEFAULT_HUE, dark = true)
     private var isDualPane = false
+    private var appVolumeOn = false
+    private var playingPkgs: Set<String> = emptySet()
     private var imeOpenedAt = 0L
     private var imeShowSeq = 0L
 
@@ -139,6 +147,8 @@ object RecentsOverlay {
     private var imeBottomInset = 0
     private var keyRepeatCode = 0
     private var keyRepeatTask: Runnable? = null
+    private var volRepeatCode = 0
+    private var volRepeatTask: Runnable? = null
     private var motionDir = NavDir.NONE
     private var motionRepeatTask: Runnable? = null
     private var rightStickY = 0f
@@ -156,6 +166,29 @@ object RecentsOverlay {
         if (clearConfirmPending) {
             clearConfirmPending = false
             updateControlsAndFooter()
+        }
+    }
+
+    private val audioListener: () -> Unit = {
+        if (openFlag && appVolumeOn) {
+            main.post {
+                if (!openFlag || !appVolumeOn) return@post
+                val app = appCtx ?: return@post
+                val wctx = rootView?.context ?: return@post
+                playingPkgs = AppVolumeController.playingPackages()
+                shownItems.forEachIndexed { idx, item ->
+                    val entry = AppVolumeStore.getOrNull(app, item.pkg)
+                    rowHolders.getOrNull(idx)?.let { holder ->
+                        RecentsViews.styleRowVolumeBadge(wctx, pmd, holder.volBadge, entry, item.pkg in playingPkgs)
+                    }
+                }
+                val selected = shownItems.getOrNull(selectedIndex)
+                if (selected != null) {
+                    activeVolumeViews?.let {
+                        RecentsViews.updateVolumeViews(wctx, pmd, it, AppVolumeStore.get(app, selected.pkg))
+                    }
+                }
+            }
         }
     }
 
@@ -188,6 +221,13 @@ object RecentsOverlay {
             val pkgs = Prefs.recentsLockedPackages(app)
             val favs = LauncherStore.favorites(app).toHashSet()
             val quickScores = LauncherUsage.scores(app, refreshSystem = false)
+            val volOn = Prefs.appVolumeEnabled(app)
+            val playing = if (volOn) {
+                AppVolumeController.refreshActive(app)
+                AppVolumeController.playingPackages()
+            } else {
+                emptySet()
+            }
             if (sessionSeq.get() != seq) return@post
             // Redirect gamepad joystick/hat routing to the overlay's display while open.
             AynActions.acquireFocusLockOverride(app, targetDisplay)
@@ -206,7 +246,7 @@ object RecentsOverlay {
                     "open",
                     mapOf("disp" to targetDisplay, "tasks" to tasks.size, "locked" to pkgs.size),
                 )
-                showOnMain(app, targetDisplay, tasks, pkgs, favs, quickScores)
+                showOnMain(app, targetDisplay, tasks, pkgs, favs, quickScores, volOn, playing)
             }
             // Load installed apps and weekly usage stats asynchronously so opening has zero added latency.
             val apps = LauncherApps.load(app)
@@ -280,6 +320,7 @@ object RecentsOverlay {
     fun onKeyUp(code: Int) {
         main.post {
             if (code == keyRepeatCode) stopKeyRepeat()
+            if (code == volRepeatCode) stopVolRepeat()
             if (code == KeyEvent.KEYCODE_BUTTON_L2) l2DigitalDown = false
             if (code == KeyEvent.KEYCODE_BUTTON_R2) r2DigitalDown = false
         }
@@ -340,6 +381,8 @@ object RecentsOverlay {
         KeyEvent.KEYCODE_BUTTON_R2,
         KeyEvent.KEYCODE_BUTTON_THUMBR,
         KeyEvent.KEYCODE_SEARCH -> true
+        KeyEvent.KEYCODE_VOLUME_UP,
+        KeyEvent.KEYCODE_VOLUME_DOWN -> appVolumeOn && shownItems.isNotEmpty()
         KeyEvent.KEYCODE_DPAD_LEFT,
         KeyEvent.KEYCODE_DPAD_RIGHT -> !imeOn
         else -> false
@@ -356,6 +399,7 @@ object RecentsOverlay {
     ) {
         if (action == KeyEvent.ACTION_UP) {
             if (code == keyRepeatCode) stopKeyRepeat()
+            if (code == volRepeatCode) stopVolRepeat()
             if (code == KeyEvent.KEYCODE_BUTTON_L2) l2DigitalDown = false
             if (code == KeyEvent.KEYCODE_BUTTON_R2) r2DigitalDown = false
             return
@@ -513,6 +557,13 @@ object RecentsOverlay {
                 if (!wasPressed) fireR2OnMain(ctx)
             }
             KeyEvent.KEYCODE_BUTTON_THUMBR -> fireR2OnMain(ctx)
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                if (appVolumeOn && shownItems.isNotEmpty()) {
+                    val delta = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
+                    stepSelectedVolumeOnMain(ctx, delta)
+                    startVolRepeat(ctx, code, delta)
+                }
+            }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                 if (!wasPending) handleBackOnMain()
             }
@@ -717,6 +768,61 @@ object RecentsOverlay {
         keyRepeatCode = 0
     }
 
+    private fun startVolRepeat(ctx: Context, code: Int, delta: Int) {
+        stopVolRepeat()
+        volRepeatCode = code
+        val r = object : Runnable {
+            override fun run() {
+                if (!openFlag || volRepeatCode != code) return stopVolRepeat()
+                stepSelectedVolumeOnMain(ctx, delta)
+                main.postDelayed(this, 110L)
+            }
+        }
+        volRepeatTask = r
+        main.postDelayed(r, REPEAT_DELAY_MS)
+    }
+
+    private fun stopVolRepeat() {
+        volRepeatTask?.let { main.removeCallbacks(it) }
+        volRepeatTask = null
+        volRepeatCode = 0
+    }
+
+    private fun stepSelectedVolumeOnMain(ctx: Context, deltaSteps: Int) {
+        val item = shownItems.getOrNull(selectedIndex) ?: return
+        val next = AppVolumeController.stepPackage(ctx, item.pkg, deltaSteps, AppVolumeCodec.HW_STEP)
+        applyVolumeUiUpdate(item.pkg, next)
+        buzz(ctx, deltaSteps > 0)
+    }
+
+    private fun setSelectedVolumeOnMain(ctx: Context, pkg: String, percent: Int) {
+        val next = AppVolumeController.setPercent(ctx, pkg, percent)
+        applyVolumeUiUpdate(pkg, next)
+    }
+
+    private fun toggleSelectedMuteOnMain(ctx: Context, pkg: String) {
+        val next = AppVolumeController.toggleMute(ctx, pkg)
+        applyVolumeUiUpdate(pkg, next)
+        buzz(ctx, !next.muted)
+    }
+
+    private fun applyVolumeUiUpdate(pkg: String, entry: AppVolumeEntry) {
+        val wctx = rootView?.context ?: return
+        val selected = shownItems.getOrNull(selectedIndex)
+        if (selected?.pkg == pkg) {
+            activeVolumeViews?.let { RecentsViews.updateVolumeViews(wctx, pmd, it, entry) }
+        }
+        val stored = if (entry.isDefault) null else entry
+        val isPlaying = pkg in playingPkgs
+        shownItems.forEachIndexed { idx, item ->
+            if (item.pkg == pkg) {
+                rowHolders.getOrNull(idx)?.let { holder ->
+                    RecentsViews.styleRowVolumeBadge(wctx, pmd, holder.volBadge, stored, isPlaying)
+                }
+            }
+        }
+    }
+
     private fun startMotionRepeat(dir: NavDir, delta: Int) {
         stopMotionRepeat()
         val r = object : Runnable {
@@ -793,6 +899,8 @@ object RecentsOverlay {
         pkgs: Set<String>,
         favs: Set<String>,
         scores: Map<String, Double>,
+        volOn: Boolean,
+        playing: Set<String>,
     ) {
         removeOnMain()
 
@@ -827,6 +935,8 @@ object RecentsOverlay {
         usageScores = scores
         lockedPkgs = pkgs
         favoritePkgs = favs
+        appVolumeOn = volOn
+        playingPkgs = playing
         searchQuery = ""
         selectedIndex = 0
         clearConfirmPending = false
@@ -1187,6 +1297,7 @@ object RecentsOverlay {
         }
 
         var inspectorBox: LinearLayout? = null
+        var singleVolSlot: FrameLayout? = null
         var dockScroll: HorizontalScrollView? = null
         var dockRow: LinearLayout? = null
 
@@ -1226,6 +1337,16 @@ object RecentsOverlay {
             panel.addView(bodyRow)
         } else {
             panel.addView(scroller)
+            val volSlot = FrameLayout(wctx).apply {
+                noFocus()
+                visibility = View.GONE
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(wctx, 8) }
+            }
+            singleVolSlot = volSlot
+            panel.addView(volSlot)
             val dockInner = LinearLayout(wctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
@@ -1323,12 +1444,15 @@ object RecentsOverlay {
             tabViews = builtTabs
             headerClearSlot = portraitClearSlot
             inspectorContainer = inspectorBox
+            compactVolumeSlot = singleVolSlot
+            activeVolumeViews = null
             actionDockScroll = dockScroll
             actionDockRow = dockRow
             footerFocusedView = footerFocused
             footerDividerView = footerDivider
             footerGlobalView = footerGlobal
             openFlag = true
+            if (volOn) AppVolumeController.addListener(audioListener)
             updateSearchStyle()
             rebuildList(keepSelection = false, useInitialSelection = true)
             scrim.requestFocus()
@@ -1342,7 +1466,9 @@ object RecentsOverlay {
     }
 
     private fun removeOnMain() {
+        AppVolumeController.removeListener(audioListener)
         stopKeyRepeat()
+        stopVolRepeat()
         stopMotionRepeat()
         stopRightStickScroll()
         scrollAnim?.cancel()
@@ -1384,6 +1510,8 @@ object RecentsOverlay {
         tabViews = emptyMap()
         headerClearSlot = null
         inspectorContainer = null
+        compactVolumeSlot = null
+        activeVolumeViews = null
         actionDockScroll = null
         actionDockRow = null
         footerFocusedView = null
@@ -1538,6 +1666,8 @@ object RecentsOverlay {
                     lockedPkgs = lockedPkgs,
                     favoritePkgs = favoritePkgs,
                     launchTarget = launchTarget,
+                    volumeEntry = if (appVolumeOn) AppVolumeStore.getOrNull(app, item.pkg) else null,
+                    playing = appVolumeOn && item.pkg in playingPkgs,
                 ) {
                     cancelClearConfirm()
                     if (selectedIndex == idx) {
@@ -1616,7 +1746,7 @@ object RecentsOverlay {
         if (isDualPane) {
             renderDualPaneInspector(wctx, app, selected, screenLocked, model)
         } else {
-            renderSinglePaneControls(wctx, app, model)
+            renderSinglePaneControls(wctx, app, selected, model)
         }
 
         renderFooter(app, model)
@@ -1719,6 +1849,22 @@ object RecentsOverlay {
             pane.addView(grid)
         }
 
+        if (appVolumeOn && selected != null) {
+            val pkg = selected.pkg
+            val volViews = RecentsViews.buildInspectorVolumeBox(
+                ctx = wctx,
+                pmd = pmd,
+                entry = AppVolumeStore.get(app, pkg),
+                playing = pkg in playingPkgs,
+                onPercent = { pct -> setSelectedVolumeOnMain(app, pkg, pct) },
+                onToggleMute = { toggleSelectedMuteOnMain(app, pkg) },
+            )
+            activeVolumeViews = volViews
+            pane.addView(volViews.container)
+        } else {
+            activeVolumeViews = null
+        }
+
         pane.addView(
             View(wctx).apply {
                 noFocus()
@@ -1746,8 +1892,29 @@ object RecentsOverlay {
     private fun renderSinglePaneControls(
         wctx: Context,
         app: Context,
+        selected: RecentsItem?,
         model: RecentsControlsModel,
     ) {
+        compactVolumeSlot?.let { slot ->
+            slot.removeAllViews()
+            if (appVolumeOn && selected != null) {
+                val pkg = selected.pkg
+                val volViews = RecentsViews.buildCompactVolumeBar(
+                    ctx = wctx,
+                    pmd = pmd,
+                    entry = AppVolumeStore.get(app, pkg),
+                    onPercent = { pct -> setSelectedVolumeOnMain(app, pkg, pct) },
+                    onToggleMute = { toggleSelectedMuteOnMain(app, pkg) },
+                )
+                activeVolumeViews = volViews
+                slot.addView(volViews.container)
+                slot.visibility = View.VISIBLE
+            } else {
+                activeVolumeViews = null
+                slot.visibility = View.GONE
+            }
+        }
+
         headerClearSlot?.let { slot ->
             slot.removeAllViews()
             val pillRadii = RecentsViews.radiiAll(dp(wctx, 40).toFloat())

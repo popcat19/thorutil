@@ -27,6 +27,7 @@ enum class FeedbackType(val key: String, val label: String) {
     SCREEN_LOCK("screen_lock", "Screen lock"),
     ROTATION("rotation", "Rotation"),
     BRIGHTNESS("brightness", "Brightness"),
+    APP_VOLUME("app_volume", "App volume"),
 }
 
 // The Thor motor plays only two distinct effects: click/heavy (bip) and tick/double (brt).

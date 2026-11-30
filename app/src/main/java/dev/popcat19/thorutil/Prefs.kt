@@ -21,6 +21,10 @@ object Prefs {
     private const val SAVED_FORCE_LANDSCAPE = "saved_force_landscape"
     private const val VOLUME_LINK = "volume_link"
     private const val VOLUME_OFFSET = "volume_offset"
+    private const val APP_VOLUME_ENABLED = "app_volume_enabled"
+    private const val APP_VOLUME_LEVELS = "app_volume_levels"
+    private const val APP_VOLUME_HOME_VOL = "app_volume_home_vol"
+    private const val MULTI_SOUND = "multi_sound"
     private const val FAN_MANAGED = "fan_managed"
     private const val FAN_CURVE = "fan_curve"
     private const val FAN_TAU = "fan_tau"
@@ -128,6 +132,18 @@ object Prefs {
 
     fun volumeOffset(ctx: Context) = sp(ctx).getInt(VOLUME_OFFSET, 0)
     fun setVolumeOffset(ctx: Context, v: Int) = sp(ctx).edit().putInt(VOLUME_OFFSET, v).apply()
+
+    fun appVolumeEnabled(ctx: Context) = sp(ctx).getBoolean(APP_VOLUME_ENABLED, true)
+    fun setAppVolumeEnabled(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(APP_VOLUME_ENABLED, on).apply()
+
+    fun appVolumeLevels(ctx: Context): String = sp(ctx).getString(APP_VOLUME_LEVELS, "{}") ?: "{}"
+    fun setAppVolumeLevels(ctx: Context, json: String) = sp(ctx).edit().putString(APP_VOLUME_LEVELS, json).apply()
+
+    fun appVolumeHomeVol(ctx: Context) = sp(ctx).getBoolean(APP_VOLUME_HOME_VOL, true)
+    fun setAppVolumeHomeVol(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(APP_VOLUME_HOME_VOL, on).apply()
+
+    fun multiSound(ctx: Context) = sp(ctx).getBoolean(MULTI_SOUND, false)
+    fun setMultiSound(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(MULTI_SOUND, on).apply()
 
     fun densityPresets(ctx: Context) = sp(ctx).getString(DENSITY_PRESETS, "[]") ?: "[]"
     fun setDensityPresets(ctx: Context, json: String) = sp(ctx).edit().putString(DENSITY_PRESETS, json).apply()

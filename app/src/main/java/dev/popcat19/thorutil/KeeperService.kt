@@ -20,6 +20,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
+import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
@@ -144,6 +145,9 @@ class KeeperService : Service() {
                 val interactive = getSystemService(PowerManager::class.java).isInteractive
                 AutoLaunch.watchdogTick(this@KeeperService, interactive)
             }
+            if (Prefs.appVolumeEnabled(this@KeeperService) || Prefs.multiSound(this@KeeperService)) {
+                AppVolumeController.sync(this@KeeperService)
+            }
             handler.postDelayed(this, 30_000)
         }
     }
@@ -247,6 +251,7 @@ class KeeperService : Service() {
         syncHint()
         PipFix.sync(this, handler, getSystemService(PowerManager::class.java).isInteractive)
         handler.post { VolumeLink.sync(this, force = !bootRetriesScheduled) }
+        handler.post { AppVolumeController.sync(this, force = !bootRetriesScheduled) }
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification())
         // Boot: Shizuku can come up after us, so retry a few times once per service lifetime.
         if (!bootRetriesScheduled) {
@@ -255,6 +260,7 @@ class KeeperService : Service() {
                 handler.postDelayed({
                     enforce("boot")
                     AynActions.ensureBottomHomeIfQuickstep(this)
+                    AppVolumeController.sync(this)
                 }, delay)
             }
             val interactive = getSystemService(PowerManager::class.java).isInteractive
@@ -343,7 +349,8 @@ class KeeperService : Service() {
         private fun needed(ctx: Context) = Prefs.pinManaged(ctx) || Prefs.imeRebindFix(ctx) ||
             Prefs.lockSuspend(ctx) || Prefs.rotation(ctx) != RotationMode.AUTO ||
             Prefs.rotationHint(ctx) || Prefs.pipFixMode(ctx) != PipFixMode.OFF ||
-            Prefs.volumeLink(ctx) || Prefs.daemonOnBoot(ctx) ||
+            Prefs.volumeLink(ctx) || Prefs.appVolumeEnabled(ctx) || Prefs.multiSound(ctx) ||
+            Prefs.daemonOnBoot(ctx) ||
             Prefs.fanManaged(ctx) || Prefs.perfAdaptive(ctx) || Prefs.launcherHome(ctx) ||
             AutoLaunch.hasKeepAlive(ctx)
 

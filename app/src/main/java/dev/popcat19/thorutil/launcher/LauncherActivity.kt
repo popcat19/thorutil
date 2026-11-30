@@ -2341,7 +2341,7 @@ open class LauncherActivity : Activity() {
                 if (navLevel == NavLevel.CARDS) openThorUtilSettings()
                 else triggerQuickAppInfo()
             }
-            PromptGlyph.DPAD -> Unit
+            PromptGlyph.DPAD, PromptGlyph.VOL -> Unit
         }
     }
 

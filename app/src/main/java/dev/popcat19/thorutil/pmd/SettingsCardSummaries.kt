@@ -19,6 +19,8 @@ import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.RotationMode
 import dev.popcat19.thorutil.VolumeLink
+import dev.popcat19.thorutil.audio.AppVolumeController
+import dev.popcat19.thorutil.audio.AppVolumeStore
 import dev.popcat19.thorutil.ayn.AynService
 import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
@@ -135,13 +137,26 @@ object SettingsCardSummaries {
             )
         }
         SettingsCardId.VOLUME -> {
+            val appVol = Prefs.appVolumeEnabled(ctx)
+            val overrides = AppVolumeStore.all(ctx).size
+            val multi = Prefs.multiSound(ctx)
             val link = Prefs.volumeLink(ctx)
             val offset = Prefs.volumeOffset(ctx)
             val sign = if (offset > 0) "+$offset" else "$offset"
+            val badges = buildList {
+                add(PmdSummaryBadge(if (appVol) (if (overrides > 0) "APPS $overrides" else "APPS ON") else "APPS OFF"))
+                if (multi) add(PmdSummaryBadge("MULTI"))
+                if (link) add(PmdSummaryBadge("LINK $sign"))
+            }
+            val peekParts = buildList {
+                add(if (appVol) "Per-app volume${if (overrides > 0) " ($overrides saved)" else ""}" else "Per-app volume off")
+                if (multi) add("multi-sound")
+                if (link) add("bottom link $sign")
+            }
             PmdCardSummary(
-                title = "Bottom speaker volume",
-                badges = listOf(PmdSummaryBadge(if (link) "LINK $sign" else "OFF")),
-                peek = if (link) "Follows media volume (offset $sign steps)" else "Independent bottom speaker volume",
+                title = "Volume & Audio",
+                badges = badges,
+                peek = peekParts.joinToString(" · "),
             )
         }
         SettingsCardId.AYN -> {
@@ -348,28 +363,24 @@ object SettingsCardSummaries {
             },
         )
         SettingsCardId.VOLUME -> {
-            val link = Prefs.volumeLink(ctx)
-            val offset = Prefs.volumeOffset(ctx)
-            buildList {
-                add(
-                    PmdQuickAction(PromptGlyph.X, if (link) "Link off" else "Link on") {
-                        val next = !link
-                        Prefs.setVolumeLink(ctx, next)
-                        KeeperService.sync(ctx.applicationContext)
-                        if (next) Bg.post { VolumeLink.sync(ctx.applicationContext, force = true) }
-                        deps.onBumpPrefs()
-                    },
-                )
-                if (offset != 0) {
-                    add(
-                        PmdQuickAction(PromptGlyph.Y, "Reset 0") {
-                            Prefs.setVolumeOffset(ctx, 0)
-                            if (link) Bg.post { VolumeLink.sync(ctx.applicationContext, force = true) }
-                            deps.onBumpPrefs()
-                        },
-                    )
-                }
-            }
+            val appVol = Prefs.appVolumeEnabled(ctx)
+            val multi = Prefs.multiSound(ctx)
+            listOf(
+                PmdQuickAction(PromptGlyph.X, if (appVol) "Apps off" else "Apps on") {
+                    val next = !appVol
+                    Prefs.setAppVolumeEnabled(ctx, next)
+                    KeeperService.sync(ctx.applicationContext)
+                    Bg.post { AppVolumeController.sync(ctx.applicationContext, force = true) }
+                    deps.onBumpPrefs()
+                },
+                PmdQuickAction(PromptGlyph.Y, if (multi) "Multi off" else "Multi on") {
+                    val next = !multi
+                    Prefs.setMultiSound(ctx, next)
+                    KeeperService.sync(ctx.applicationContext)
+                    Bg.post { AppVolumeController.setMultiSound(ctx.applicationContext, next) }
+                    deps.onBumpPrefs()
+                },
+            )
         }
         SettingsCardId.AYN -> {
             val on = AynService.enabled(ctx)
