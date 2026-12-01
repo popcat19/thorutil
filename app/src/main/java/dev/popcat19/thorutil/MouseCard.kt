@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
+import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -77,14 +78,23 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
                         act { Daemon.toggle() }
                     }
                 } else {
-                    PmdQuickAction(PromptGlyph.X, "Start daemon") {
+                    PmdQuickAction(PromptGlyph.X, "Start daemon", tone = PmdActionTone.CTA) {
                         act { Daemon.start(ctx) }
                     }
                 },
-                PmdQuickAction(PromptGlyph.Y, "Stop daemon", enabled = state.running, danger = true) {
+                PmdQuickAction(
+                    glyph = PromptGlyph.Y,
+                    label = "Stop daemon",
+                    enabled = state.running,
+                    tone = PmdActionTone.DANGER,
+                ) {
                     act { Daemon.stop() }
                 },
-                PmdQuickAction(PromptGlyph.START, "Apply tuning") { applyTuning() },
+                PmdQuickAction(
+                    glyph = PromptGlyph.START,
+                    label = "Apply tuning",
+                    tone = PmdActionTone.CTA,
+                ) { applyTuning() },
             ),
         )
         onDispose { quickActions?.clear(SettingsCardId.MOUSE) }
@@ -103,20 +113,6 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
                 )
             },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton(
-                text = when {
-                    !state.running -> "Start daemon"
-                    state.active -> "Mouse off"
-                    else -> "Mouse on"
-                },
-                style = PmdButtonStyle.CTA,
-                onClick = { act { if (state.running) Daemon.toggle() else Daemon.start(ctx) } },
-            )
-            if (state.running) {
-                PmdButton("Stop daemon", style = PmdButtonStyle.DANGER, onClick = { act { Daemon.stop() } })
-            }
-        }
         SwitchRow("Keep daemon running", onBoot) {
             onBoot = it
             Prefs.setDaemonOnBoot(ctx, it)
@@ -161,7 +157,6 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         NumberSetting("Deadzone", dz, 0f..0.4f, 0.01f, 2) { dz = it }
         NumberSetting("Pointer speed", ptr, 200f..4000f, 50f, 0, "px/s") { ptr = it }
         NumberSetting("Scroll speed", scr, 1f..60f, 1f, 0, "detents/s") { scr = it }
-        PmdButton("Apply tuning", style = PmdButtonStyle.CTA, onClick = { applyTuning() })
     }
 }
 

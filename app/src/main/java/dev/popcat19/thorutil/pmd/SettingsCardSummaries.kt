@@ -307,9 +307,15 @@ object SettingsCardSummaries {
             },
         )
         SettingsCardId.CHANGELOG -> buildList {
-            add(PmdQuickAction(PromptGlyph.X, if (deps.pendingCount > 0) "Review" else "Open") {
-                deps.onOpenChangelog(deps.pendingCount == 0)
-            })
+            add(
+                PmdQuickAction(
+                    glyph = PromptGlyph.X,
+                    label = if (deps.pendingCount > 0) "Review" else "Open",
+                    tone = if (deps.pendingCount > 0) PmdActionTone.CTA else PmdActionTone.NEUTRAL,
+                ) {
+                    deps.onOpenChangelog(deps.pendingCount == 0)
+                },
+            )
             if (deps.pendingCount > 0) {
                 add(PmdQuickAction(PromptGlyph.Y, "Dismiss") { deps.onDismissPending() })
             }
@@ -399,7 +405,7 @@ object SettingsCardSummaries {
                     if (Daemon.state().running) Daemon.toggle() else Daemon.start(ctx)
                 }
             },
-            PmdQuickAction(PromptGlyph.Y, "Stop", danger = true) {
+            PmdQuickAction(PromptGlyph.Y, "Stop", tone = PmdActionTone.DANGER) {
                 Bg.post { Daemon.stop() }
             },
         )

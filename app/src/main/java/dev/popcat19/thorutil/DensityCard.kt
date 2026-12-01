@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.Density.Panel
 import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
+import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdCardHeader
@@ -71,16 +72,26 @@ fun DensityCard(epoch: Int = 0) {
     val cardRefocus = LocalPmdCardRefocus.current
     val presetNameRequester = remember { FocusRequester() }
     val hasInfo = info.isNotEmpty()
+    val hasDraftChanges = Panel.entries.any { p ->
+        val d = draft[p]?.toInt()
+        val cur = info[p]?.effective
+        d != null && cur != null && d != cur
+    }
     LaunchedEffect(hasInfo) {
         if (hasInfo) cardRefocus?.invoke()
     }
-    DisposableEffect(quickActions, hasInfo) {
+    DisposableEffect(quickActions, hasInfo, hasDraftChanges) {
         if (hasInfo) {
             quickActions?.set(
                 SettingsCardId.DENSITY,
                 listOf(
                     PmdQuickAction(PromptGlyph.Y, "Reset both") { resetBoth() },
-                    PmdQuickAction(PromptGlyph.START, "Apply") { applyDraft() },
+                    PmdQuickAction(
+                        glyph = PromptGlyph.START,
+                        label = "Apply",
+                        enabled = hasDraftChanges,
+                        tone = PmdActionTone.CTA,
+                    ) { applyDraft() },
                 ),
             )
         } else {
@@ -102,10 +113,6 @@ fun DensityCard(epoch: Int = 0) {
                 draft[p] ?: i.effective.toFloat(),
                 Density.MIN.toFloat()..Density.MAX.toFloat(), 10f, 0, slider = false,
             ) { draft[p] = it }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton("Apply", style = PmdButtonStyle.CTA, onClick = { applyDraft() })
-            PmdButton("Reset both", onClick = { resetBoth() })
         }
 
         PmdDivider()

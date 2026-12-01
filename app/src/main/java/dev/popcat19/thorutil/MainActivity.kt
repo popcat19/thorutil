@@ -97,6 +97,7 @@ import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdPromptChip
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdQuickActionRegistry
+import dev.popcat19.thorutil.pmd.PmdWeldedActionStrip
 import dev.popcat19.thorutil.pmd.PmdScroll
 import dev.popcat19.thorutil.pmd.PmdSubBackRegistry
 import dev.popcat19.thorutil.pmd.PmdTheme
@@ -1046,6 +1047,7 @@ private fun SettingsBentoScreen(
                         } else {
                             1
                         }
+                        val showPinnedStrip = selectedCard.pane == pane && focusedQuickActions.isNotEmpty()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1062,16 +1064,25 @@ private fun SettingsBentoScreen(
                             PmdBadge("$paneCurrent/$paneTotal")
                         }
 
-                        CompositionLocalProvider(LocalBringIntoViewSpec provides lookaheadBringIntoViewSpec) {
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth()
-                                .onSizeChanged { paneViewportHeights[pane] = it.height }
-                                .verticalScroll(vScroll),
-                            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
                         ) {
-                            paneCards.forEach { cardId ->
+                            if (showPinnedStrip) {
+                                PmdWeldedActionStrip(actions = focusedQuickActions)
+                            }
+                            CompositionLocalProvider(LocalBringIntoViewSpec provides lookaheadBringIntoViewSpec) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .onSizeChanged { paneViewportHeights[pane] = it.height }
+                                    .verticalScroll(vScroll),
+                                verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                            ) {
+                                paneCards.forEachIndexed { cardIdx, cardId ->
                                     val isSelected = selectedCard == cardId
                                     val cardFocus = when {
                                         isSelected && navLevel == SettingsNavLevel.INSIDE -> PmdCardFocus.CARD_ACTIVE
@@ -1081,6 +1092,16 @@ private fun SettingsBentoScreen(
                                     val allowInnerFocus = navLevel == SettingsNavLevel.INSIDE && isSelected
                                     val dimSibling = navLevel == SettingsNavLevel.INSIDE && !isSelected
                                     val requester = cardRequesters.getValue(cardId)
+                                    val cardShape = if (showPinnedStrip && cardIdx == 0) {
+                                        RoundedCornerShape(
+                                            topStart = PmdDimen.radius0md,
+                                            topEnd = PmdDimen.radius0md,
+                                            bottomStart = PmdDimen.radius0xl,
+                                            bottomEnd = PmdDimen.radius0xl,
+                                        )
+                                    } else {
+                                        RoundedCornerShape(PmdDimen.radius0xl)
+                                    }
 
                                     Box(
                                         modifier = Modifier
@@ -1106,6 +1127,7 @@ private fun SettingsBentoScreen(
                                             PmdBentoCard(
                                                 focusState = cardFocus,
                                                 dimmed = dimSibling,
+                                                shape = cardShape,
                                                 onSelectCard = {
                                                     if (isSelected && navLevel == SettingsNavLevel.INSIDE) {
                                                         onExitToCards()
@@ -1153,7 +1175,8 @@ private fun SettingsBentoScreen(
                                         }
                                     }
                                 }
-                        }
+                            }
+                            }
                         }
                     }
                 }
@@ -1161,8 +1184,8 @@ private fun SettingsBentoScreen(
         }
         }
 
-        // Bottom stratified gamepad glyph bar: left = focused card context + quick actions,
-        // right = global navigation chips implicitly separated by the capsule vertical divider.
+        // Bottom global navigation bar: shell mode + navigation only.
+        // Card-scoped actions live exclusively in the active column's welded action strip above.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1205,15 +1228,6 @@ private fun SettingsBentoScreen(
                         glyph = PromptGlyph.B,
                         label = if (subBackActive) "Done" else "Cards",
                         onClick = onBackAction,
-                    )
-                }
-                focusedQuickActions.forEach { action ->
-                    PmdPromptChip(
-                        glyph = action.glyph,
-                        label = action.label,
-                        enabled = action.enabled,
-                        danger = action.danger,
-                        onClick = action.onTrigger,
                     )
                 }
             }

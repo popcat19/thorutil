@@ -31,6 +31,7 @@ import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.audio.AppVolumeStore
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
+import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -104,10 +105,21 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
         quickActions?.set(
             SettingsCardId.VOLUME,
             buildList {
-                add(PmdQuickAction(PromptGlyph.X, "Add app") { showPicker = true })
+                add(
+                    PmdQuickAction(
+                        glyph = PromptGlyph.X,
+                        label = "Add app",
+                        enabled = appVolEnabled,
+                        tone = PmdActionTone.CTA,
+                    ) { showPicker = true },
+                )
                 if (hasOverrides) {
                     add(
-                        PmdQuickAction(PromptGlyph.Y, "Reset all", danger = true) {
+                        PmdQuickAction(
+                            glyph = PromptGlyph.Y,
+                            label = "Reset all",
+                            tone = PmdActionTone.DANGER,
+                        ) {
                             AppVolumeController.resetAll(ctx)
                             audioTick++
                         },
@@ -172,7 +184,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
 
         if (snapshots.isEmpty()) {
             Text(
-                "No active audio players or saved overrides yet. Play audio or add an app below.",
+                "No active audio players or saved overrides yet. Play audio or use Add app above.",
                 style = MaterialTheme.typography.bodySmall,
             )
         } else {
@@ -194,16 +206,6 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
                         audioTick++
                     },
                 )
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton("Add app", style = PmdButtonStyle.CTA, enabled = appVolEnabled, onClick = { showPicker = true })
-            if (hasOverrides) {
-                PmdButton("Reset all", style = PmdButtonStyle.DANGER, onClick = {
-                    AppVolumeController.resetAll(ctx)
-                    audioTick++
-                })
             }
         }
 

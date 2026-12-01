@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,9 +20,8 @@ import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
+import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
-import dev.popcat19.thorutil.pmd.PmdButton
-import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
@@ -91,22 +89,46 @@ fun DiagCard(
 
     val quickActions = LocalPmdQuickActions.current
     val hasData = stats.bytes > 0L
-    DisposableEffect(quickActions, enabled, hasData) {
+    val canClear = hasData || stats.eventCount > 0L
+    DisposableEffect(quickActions, enabled, hasData, canClear) {
         quickActions?.set(
             SettingsCardId.DIAG,
             buildList {
                 add(
-                    PmdQuickAction(PromptGlyph.X, if (enabled) "Log off" else "Log on") {
-                        toggleEnabled(!enabled)
+                    PmdQuickAction(
+                        glyph = PromptGlyph.X,
+                        label = "Snapshot",
+                        enabled = enabled,
+                    ) {
+                        DiagLog.logSnapshot(ctx, "settings", "manual_mark")
+                        refreshTick++
+                        say("Snapshot logged")
                     },
                 )
-                if (hasData) {
-                    add(
-                        PmdQuickAction(PromptGlyph.Y, "Export") {
-                            exportDoc.launch(DiagLog.suggestedFilename())
-                        },
-                    )
-                }
+                add(
+                    PmdQuickAction(
+                        glyph = PromptGlyph.Y,
+                        label = "Export",
+                        enabled = hasData,
+                        tone = PmdActionTone.CTA,
+                    ) {
+                        exportDoc.launch(DiagLog.suggestedFilename())
+                    },
+                )
+                add(
+                    PmdQuickAction(
+                        glyph = PromptGlyph.START,
+                        label = "Clear",
+                        enabled = canClear,
+                        tone = PmdActionTone.DANGER,
+                    ) {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { DiagLog.clear(ctx) }
+                            refreshTick++
+                            say("Diagnostic logs cleared")
+                        }
+                    },
+                )
             },
         )
         onDispose { quickActions?.clear(SettingsCardId.DIAG) }
@@ -132,35 +154,6 @@ fun DiagCard(
             "Logcat tag: ${DiagLog.TAG} · File: files/diag/thorutil-diag.jsonl",
             style = MaterialTheme.typography.labelSmall,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton(
-                "Mark snapshot",
-                enabled = enabled,
-                onClick = {
-                    DiagLog.logSnapshot(ctx, "settings", "manual_mark")
-                    refreshTick++
-                    say("Snapshot logged")
-                },
-            )
-            PmdButton(
-                "Export",
-                style = PmdButtonStyle.CTA,
-                enabled = hasData,
-                onClick = { exportDoc.launch(DiagLog.suggestedFilename()) },
-            )
-            PmdButton(
-                "Clear",
-                style = PmdButtonStyle.DANGER,
-                enabled = hasData || stats.eventCount > 0L,
-                onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { DiagLog.clear(ctx) }
-                        refreshTick++
-                        say("Diagnostic logs cleared")
-                    }
-                },
-            )
-        }
     }
 }
 

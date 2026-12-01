@@ -23,6 +23,7 @@ import dev.popcat19.thorutil.Rotation
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
+import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -86,7 +87,7 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
                         }
                     }
                 },
-                PmdQuickAction(PromptGlyph.Y, "Open now") { openRecentsNow() },
+                PmdQuickAction(PromptGlyph.Y, "Open now", tone = PmdActionTone.CTA) { openRecentsNow() },
             ),
         )
         onDispose { quickActions?.clear(SettingsCardId.RECENTS) }
@@ -114,16 +115,13 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton("Open now", style = PmdButtonStyle.CTA, onClick = { openRecentsNow() })
-            if (enabled && !hasA11y && !overlay) {
-                PmdButton("Grant overlay", onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                        overlay = Rotation.canOverlay(ctx)
-                    }
-                })
-            }
+        if (enabled && !hasA11y && !overlay) {
+            PmdButton("Grant overlay", onClick = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
+                    overlay = Rotation.canOverlay(ctx)
+                }
+            })
         }
 
         if (enabled) {

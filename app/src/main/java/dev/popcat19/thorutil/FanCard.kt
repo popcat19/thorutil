@@ -2,8 +2,6 @@ package dev.popcat19.thorutil
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,15 +13,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
+import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
-import dev.popcat19.thorutil.pmd.PmdButton
-import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
@@ -71,15 +64,6 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
         while (uiActive) {
             live = withContext(Dispatchers.IO) { FanDaemon.state(includeRpm = true) }
             delay(2000)
-        }
-    }
-
-    val defaultsRequester = remember { FocusRequester() }
-    var focusDefaultsSignal by remember { mutableStateOf(0) }
-    LaunchedEffect(focusDefaultsSignal) {
-        if (focusDefaultsSignal > 0) {
-            androidx.compose.runtime.withFrameNanos {}
-            runCatching { defaultsRequester.requestFocus() }
         }
     }
 
@@ -142,7 +126,12 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
                     toggleManaged(!managed)
                 },
                 PmdQuickAction(PromptGlyph.Y, "Defaults") { resetDefaults() },
-                PmdQuickAction(PromptGlyph.START, "Apply", enabled = dirty) { apply(); dirty = false },
+                PmdQuickAction(
+                    glyph = PromptGlyph.START,
+                    label = "Apply",
+                    enabled = dirty,
+                    tone = PmdActionTone.CTA,
+                ) { apply(); dirty = false },
             ),
         )
         onDispose { quickActions?.clear(SettingsCardId.FAN) }
@@ -213,14 +202,6 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
                 zeroOn = it.coerceAtLeast(zeroOff + 2f)
                 dirty = true
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton("Apply", enabled = dirty, style = PmdButtonStyle.CTA, onClick = {
-                apply()
-                dirty = false
-                focusDefaultsSignal++
-            })
-            PmdButton("Defaults", modifier = Modifier.focusRequester(defaultsRequester), onClick = { resetDefaults() })
         }
     }
 }

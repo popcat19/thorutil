@@ -94,13 +94,6 @@ fun PinCard(epoch: Int) {
             Prefs.setImeRebindFix(ctx, it)
             KeeperService.sync(ctx.applicationContext)
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text("System: ${live.label}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            PmdButton("Rebind IME", onClick = { rebindNow() })
-        }
+        Text("System: ${live.label}", style = MaterialTheme.typography.bodySmall)
     }
 }

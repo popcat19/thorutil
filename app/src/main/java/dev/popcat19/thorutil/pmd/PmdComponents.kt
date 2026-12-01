@@ -341,12 +341,12 @@ fun PmdBentoCard(
     focusState: PmdCardFocus = PmdCardFocus.NONE,
     dimmed: Boolean = false,
     passive: Boolean = false,
+    shape: Shape = RoundedCornerShape(PmdDimen.radius0xl),
     onSelectCard: (() -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPmdPalette.current
-    val shape = RoundedCornerShape(PmdDimen.radius0xl)
     val fill = if (passive) p.base00 else p.base01
     val border = if (passive) {
         BorderStroke(PmdDimen.stroke0xs, p.base01)

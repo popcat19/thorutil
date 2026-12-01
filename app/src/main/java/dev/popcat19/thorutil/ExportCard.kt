@@ -27,6 +27,7 @@ import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherSwitch
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
+import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -108,8 +109,17 @@ fun ExportCard(
         quickActions?.set(
             SettingsCardId.EXPORT,
             listOf(
-                PmdQuickAction(PromptGlyph.X, "Export", enabled = hasPicked) { save.launch("thorutil-config.json") },
-                PmdQuickAction(PromptGlyph.Y, "Import", enabled = hasPicked) { open.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                PmdQuickAction(
+                    glyph = PromptGlyph.X,
+                    label = "Export",
+                    enabled = hasPicked,
+                    tone = PmdActionTone.CTA,
+                ) { save.launch("thorutil-config.json") },
+                PmdQuickAction(
+                    glyph = PromptGlyph.Y,
+                    label = "Import",
+                    enabled = hasPicked,
+                ) { open.launch(arrayOf("application/json", "text/plain", "*/*")) },
             ),
         )
         onDispose { quickActions?.clear(SettingsCardId.EXPORT) }
@@ -158,15 +168,6 @@ fun ExportCard(
                     picked.remove(s)
                 }
             }
-        }
-        PmdDivider()
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton("Export", style = PmdButtonStyle.CTA, enabled = picked.isNotEmpty(), onClick = {
-                save.launch("thorutil-config.json")
-            })
-            PmdButton("Import", enabled = picked.isNotEmpty(), onClick = {
-                open.launch(arrayOf("application/json", "text/plain", "*/*"))
-            })
         }
     }
 }

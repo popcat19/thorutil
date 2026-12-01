@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
+import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdBentoGrid
 import dev.popcat19.thorutil.pmd.PmdButton
@@ -70,7 +71,7 @@ fun AutoLaunchCard(epoch: Int = 0) {
             SettingsCardId.AUTOLAUNCH,
             buildList {
                 if (hasApps) add(PmdQuickAction(PromptGlyph.X, "Run now") { runBootNow() })
-                add(PmdQuickAction(PromptGlyph.Y, "Add app") { showPicker = true })
+                add(PmdQuickAction(PromptGlyph.Y, "Add app", tone = PmdActionTone.CTA) { showPicker = true })
             },
         )
         onDispose { quickActions?.clear(SettingsCardId.AUTOLAUNCH) }
@@ -133,12 +134,6 @@ fun AutoLaunchCard(epoch: Int = 0) {
             }
         }
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-            PmdButton("Add app", style = PmdButtonStyle.CTA, onClick = { showPicker = true })
-            if (apps.isNotEmpty()) {
-                PmdButton("Run now", onClick = { runBootNow() })
-            }
-        }
     }
 
     if (showPicker) {
