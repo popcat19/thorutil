@@ -23,7 +23,7 @@ object Prefs {
     private const val VOLUME_OFFSET = "volume_offset"
     private const val APP_VOLUME_ENABLED = "app_volume_enabled"
     private const val APP_VOLUME_LEVELS = "app_volume_levels"
-    private const val APP_VOLUME_HOME_VOL = "app_volume_home_vol"
+    private const val APP_VOLUME_BACK_VOL = "app_volume_back_vol"
     private const val MULTI_SOUND = "multi_sound"
     private const val FAN_MANAGED = "fan_managed"
     private const val FAN_CURVE = "fan_curve"
@@ -139,8 +139,8 @@ object Prefs {
     fun appVolumeLevels(ctx: Context): String = sp(ctx).getString(APP_VOLUME_LEVELS, "{}") ?: "{}"
     fun setAppVolumeLevels(ctx: Context, json: String) = sp(ctx).edit().putString(APP_VOLUME_LEVELS, json).apply()
 
-    fun appVolumeHomeVol(ctx: Context) = sp(ctx).getBoolean(APP_VOLUME_HOME_VOL, true)
-    fun setAppVolumeHomeVol(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(APP_VOLUME_HOME_VOL, on).apply()
+    fun appVolumeBackVol(ctx: Context) = sp(ctx).getBoolean(APP_VOLUME_BACK_VOL, true)
+    fun setAppVolumeBackVol(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(APP_VOLUME_BACK_VOL, on).apply()
 
     fun multiSound(ctx: Context) = sp(ctx).getBoolean(MULTI_SOUND, false)
     fun setMultiSound(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(MULTI_SOUND, on).apply()

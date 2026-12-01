@@ -56,8 +56,8 @@ class AynKeyService : AccessibilityService() {
     }
     private var repeatCode = 0
     private var repeatTask: Runnable? = null
-    private var homeVolRepeatCode = 0
-    private var homeVolRepeatTask: Runnable? = null
+    private var backVolRepeatCode = 0
+    private var backVolRepeatTask: Runnable? = null
 
     private val brightnessDrain: Runnable = object : Runnable {
         override fun run() {
@@ -123,10 +123,12 @@ class AynKeyService : AccessibilityService() {
     }
 
     private val backHoldRun = Runnable {
-        // Scoped shoulders own the Back combos, so hold stays unbound and Back + L3 swaps windows instead.
-        if (backHeld && !backCombo && !Prefs.aynScopedShoulders(applicationContext)) {
+        // Scoped shoulders or Back+Vol own Back holds, so Back hold stays unbound instead of firing Swap mid-chord.
+        val ctx = applicationContext
+        val backVolOwnsHold = Prefs.appVolumeEnabled(ctx) && Prefs.appVolumeBackVol(ctx)
+        if (backHeld && !backCombo && !Prefs.aynScopedShoulders(ctx) && !backVolOwnsHold) {
             backCombo = true
-            worker.post { AynActions.run(applicationContext, AynAction.SWAP_WINDOWS) }
+            worker.post { AynActions.run(ctx, AynAction.SWAP_WINDOWS) }
         }
     }
 
@@ -183,25 +185,25 @@ class AynKeyService : AccessibilityService() {
         repeatCode = 0
     }
 
-    private fun startHomeVolRepeat(code: Int, delta: Int) {
-        stopHomeVolRepeat()
-        homeVolRepeatCode = code
+    private fun startBackVolRepeat(code: Int, delta: Int) {
+        stopBackVolRepeat()
+        backVolRepeatCode = code
         val task = object : Runnable {
             override fun run() {
-                if (!homeHeld) return stopHomeVolRepeat()
-                homeAt = android.os.SystemClock.uptimeMillis()
+                if (!backHeld) return stopBackVolRepeat()
+                backAt = android.os.SystemClock.uptimeMillis()
                 queueAppVol(delta, fromRepeat = true)
                 main.postDelayed(this, APP_VOL_REPEAT_MS)
             }
         }
-        homeVolRepeatTask = task
+        backVolRepeatTask = task
         main.postDelayed(task, REPEAT_DELAY_MS)
     }
 
-    private fun stopHomeVolRepeat() {
-        homeVolRepeatTask?.let { main.removeCallbacks(it) }
-        homeVolRepeatTask = null
-        homeVolRepeatCode = 0
+    private fun stopBackVolRepeat() {
+        backVolRepeatTask?.let { main.removeCallbacks(it) }
+        backVolRepeatTask = null
+        backVolRepeatCode = 0
     }
 
     override fun onCreate() {
@@ -230,7 +232,7 @@ class AynKeyService : AccessibilityService() {
         pendingScopeCode = 0
         pendingBackScopeCode = 0
         stopRepeat()
-        stopHomeVolRepeat()
+        stopBackVolRepeat()
         pendingBrightness.set(0)
         pendingAppVol.set(0)
         RecentsOverlay.dismiss()
@@ -255,12 +257,12 @@ class AynKeyService : AccessibilityService() {
         if (homeHeld && now - homeAt > MOD_STALE_MS) {
             homeHeld = false
             homeCombo = true
-            stopHomeVolRepeat()
         }
         if (backHeld && now - backAt > MOD_STALE_MS) {
             backHeld = false
             backCombo = true
             main.removeCallbacks(backHoldRun)
+            stopBackVolRepeat()
         }
     }
 
@@ -295,7 +297,6 @@ class AynKeyService : AccessibilityService() {
                 }
                 KeyEvent.ACTION_UP -> {
                     homeHeld = false
-                    stopHomeVolRepeat()
                     flushPendingHomeScope()
                     if (!homeCombo) {
                         if (dbl) {
@@ -315,6 +316,7 @@ class AynKeyService : AccessibilityService() {
                 backSwallowedByRecents = true
                 backHeld = false
                 backCombo = true
+                stopBackVolRepeat()
                 main.removeCallbacks(backSingleRun)
                 main.removeCallbacks(backHoldRun)
                 backTapPending = false
@@ -338,7 +340,8 @@ class AynKeyService : AccessibilityService() {
                         worker.post { AynActions.run(applicationContext, AynAction.PREV_APP) }
                     } else {
                         backCombo = false
-                        if (gest) {
+                        // Only arm Back-hold Swap when no Back+Vol modifier combo is active (or hold is still valid if pressed past HOLD_MS).
+                        if (gest && !(Prefs.appVolumeEnabled(applicationContext) && Prefs.appVolumeBackVol(applicationContext))) {
                             main.removeCallbacks(backHoldRun)
                             main.postDelayed(backHoldRun, HOLD_MS)
                         }
@@ -346,6 +349,7 @@ class AynKeyService : AccessibilityService() {
                 }
                 KeyEvent.ACTION_UP -> {
                     backHeld = false
+                    stopBackVolRepeat()
                     main.removeCallbacks(backHoldRun)
                     flushPendingBackScope()
                     if (!backCombo) {
@@ -371,22 +375,6 @@ class AynKeyService : AccessibilityService() {
             }
         }
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && homeHeld) {
-            if ((code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) &&
-                Prefs.appVolumeEnabled(applicationContext) &&
-                Prefs.appVolumeHomeVol(applicationContext)
-            ) {
-                main.removeCallbacks(homeSingleRun)
-                main.removeCallbacks(homeScopeSingleRun)
-                pendingScopeCode = 0
-                homeTapPending = false
-                homeCombo = true
-                homeAt = now
-                swallowed.add(code)
-                val delta = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
-                queueAppVol(delta, fromRepeat = false)
-                startHomeVolRepeat(code, delta)
-                return true
-            }
             val scoped = Prefs.aynScopedShoulders(applicationContext)
             if (scoped && code == KeyEvent.KEYCODE_BUTTON_THUMBL) {
                 main.removeCallbacks(homeSingleRun)
@@ -419,6 +407,24 @@ class AynKeyService : AccessibilityService() {
             return true
         }
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && backHeld) {
+            if (!held &&
+                (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+                Prefs.appVolumeEnabled(applicationContext) &&
+                Prefs.appVolumeBackVol(applicationContext)
+            ) {
+                main.removeCallbacks(backHoldRun)
+                main.removeCallbacks(backSingleRun)
+                main.removeCallbacks(backScopeSingleRun)
+                pendingBackScopeCode = 0
+                backTapPending = false
+                backCombo = true
+                backAt = now
+                swallowed.add(code)
+                val delta = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
+                queueAppVol(delta, fromRepeat = false)
+                startBackVolRepeat(code, delta)
+                return true
+            }
             val scoped = Prefs.aynScopedShoulders(applicationContext)
             val scopeDisplay = if (scoped) AynBinds.HOME[code] else null
             if (scopeDisplay != null || (scoped && code == KeyEvent.KEYCODE_BUTTON_THUMBL)) {
@@ -481,7 +487,7 @@ class AynKeyService : AccessibilityService() {
             if (e.action == KeyEvent.ACTION_UP) {
                 swallowed.remove(code)
                 if (code == repeatCode) stopRepeat()
-                if (code == homeVolRepeatCode) stopHomeVolRepeat()
+                if (code == backVolRepeatCode) stopBackVolRepeat()
                 RecentsOverlay.onKeyUp(code)
             }
             return true

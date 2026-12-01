@@ -50,7 +50,10 @@ object AynBinds {
             m[KeyEvent.KEYCODE_BUTTON_R1] = AynAction.FOCUS_BOTTOM
             m[KeyEvent.KEYCODE_BUTTON_SELECT] = AynAction.FOCUS_SWAP
         }
-        if (!Prefs.aynBackGestures(ctx)) {
+        val backHoldActive = Prefs.aynBackGestures(ctx) &&
+            !Prefs.aynScopedShoulders(ctx) &&
+            !(Prefs.appVolumeEnabled(ctx) && Prefs.appVolumeBackVol(ctx))
+        if (!backHoldActive && !Prefs.aynScopedShoulders(ctx)) {
             m[KeyEvent.KEYCODE_BUTTON_START] = AynAction.SWAP_WINDOWS
         }
         if (!Prefs.aynHomeDoubleRecents(ctx)) {

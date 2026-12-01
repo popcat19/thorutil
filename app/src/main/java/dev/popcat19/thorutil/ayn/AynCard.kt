@@ -180,15 +180,18 @@ fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
         AynBinds.HOME.forEach { (code, d) ->
             Text("Home + ${AynBinds.label(code)} → Home on ${if (d == AynActions.BOTTOM) "bottom" else "top"}", style = MaterialTheme.typography.bodySmall)
         }
-        if (Prefs.appVolumeEnabled(ctx) && Prefs.appVolumeHomeVol(ctx)) {
-            Text("Home + VOLUME_UP/DOWN → Focused app volume (10%)", style = MaterialTheme.typography.bodySmall)
-        }
         if (homeDoubleRecents) {
             Text("Home 2x → Recents toggle", style = MaterialTheme.typography.bodySmall)
         }
+        val backVolOn = Prefs.appVolumeEnabled(ctx) && Prefs.appVolumeBackVol(ctx)
+        if (backVolOn) {
+            Text("Back + VOLUME_UP/DOWN → Focused app volume (10%)", style = MaterialTheme.typography.bodySmall)
+        }
         if (backGestures) {
             Text("Back 2x → Previous app (target screen)", style = MaterialTheme.typography.bodySmall)
-            Text("Back hold → Swap windows", style = MaterialTheme.typography.bodySmall)
+            if (!scopedShoulders && !backVolOn) {
+                Text("Back hold → Swap windows", style = MaterialTheme.typography.bodySmall)
+            }
         } else {
             AynBinds.BACK.forEach { (code, a) ->
                 Text("Back + ${AynBinds.label(code)} → ${a.label}", style = MaterialTheme.typography.bodySmall)

@@ -57,7 +57,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
 
     var appVolEnabled by remember(epoch) { mutableStateOf(Prefs.appVolumeEnabled(ctx)) }
     var multiSound by remember(epoch) { mutableStateOf(Prefs.multiSound(ctx)) }
-    var homeVolBind by remember(epoch) { mutableStateOf(Prefs.appVolumeHomeVol(ctx)) }
+    var backVolBind by remember(epoch) { mutableStateOf(Prefs.appVolumeBackVol(ctx)) }
     var link by remember(epoch) { mutableStateOf(Prefs.volumeLink(ctx)) }
     var offset by remember(epoch) { mutableIntStateOf(Prefs.volumeOffset(ctx)) }
     var shizukuOk by remember { mutableStateOf(AppVolumeController.isShizukuAvailable()) }
@@ -161,13 +161,13 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
         }
 
         SwitchRow(
-            title = "Home + Vol adjusts focused app",
+            title = "Back + Vol adjusts focused app",
             subtitle = "10% steps on the active screen's app (requires AYN combos service)",
-            checked = homeVolBind,
+            checked = backVolBind,
             enabled = appVolEnabled,
         ) { on ->
-            homeVolBind = on
-            Prefs.setAppVolumeHomeVol(ctx, on)
+            backVolBind = on
+            Prefs.setAppVolumeBackVol(ctx, on)
         }
 
         if (snapshots.isEmpty()) {

@@ -46,7 +46,7 @@ object Export {
         "volume_offset" to Section.VOLUME,
         "app_volume_enabled" to Section.VOLUME,
         "app_volume_levels" to Section.VOLUME,
-        "app_volume_home_vol" to Section.VOLUME,
+        "app_volume_back_vol" to Section.VOLUME,
         "multi_sound" to Section.VOLUME,
         "fan_managed" to Section.FAN,
         "fan_curve" to Section.FAN,

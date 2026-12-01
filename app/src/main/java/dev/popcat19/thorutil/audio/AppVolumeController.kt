@@ -378,7 +378,7 @@ object AppVolumeController {
         )
     }
 
-    // Resolves the app to target for Home + Vol Up/Down.
+    // Resolves the app to target for Back + Vol Up/Down.
     // Caches briefly across held-key repeat ticks so sweeping volume does not re-query `am stack list`.
     private fun resolveFocusedTarget(ctx: Context, allowCache: Boolean): Pair<String, Int>? {
         val now = SystemClock.uptimeMillis()
@@ -415,7 +415,7 @@ object AppVolumeController {
         return resolved
     }
 
-    // Worker thread (called by AynKeyService on Home + Vol Up/Down).
+    // Worker thread (called by AynKeyService on Back + Vol Up/Down).
     fun stepFocusedApp(ctx: Context, deltaSteps: Int, fromRepeat: Boolean = false) {
         val app = ctx.applicationContext
         val target = resolveFocusedTarget(app, allowCache = fromRepeat)
@@ -431,7 +431,7 @@ object AppVolumeController {
         DiagLog.log(
             "audio",
             DiagDomain.INPUT,
-            "home_vol_step",
+            "back_vol_step",
             mapOf("pkg" to pkg, "disp" to display, "delta" to deltaSteps, "pct" to entry.effectivePercent, "muted" to entry.muted),
         )
     }
