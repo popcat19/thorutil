@@ -12,6 +12,8 @@ import android.view.accessibility.AccessibilityEvent
 import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.audio.AppVolumeController
+import dev.popcat19.thorutil.diag.DiagDomain
+import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.recents.RecentsOverlay
 import java.util.concurrent.atomic.AtomicBoolean
@@ -240,6 +242,9 @@ class AynKeyService : AccessibilityService() {
         main.removeCallbacks(backScopeSingleRun)
         pendingScopeCode = 0
         pendingBackScopeCode = 0
+        backSwallowedByRecents = false
+        backRecentsDeferredClose = false
+        RecentsOverlay.setBackModifierHeld(false)
         stopRepeat()
         stopBackVolRepeat()
         pendingBrightness.set(0)
@@ -270,9 +275,39 @@ class AynKeyService : AccessibilityService() {
         if (backHeld && now - backAt > MOD_STALE_MS) {
             backHeld = false
             backCombo = true
+            backSwallowedByRecents = false
+            backRecentsDeferredClose = false
+            RecentsOverlay.setBackModifierHeld(false)
             main.removeCallbacks(backHoldRun)
             stopBackVolRepeat()
+        } else if (backSwallowedByRecents && !RecentsOverlay.isOpen() && now - backAt > MOD_STALE_MS) {
+            backSwallowedByRecents = false
+            backRecentsDeferredClose = false
+            RecentsOverlay.setBackModifierHeld(false)
         }
+    }
+
+    private fun logVolKey(e: KeyEvent, route: String) {
+        if (!DiagLog.isEnabled()) return
+        val code = e.keyCode
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return
+        DiagLog.log(
+            "ayn",
+            DiagDomain.INPUT,
+            "vol_key",
+            mapOf(
+                "key" to KeyEvent.keyCodeToString(code),
+                "act" to if (e.action == KeyEvent.ACTION_DOWN) "DOWN" else "UP",
+                "rep" to e.repeatCount,
+                "dev" to e.deviceId,
+                "route" to route,
+                "ayn" to held,
+                "home" to homeHeld,
+                "back" to backHeld,
+                "recents" to RecentsOverlay.isOpen(),
+                "swallowed" to (code in swallowed),
+            ),
+        )
     }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
@@ -354,8 +389,16 @@ class AynKeyService : AccessibilityService() {
                     backHeld = false
                     stopBackVolRepeat()
                     if (shouldClose) RecentsOverlay.onBack(applicationContext)
+                    return true
                 }
-                return true
+                if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && !RecentsOverlay.isOpen()) {
+                    // Self-heal if Back UP was lost while Recents closed externally.
+                    backSwallowedByRecents = false
+                    backRecentsDeferredClose = false
+                    RecentsOverlay.setBackModifierHeld(false)
+                } else {
+                    return true
+                }
             }
             val gest = Prefs.aynBackGestures(applicationContext)
             when (e.action) {
@@ -401,6 +444,7 @@ class AynKeyService : AccessibilityService() {
             if (RecentsOverlay.onKeyEvent(applicationContext, e)) {
                 if (e.action == KeyEvent.ACTION_DOWN) swallowed.add(code)
                 else if (e.action == KeyEvent.ACTION_UP) swallowed.remove(code)
+                logVolKey(e, "recents_vol")
                 return true
             }
         }
@@ -457,6 +501,7 @@ class AynKeyService : AccessibilityService() {
                 swallowed.add(code)
                 dispatchAppVol(volDelta, fromRepeat = false)
                 startBackVolRepeat(code, volDelta)
+                logVolKey(e, "back_vol")
                 return true
             }
             val scoped = Prefs.aynScopedShoulders(applicationContext)
@@ -510,12 +555,14 @@ class AynKeyService : AccessibilityService() {
             } else {
                 worker.post { AynActions.run(applicationContext, action) }
             }
+            logVolKey(e, "ayn_combo")
             return true
         }
         if (code in swallowed) {
             // Fresh DOWN on a key whose UP was lost: release it instead of eating every later press.
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
                 swallowed.remove(code)
+                logVolKey(e, "swallowed_reset")
                 return false
             }
             if (e.action == KeyEvent.ACTION_UP) {
@@ -523,9 +570,13 @@ class AynKeyService : AccessibilityService() {
                 if (code == repeatCode) stopRepeat()
                 if (code == backVolRepeatCode) stopBackVolRepeat()
                 RecentsOverlay.onKeyUp(code)
+                logVolKey(e, "swallowed_up")
+            } else {
+                logVolKey(e, "swallowed_repeat")
             }
             return true
         }
+        logVolKey(e, "pass")
         return false
     }
 

@@ -123,4 +123,26 @@ class LauncherNavTest {
         // Dominant orthogonal axis switches direction
         assertEquals(NavDir.RIGHT, LauncherNav.resolveStickDir(0f, 0f, 0.85f, 0.35f, NavDir.DOWN))
     }
+
+    @Test
+    fun selectActionStaysUnboundAtCardsLevelAndOpensAppInfoInside() {
+        assertEquals(HomeSelectAction.NONE, LauncherNav.selectAction(NavLevel.CARDS))
+        assertEquals(HomeSelectAction.APP_INFO, LauncherNav.selectAction(NavLevel.INSIDE))
+    }
+
+    @Test
+    fun touchAxisLockFavorsVerticalCardScrollOnDiagonalDrags() {
+        val slop = 18f
+        // Sub-slop movement remains unlocked.
+        assertEquals(TouchScrollAxis.NONE, LauncherNav.resolveTouchAxis(10f, 12f, slop))
+        // Pure vertical and slightly diagonal vertical drags lock vertical.
+        assertEquals(TouchScrollAxis.VERTICAL, LauncherNav.resolveTouchAxis(0f, 24f, slop))
+        assertEquals(TouchScrollAxis.VERTICAL, LauncherNav.resolveTouchAxis(22f, 24f, slop))
+        assertEquals(TouchScrollAxis.VERTICAL, LauncherNav.resolveTouchAxis(-25f, 22f, slop))
+        // Clear horizontal drag (> 1.25x vertical) locks horizontal.
+        assertEquals(TouchScrollAxis.HORIZONTAL, LauncherNav.resolveTouchAxis(30f, 20f, slop))
+        assertEquals(TouchScrollAxis.HORIZONTAL, LauncherNav.resolveTouchAxis(-24f, 5f, slop))
+        // Horizontal slightly past slop while vertical is below slop still locks horizontal.
+        assertEquals(TouchScrollAxis.HORIZONTAL, LauncherNav.resolveTouchAxis(20f, 12f, slop))
+    }
 }

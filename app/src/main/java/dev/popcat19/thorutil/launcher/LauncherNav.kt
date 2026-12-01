@@ -22,7 +22,20 @@ enum class NavDir {
     RIGHT,
 }
 
+enum class HomeSelectAction {
+    NONE,
+    APP_INFO,
+}
+
+enum class TouchScrollAxis {
+    NONE,
+    HORIZONTAL,
+    VERTICAL,
+}
+
 object LauncherNav {
+    const val TOUCH_HORIZONTAL_DOMINANCE = 1.25f
+
     val INITIAL_ORDER = listOf(
         BentoCard.FAVORITES,
         BentoCard.FREQUENT,
@@ -30,6 +43,34 @@ object LauncherNav {
         BentoCard.MEDIA,
         BentoCard.ALL_APPS,
     )
+
+    // SELECT stays unbound at parent card level so double-press SELECT (thor-mouse toggle)
+    // never launches ThorUtil Settings from Home; inside a card it still opens App Info.
+    fun selectAction(navLevel: NavLevel): HomeSelectAction = when (navLevel) {
+        NavLevel.CARDS -> HomeSelectAction.NONE
+        NavLevel.INSIDE -> HomeSelectAction.APP_INFO
+    }
+
+    // Directional lock for nested horizontal strip vs vertical card scrolling.
+    // Favors vertical scroll on slightly diagonal thumb drags unless horizontal motion clearly wins.
+    fun resolveTouchAxis(
+        dx: Float,
+        dy: Float,
+        touchSlop: Float,
+        horizontalDominance: Float = TOUCH_HORIZONTAL_DOMINANCE,
+    ): TouchScrollAxis {
+        val slop = touchSlop.coerceAtLeast(1f)
+        val ax = abs(dx)
+        val ay = abs(dy)
+        if (ax < slop && ay < slop) return TouchScrollAxis.NONE
+        return if (ax > ay * horizontalDominance && ax >= slop) {
+            TouchScrollAxis.HORIZONTAL
+        } else if (ay >= slop) {
+            TouchScrollAxis.VERTICAL
+        } else {
+            TouchScrollAxis.NONE
+        }
+    }
 
     fun initialCard(available: Set<BentoCard>): BentoCard =
         INITIAL_ORDER.firstOrNull { it in available } ?: BentoCard.ALL_APPS

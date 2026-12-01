@@ -22,6 +22,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -308,6 +309,137 @@ open class LauncherActivity : Activity() {
         }
     }
 
+    // Uses physical display touch slop (not density-capped uiCtx) and directional axis lock so
+    // slightly diagonal vertical card drags are never stolen by the outer horizontal strip.
+    private inner class AxisLockedHorizontalScrollView(ctx: android.content.Context) : HorizontalScrollView(ctx) {
+        private var downX = 0f
+        private var downY = 0f
+        private var axis = TouchScrollAxis.NONE
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                    axis = TouchScrollAxis.NONE
+                    return super.onInterceptTouchEvent(ev)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (axis == TouchScrollAxis.NONE) {
+                        val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop.toFloat()
+                        axis = LauncherNav.resolveTouchAxis(ev.x - downX, ev.y - downY, slop)
+                    }
+                    return when (axis) {
+                        TouchScrollAxis.HORIZONTAL -> super.onInterceptTouchEvent(ev)
+                        TouchScrollAxis.VERTICAL, TouchScrollAxis.NONE -> false
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    axis = TouchScrollAxis.NONE
+                    return super.onInterceptTouchEvent(ev)
+                }
+            }
+            return super.onInterceptTouchEvent(ev)
+        }
+    }
+
+    private inner class AxisLockedVerticalScrollView(
+        ctx: android.content.Context,
+        private val onVerticalScrollStart: (() -> Unit)? = null,
+    ) : ScrollView(ctx) {
+        private var downX = 0f
+        private var downY = 0f
+        private var axis = TouchScrollAxis.NONE
+        private var disallowedParent = false
+
+        private fun releaseParent() {
+            if (disallowedParent) {
+                disallowedParent = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                    axis = TouchScrollAxis.NONE
+                    releaseParent()
+                    return super.onInterceptTouchEvent(ev)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (axis == TouchScrollAxis.NONE) {
+                        val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop.toFloat()
+                        axis = LauncherNav.resolveTouchAxis(ev.x - downX, ev.y - downY, slop)
+                    }
+                    when (axis) {
+                        TouchScrollAxis.VERTICAL -> {
+                            val canVert = canScrollVertically(1) || canScrollVertically(-1)
+                            if (canVert && !disallowedParent) {
+                                disallowedParent = true
+                                parent?.requestDisallowInterceptTouchEvent(true)
+                                onVerticalScrollStart?.invoke()
+                            }
+                            return super.onInterceptTouchEvent(ev)
+                        }
+                        TouchScrollAxis.HORIZONTAL -> {
+                            releaseParent()
+                            return false
+                        }
+                        TouchScrollAxis.NONE -> return false
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    axis = TouchScrollAxis.NONE
+                    releaseParent()
+                    return super.onInterceptTouchEvent(ev)
+                }
+            }
+            return super.onInterceptTouchEvent(ev)
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    if (axis == TouchScrollAxis.NONE) {
+                        val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop.toFloat()
+                        axis = LauncherNav.resolveTouchAxis(ev.x - downX, ev.y - downY, slop)
+                    }
+                    if (axis == TouchScrollAxis.VERTICAL && !disallowedParent &&
+                        (canScrollVertically(1) || canScrollVertically(-1))
+                    ) {
+                        disallowedParent = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        onVerticalScrollStart?.invoke()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    axis = TouchScrollAxis.NONE
+                    releaseParent()
+                }
+            }
+            return super.onTouchEvent(ev)
+        }
+    }
+
+    private fun cancelScrollAnimations() {
+        stripScrollAnim?.cancel()
+        vertScrollAnim?.cancel()
+        appsScrollAnim?.cancel()
+        stripScrollTargetX = null
+        vertScrollTargetY = null
+        appsScrollTargetY = null
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            userInteractedSinceResume = true
+            cancelScrollAnimations()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     private fun computeColumnMetrics(): Triple<Int, Int, Int> {
         val dm = uiCtx.resources.displayMetrics
         val padH = dp(16)
@@ -392,7 +524,7 @@ open class LauncherActivity : Activity() {
                 userInteractedSinceResume = true
                 if (navLevel == NavLevel.INSIDE) {
                     navLevel = NavLevel.CARDS
-                    updateSelectionVisuals(scrollToActive = true)
+                    updateSelectionVisuals(scrollToActive = false)
                 }
             }
         }
@@ -448,7 +580,7 @@ open class LauncherActivity : Activity() {
                     toggleCardEntry(BentoCard.RUNNING)
                 } else if (navLevel == NavLevel.INSIDE) {
                     navLevel = NavLevel.CARDS
-                    updateSelectionVisuals(scrollToActive = true)
+                    updateSelectionVisuals(scrollToActive = false)
                 }
             }
             addView(tasksHeader)
@@ -456,7 +588,7 @@ open class LauncherActivity : Activity() {
         }
         leftInner.addView(tasksCard)
 
-        leftPane = ScrollView(uiCtx).apply {
+        leftPane = AxisLockedVerticalScrollView(uiCtx).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             noFocus()
@@ -497,7 +629,7 @@ open class LauncherActivity : Activity() {
         }
         midInner.addView(freqCard)
 
-        midPane = ScrollView(uiCtx).apply {
+        midPane = AxisLockedVerticalScrollView(uiCtx).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             noFocus()
@@ -509,6 +641,7 @@ open class LauncherActivity : Activity() {
 
         // Column 2: Inline fuzzel-style search + All Apps grid.
         rightCard = bentoCard().apply {
+            setPadding(dp(16), dp(14), dp(16), 0)
             setOnClickListener { toggleCardEntry(BentoCard.ALL_APPS) }
             layoutParams = LinearLayout.LayoutParams(rightColW, ViewGroup.LayoutParams.MATCH_PARENT)
         }
@@ -517,11 +650,7 @@ open class LauncherActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             noFocus()
             setPadding(dp(10), dp(7), dp(6), dp(7))
-            setOnClickListener { enterSearchWithIme() }
-            setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_UP && !imeActive) enterSearchWithIme()
-                false
-            }
+            setOnClickListener { if (!imeActive) enterSearchWithIme() }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -576,11 +705,7 @@ open class LauncherActivity : Activity() {
             setPadding(0, 0, 0, 0)
             noFocus()
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            setOnClickListener { enterSearchWithIme() }
-            setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_UP && !imeActive) enterSearchWithIme()
-                false
-            }
+            setOnClickListener { if (!imeActive) enterSearchWithIme() }
             doAfterTextChanged { ed ->
                 val q = ed?.toString() ?: ""
                 searchClearBtn.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
@@ -640,18 +765,15 @@ open class LauncherActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
-        appsScroll = ScrollView(uiCtx).apply {
+        appsScroll = AxisLockedVerticalScrollView(uiCtx) {
+            if (imeActive || imeUp) dismissIme()
+        }.apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(14))
             noFocus()
             addView(appsGrid)
-            setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                    if (imeActive || imeUp) dismissIme()
-                    if (this@LauncherActivity.display == AynActions.BOTTOM) LauncherIme.dismissOther(this@LauncherActivity)
-                }
-                false
-            }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         rightCard.addView(appsScroll)
@@ -663,7 +785,7 @@ open class LauncherActivity : Activity() {
             addView(midPane)
             addView(rightCard)
         }
-        stripScroll = HorizontalScrollView(uiCtx).apply {
+        stripScroll = AxisLockedHorizontalScrollView(uiCtx).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isFillViewport = true
@@ -1012,20 +1134,20 @@ open class LauncherActivity : Activity() {
         if (selectedCard == card && navLevel == NavLevel.INSIDE) {
             if (imeActive || imeUp) dismissIme()
             navLevel = NavLevel.CARDS
-            updateSelectionVisuals(scrollToActive = true)
+            updateSelectionVisuals(scrollToActive = false)
         } else {
-            selectCardAndEnter(card)
+            selectCardAndEnter(card, scrollToActive = false)
         }
     }
 
-    private fun selectCardAndEnter(card: BentoCard, idx: Int? = null) {
+    private fun selectCardAndEnter(card: BentoCard, idx: Int? = null, scrollToActive: Boolean = true) {
         if (card !in availableCards()) return
         userInteractedSinceResume = true
         if (card != BentoCard.ALL_APPS && (imeActive || imeUp)) dismissIme()
         selectedCard = card
         if (idx != null) setInnerIdx(card, idx)
         navLevel = NavLevel.INSIDE
-        updateSelectionVisuals(scrollToActive = true)
+        updateSelectionVisuals(scrollToActive = scrollToActive)
     }
 
     // Pointer/touch clicks on inner controls operate directly without trapping the user in INSIDE mode
@@ -1034,6 +1156,7 @@ open class LauncherActivity : Activity() {
         if (card !in availableCards()) return
         userInteractedSinceResume = true
         if (card != BentoCard.ALL_APPS && (imeActive || imeUp)) dismissIme()
+        if (display == AynActions.BOTTOM) LauncherIme.dismissOther(this)
         if (navLevel == NavLevel.INSIDE && selectedCard != card) {
             navLevel = NavLevel.CARDS
         }
@@ -1365,7 +1488,6 @@ open class LauncherActivity : Activity() {
                         else -> Unit
                     }
                     add(promptItem(PromptGlyph.START, "Menu"))
-                    add(promptItem(PromptGlyph.SELECT, "Settings"))
                 }
             }
             NavLevel.INSIDE -> {
@@ -1713,6 +1835,10 @@ open class LauncherActivity : Activity() {
         stopStickRepeat()
         stopRightStickScroll()
         stickDir = null
+        l2DigitalDown = false
+        l2AnalogDown = false
+        r2DigitalDown = false
+        r2AnalogDown = false
         activeMenuDialog?.dismiss()
 
         val palette = pmd
@@ -2422,8 +2548,9 @@ open class LauncherActivity : Activity() {
                 else triggerQuickOtherScreen()
             }
             PromptGlyph.SELECT -> {
-                if (navLevel == NavLevel.CARDS) openThorUtilSettings()
-                else triggerQuickAppInfo()
+                if (LauncherNav.selectAction(navLevel) == HomeSelectAction.APP_INFO) {
+                    triggerQuickAppInfo()
+                }
             }
             PromptGlyph.DPAD, PromptGlyph.VOL -> Unit
         }
@@ -2999,12 +3126,11 @@ open class LauncherActivity : Activity() {
                 true
             }
             KeyEvent.KEYCODE_BUTTON_SELECT -> {
-                if (e.repeatCount == 0) {
+                if (e.repeatCount == 0 && LauncherNav.selectAction(navLevel) == HomeSelectAction.APP_INFO) {
                     userInteractedSinceResume = true
                     stopKeyRepeat()
                     stopStickRepeat()
-                    if (navLevel == NavLevel.INSIDE) triggerQuickAppInfo()
-                    else openThorUtilSettings()
+                    triggerQuickAppInfo()
                 }
                 true
             }

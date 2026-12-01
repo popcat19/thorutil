@@ -62,7 +62,7 @@ fun LauncherCard(epoch: Int) {
                 PmdButton("Media access", onClick = { LauncherMedia.openListenerSettings(ctx) })
             }
             Text(
-                "D-pad / stick pick cards, A enters card, B pops out to cards, L1/R1 step panes, R-stick scroll, Y search, X options, L2 fav/lock, Start other screen / menu, Select info / settings, R2 media.",
+                "D-pad / stick pick cards, A enters card, B pops out to cards, L1/R1 step panes, R-stick scroll, Y search, X options, L2 fav/lock, Start other screen / menu, Select info (inside), R2 media.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
