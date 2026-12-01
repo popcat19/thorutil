@@ -51,9 +51,13 @@ import dev.popcat19.thorutil.launcher.LauncherApp
 import dev.popcat19.thorutil.launcher.LauncherApps
 import dev.popcat19.thorutil.launcher.LauncherStore
 import dev.popcat19.thorutil.launcher.LauncherUsage
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
+import dev.popcat19.thorutil.pmd.PmdPromptFooterBar
+import dev.popcat19.thorutil.pmd.PmdPromptItem
+import dev.popcat19.thorutil.pmd.PmdPrompts
 import dev.popcat19.thorutil.pmd.PmdScroll
 import dev.popcat19.thorutil.recents.RecentsViews.dp
 import dev.popcat19.thorutil.recents.RecentsViews.noFocus
@@ -118,9 +122,7 @@ object RecentsOverlay {
     private var activeVolumeViews: RecentsVolumeViews? = null
     private var actionDockScroll: HorizontalScrollView? = null
     private var actionDockRow: LinearLayout? = null
-    private var footerFocusedView: PromptRowBar? = null
-    private var footerDividerView: View? = null
-    private var footerGlobalView: LinearLayout? = null
+    private var footerBarView: PmdPromptFooterBar? = null
     private var rowHolders: List<RecentsRowHolder> = emptyList()
     private var pmd: PmdPalette = PmdColor.generate(PmdColor.DEFAULT_HUE, dark = true)
     private var isDualPane = false
@@ -1320,7 +1322,7 @@ object RecentsOverlay {
                 layoutParams = LinearLayout.LayoutParams(rightW, LinearLayout.LayoutParams.MATCH_PARENT)
             }
             inspectorBox = rightInner
-            val vDivider = RecentsPrompts.buildSeparator(wctx, pmd, vertical = true, thicknessDp = 2).apply {
+            val vDivider = PmdPrompts.buildSeparator(wctx, pmd, vertical = true, thicknessDp = 2).apply {
                 (layoutParams as LinearLayout.LayoutParams).apply {
                     marginStart = dp(wctx, 12)
                     marginEnd = dp(wctx, 12)
@@ -1368,49 +1370,21 @@ object RecentsOverlay {
             panel.addView(dockScroller)
         }
 
-        val hDivider = RecentsPrompts.buildSeparator(wctx, pmd, vertical = false, thicknessDp = 2).apply {
+        val hDivider = PmdPrompts.buildSeparator(wctx, pmd, vertical = false, thicknessDp = 2).apply {
             (layoutParams as LinearLayout.LayoutParams).apply {
                 topMargin = dp(wctx, 10)
-                bottomMargin = dp(wctx, 6)
+                bottomMargin = dp(wctx, 8)
             }
         }
         panel.addView(hDivider)
 
-        val footerFocused = PromptRowBar(wctx, dp(wctx, 6)).apply {
-            minimumHeight = dp(wctx, 26)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val footerGlobal = LinearLayout(wctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            noFocus()
-        }
-        val footerDivider = RecentsPrompts.buildSeparator(
-            wctx,
-            pmd,
-            vertical = true,
-            thicknessDp = 2,
-            lengthPx = dp(wctx, 18),
-        ).apply {
-            (layoutParams as LinearLayout.LayoutParams).apply {
-                marginStart = dp(wctx, 8)
-                marginEnd = dp(wctx, 8)
-                gravity = Gravity.CENTER_VERTICAL
-            }
-        }
-        val footerRow = LinearLayout(wctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            noFocus()
+        val footerBar = PmdPromptFooterBar(wctx, pmd, cardSurface = false).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
-            addView(footerFocused)
-            addView(footerDivider)
-            addView(footerGlobal)
         }
-        panel.addView(footerRow)
+        panel.addView(footerBar)
 
         scrim.addView(panel)
 
@@ -1448,9 +1422,7 @@ object RecentsOverlay {
             activeVolumeViews = null
             actionDockScroll = dockScroll
             actionDockRow = dockRow
-            footerFocusedView = footerFocused
-            footerDividerView = footerDivider
-            footerGlobalView = footerGlobal
+            footerBarView = footerBar
             openFlag = true
             if (volOn) AppVolumeController.addListener(audioListener)
             updateSearchStyle()
@@ -1514,9 +1486,7 @@ object RecentsOverlay {
         activeVolumeViews = null
         actionDockScroll = null
         actionDockRow = null
-        footerFocusedView = null
-        footerDividerView = null
-        footerGlobalView = null
+        footerBarView = null
         rowHolders = emptyList()
         imeShowSeq++
         allTasks = emptyList()
@@ -1965,49 +1935,23 @@ object RecentsOverlay {
     }
 
     private fun renderFooter(app: Context, model: RecentsControlsModel) {
-        footerFocusedView?.let { fv ->
-            fv.clearPrompts()
-            for (item in model.footerFocused) {
-                val prompt = ActionPrompt(
-                    glyph = item.glyph,
-                    label = item.label,
-                    muted = item.muted,
-                    danger = item.danger,
-                )
-                val chip = RecentsPrompts.buildPromptChip(fv.context, prompt, palette = pmd)
-                if (!item.muted && item.kind != RecentsFooterKind.NAVIGATE) {
-                    chip.background = RecentsViews.chipPressBackground(fv.context, pmd)
-                    chip.setOnClickListener { handleFooterClick(app, item.kind) }
-                }
-                fv.addPromptView(chip)
-            }
+        val bar = footerBarView ?: return
+        fun toPrompt(item: RecentsFooterItem): PmdPromptItem {
+            val isPassive = item.kind == RecentsFooterKind.NAVIGATE
+            return PmdPromptItem(
+                glyph = item.glyph,
+                label = item.label,
+                enabled = !item.muted,
+                style = if (item.danger) PmdButtonStyle.DANGER else PmdButtonStyle.STANDARD,
+                selected = item.danger,
+                onClick = if (isPassive) null else ({ handleFooterClick(app, item.kind) }),
+            )
         }
-        val showGlobal = model.footerGlobal.isNotEmpty()
-        footerDividerView?.visibility = if (showGlobal) View.VISIBLE else View.GONE
-        footerGlobalView?.let { gv ->
-            gv.visibility = if (showGlobal) View.VISIBLE else View.GONE
-            gv.removeAllViews()
-            val gap = dp(gv.context, 4)
-            model.footerGlobal.forEachIndexed { idx, item ->
-                val prompt = ActionPrompt(
-                    glyph = item.glyph,
-                    label = item.label,
-                    muted = item.muted,
-                    danger = item.danger,
-                )
-                val chip = RecentsPrompts.buildPromptChip(gv.context, prompt, palette = pmd).apply {
-                    background = RecentsViews.chipPressBackground(gv.context, pmd)
-                    setOnClickListener { handleFooterClick(app, item.kind) }
-                }
-                if (idx > 0) {
-                    chip.layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { marginStart = gap }
-                }
-                gv.addView(chip)
-            }
-        }
+        bar.render(
+            pmd = pmd,
+            focusedNav = model.footerFocused.map(::toPrompt),
+            global = model.footerGlobal.map(::toPrompt),
+        )
     }
 
     private fun handleFooterClick(app: Context, kind: RecentsFooterKind) {

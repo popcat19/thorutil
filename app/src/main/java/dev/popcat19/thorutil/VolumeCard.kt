@@ -31,7 +31,6 @@ import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.audio.AppVolumeStore
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -44,7 +43,7 @@ import dev.popcat19.thorutil.pmd.PmdPillToggle
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
 import dev.popcat19.thorutil.pmd.SettingsCardId
-import dev.popcat19.thorutil.recents.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -110,7 +109,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
                         glyph = PromptGlyph.X,
                         label = "Add app",
                         enabled = appVolEnabled,
-                        tone = PmdActionTone.CTA,
+                        style = PmdButtonStyle.CTA,
                     ) { showPicker = true },
                 )
                 if (hasOverrides) {
@@ -118,7 +117,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
                         PmdQuickAction(
                             glyph = PromptGlyph.Y,
                             label = "Reset all",
-                            tone = PmdActionTone.DANGER,
+                            style = PmdButtonStyle.DANGER,
                         ) {
                             AppVolumeController.resetAll(ctx)
                             audioTick++

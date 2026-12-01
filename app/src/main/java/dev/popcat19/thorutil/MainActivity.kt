@@ -95,12 +95,14 @@ import dev.popcat19.thorutil.pmd.PmdCollapsedCardBody
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdPromptChip
+import dev.popcat19.thorutil.pmd.PmdPromptDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdQuickActionRegistry
 import dev.popcat19.thorutil.pmd.PmdScroll
 import dev.popcat19.thorutil.pmd.PmdSubBackRegistry
 import dev.popcat19.thorutil.pmd.PmdTheme
 import dev.popcat19.thorutil.pmd.PmdThemeCard
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.SettingsCardSummaries
 import dev.popcat19.thorutil.pmd.SettingsNav
@@ -108,7 +110,6 @@ import dev.popcat19.thorutil.pmd.SettingsNavDir
 import dev.popcat19.thorutil.pmd.SettingsNavLevel
 import dev.popcat19.thorutil.pmd.SettingsPane
 import dev.popcat19.thorutil.pmd.SettingsSummaryDeps
-import dev.popcat19.thorutil.recents.PromptGlyph
 import dev.popcat19.thorutil.recents.RecentsCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1207,32 +1208,20 @@ private fun SettingsBentoScreen(
                     )
                 }
                 if (focusedQuickActions.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .width(PmdDimen.stroke0xs)
-                            .height(18.dp)
-                            .clip(CircleShape)
-                            .background(p.base02, CircleShape),
-                    )
+                    PmdPromptDivider()
                     focusedQuickActions.forEach { act ->
                         PmdPromptChip(
                             glyph = act.glyph,
                             label = act.label,
                             enabled = act.enabled,
-                            tone = act.tone,
+                            style = act.style,
                             onClick = act.onTrigger,
                         )
                     }
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .width(PmdDimen.stroke0xs)
-                    .height(20.dp)
-                    .clip(CircleShape)
-                    .background(p.base02, CircleShape),
-            )
+            PmdPromptDivider(height = 20.dp)
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

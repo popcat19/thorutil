@@ -46,15 +46,18 @@ import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
+import dev.popcat19.thorutil.pmd.PmdPromptFooterBar
+import dev.popcat19.thorutil.pmd.PmdPromptItem
+import dev.popcat19.thorutil.pmd.PmdPrompts
+import dev.popcat19.thorutil.pmd.PmdPrompts.noFocus
 import dev.popcat19.thorutil.pmd.PmdScroll
-import dev.popcat19.thorutil.recents.ActionPrompt
-import dev.popcat19.thorutil.recents.PromptGlyph
-import dev.popcat19.thorutil.recents.PromptRowBar
+import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptRowBar
 import dev.popcat19.thorutil.recents.RecentsOverlay
-import dev.popcat19.thorutil.recents.RecentsPrompts
 import dev.popcat19.thorutil.recents.RecentsSearch
 import dev.popcat19.thorutil.recents.RecentsTask
 import dev.popcat19.thorutil.recents.RecentsTasks
@@ -100,10 +103,7 @@ open class LauncherActivity : Activity() {
     private lateinit var search: EditText
     private lateinit var searchBox: LinearLayout
     private lateinit var searchClearBtn: ImageButton
-    private lateinit var footerBar: LinearLayout
-    private lateinit var footerFocused: PromptRowBar
-    private lateinit var footerDivider: View
-    private lateinit var footerGlobal: LinearLayout
+    private lateinit var footerBar: PmdPromptFooterBar
     private lateinit var pmd: PmdPalette
 
     private lateinit var favCard: LinearLayout
@@ -204,19 +204,13 @@ open class LauncherActivity : Activity() {
 
     private fun hasSearchQuery(): Boolean = ::search.isInitialized && search.text.isNotEmpty()
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = PmdPrompts.dp(this, v)
 
     private fun favCols(): Int = if (display == AynActions.BOTTOM) 3 else 4
 
     private fun allowMotion(): Boolean = runCatching {
         Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }.getOrDefault(true)
-
-    private fun View.noFocus() {
-        isFocusable = false
-        isFocusableInTouchMode = false
-        defaultFocusHighlightEnabled = false
-    }
 
     // PMD bento container: interactive cards use flat base01 fill (resting borderless);
     // uninteractable/passive cards use base00 floor fill with a 2dp base01 border.
@@ -628,34 +622,11 @@ open class LauncherActivity : Activity() {
         }
         rootView.addView(stripScroll)
 
-        footerFocused = PromptRowBar(this, dp(4)).apply {
-            noFocus()
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        footerDivider = RecentsPrompts.buildSeparator(this, pmd, vertical = true, thicknessDp = 2, lengthPx = dp(20)).apply {
-            (layoutParams as LinearLayout.LayoutParams).apply {
-                marginStart = dp(8)
-                marginEnd = dp(8)
-                gravity = Gravity.CENTER_VERTICAL
-            }
-        }
-        footerGlobal = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            noFocus()
-        }
-        footerBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            noFocus()
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+        footerBar = PmdPromptFooterBar(this, pmd, cardSurface = true).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) }
-            addView(footerFocused)
-            addView(footerDivider)
-            addView(footerGlobal)
         }
         rootView.addView(footerBar)
         setContentView(rootView)
@@ -837,11 +808,7 @@ open class LauncherActivity : Activity() {
             shape = GradientDrawable.OVAL
             setColor(pmd.base02Argb)
         }
-        footerBar.background = cardBg()
-        footerDivider.background = GradientDrawable().apply {
-            setColor(pmd.base02Argb)
-            cornerRadius = dp(2).toFloat()
-        }
+        footerBar.applyTheme(pmd)
         updateSearchStyle()
         if (all.isNotEmpty()) applyFilter()
         renderTasks(visibleTasks)
@@ -1260,100 +1227,116 @@ open class LauncherActivity : Activity() {
         else -> null
     }
 
+    private fun promptItem(
+        glyph: PromptGlyph,
+        label: String,
+        enabled: Boolean = true,
+        style: PmdButtonStyle = PmdButtonStyle.STANDARD,
+        selected: Boolean = false,
+    ): PmdPromptItem = PmdPromptItem(
+        glyph = glyph,
+        label = label,
+        enabled = enabled,
+        style = style,
+        selected = selected,
+        onClick = { onPrompt(glyph) },
+    )
+
     private fun updateFooter() {
-        footerFocused.clearPrompts()
-        footerGlobal.removeAllViews()
-        val scopeLabel = if (navLevel == NavLevel.CARDS) "CARDS" else "INSIDE"
-        footerFocused.addPromptView(
-            TextView(this).apply {
-                noFocus()
-                text = scopeLabel
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
-                setTextColor(if (navLevel == NavLevel.INSIDE) pmd.base07Argb else pmd.base06Argb)
-                setPadding(dp(4), dp(4), dp(4), dp(4))
-            },
-            startGapPx = 0,
-        )
+        val scopeBadge = TextView(this).apply {
+            noFocus()
+            text = if (navLevel == NavLevel.CARDS) "CARDS" else "INSIDE"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
+            setTextColor(if (navLevel == NavLevel.INSIDE) pmd.base07Argb else pmd.base06Argb)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
         val isEmpty = cardItemCount(selectedCard) == 0
         val canEnterCard = !isEmpty || selectedCard == BentoCard.ALL_APPS
-        val focusedPrompts = when (navLevel) {
-            NavLevel.CARDS -> buildList {
-                add(ActionPrompt(PromptGlyph.A, "Enter", muted = !canEnterCard))
-                when (selectedCard) {
-                    BentoCard.MEDIA -> add(
-                        ActionPrompt(
-                            PromptGlyph.X,
-                            if (!mediaOk) "Enable" else if (mediaPlaying) "Pause" else "Play",
-                        ),
-                    )
-                    BentoCard.RUNNING -> add(ActionPrompt(PromptGlyph.X, "Recents"))
-                    else -> Unit
+
+        val focusedNav: List<PmdPromptItem>
+        val focusedActions: List<PmdPromptItem>
+        when (navLevel) {
+            NavLevel.CARDS -> {
+                focusedNav = buildList {
+                    add(promptItem(PromptGlyph.A, "Enter", enabled = canEnterCard))
+                    if (selectedCard == BentoCard.ALL_APPS && hasSearchQuery()) {
+                        add(promptItem(PromptGlyph.B, "Clear"))
+                    }
                 }
-                add(ActionPrompt(PromptGlyph.START, "Menu"))
-                add(ActionPrompt(PromptGlyph.SELECT, "Settings"))
-                if (selectedCard == BentoCard.ALL_APPS && hasSearchQuery()) {
-                    add(ActionPrompt(PromptGlyph.B, "Clear"))
+                focusedActions = buildList {
+                    when (selectedCard) {
+                        BentoCard.MEDIA -> add(
+                            promptItem(
+                                PromptGlyph.X,
+                                if (!mediaOk) "Enable" else if (mediaPlaying) "Pause" else "Play",
+                                style = if (!mediaOk) PmdButtonStyle.CTA else PmdButtonStyle.STANDARD,
+                            ),
+                        )
+                        BentoCard.RUNNING -> add(promptItem(PromptGlyph.X, "Recents"))
+                        else -> Unit
+                    }
+                    add(promptItem(PromptGlyph.START, "Menu"))
+                    add(promptItem(PromptGlyph.SELECT, "Settings"))
                 }
             }
-            NavLevel.INSIDE -> buildList {
-                val primary = if (selectedCard == BentoCard.MEDIA) "Trigger" else "Open"
-                add(ActionPrompt(PromptGlyph.A, primary, muted = isEmpty))
+            NavLevel.INSIDE -> {
+                val primary = when {
+                    selectedCard == BentoCard.MEDIA -> "Trigger"
+                    selectedCard == BentoCard.RUNNING && visibleTasks.getOrNull(innerIdx(BentoCard.RUNNING))?.pinned == true -> "Restore"
+                    else -> "Open"
+                }
                 val backLabel = when {
                     imeActive || imeUp -> "Hide KB"
                     selectedCard == BentoCard.ALL_APPS && hasSearchQuery() -> "Clear"
                     else -> "Cards"
                 }
-                add(ActionPrompt(PromptGlyph.B, backLabel))
-                if (selectedCard != BentoCard.MEDIA) {
-                    add(ActionPrompt(PromptGlyph.X, "Options", muted = isEmpty))
-                    if (selectedCard == BentoCard.RUNNING) {
-                        val selTask = visibleTasks.getOrNull(innerIdx(BentoCard.RUNNING))
-                        val locked = selTask != null && selTask.pkg in Prefs.recentsLockedPackages(applicationContext)
-                        add(ActionPrompt(PromptGlyph.L2L3, if (locked) "Unlock" else "Lock", muted = isEmpty))
-                        val other = if ((selTask?.display ?: display) == AynActions.BOTTOM) "Top" else "Bot"
-                        add(ActionPrompt(PromptGlyph.START, "→ $other", muted = isEmpty))
-                    } else {
-                        val selApp = currentSelectedApp()
-                        val fav = selApp != null && LauncherStore.isFavorite(this@LauncherActivity, selApp.pkg)
-                        add(ActionPrompt(PromptGlyph.L2L3, if (fav) "Unfav" else "Fav", muted = isEmpty))
-                        val other = if (display == AynActions.BOTTOM) "Top" else "Bot"
-                        add(ActionPrompt(PromptGlyph.START, "→ $other", muted = isEmpty))
+                focusedNav = listOf(
+                    promptItem(PromptGlyph.A, primary, enabled = !isEmpty, style = PmdButtonStyle.CTA),
+                    promptItem(PromptGlyph.B, backLabel),
+                )
+                focusedActions = if (selectedCard != BentoCard.MEDIA) {
+                    buildList {
+                        add(promptItem(PromptGlyph.X, "Options", enabled = !isEmpty))
+                        if (selectedCard == BentoCard.RUNNING) {
+                            val selTask = visibleTasks.getOrNull(innerIdx(BentoCard.RUNNING))
+                            val locked = selTask != null && selTask.pkg in Prefs.recentsLockedPackages(applicationContext)
+                            add(promptItem(PromptGlyph.L2L3, if (locked) "Unlock" else "Lock", enabled = !isEmpty, selected = locked))
+                            val other = if ((selTask?.display ?: display) == AynActions.BOTTOM) "Top" else "Bot"
+                            add(promptItem(PromptGlyph.START, "→ $other", enabled = !isEmpty))
+                        } else {
+                            val selApp = currentSelectedApp()
+                            val fav = selApp != null && LauncherStore.isFavorite(this@LauncherActivity, selApp.pkg)
+                            add(promptItem(PromptGlyph.L2L3, if (fav) "Unfav" else "Fav", enabled = !isEmpty, selected = fav))
+                            val other = if (display == AynActions.BOTTOM) "Top" else "Bot"
+                            add(promptItem(PromptGlyph.START, "→ $other", enabled = !isEmpty))
+                        }
+                        add(promptItem(PromptGlyph.SELECT, "Info", enabled = !isEmpty))
                     }
-                    add(ActionPrompt(PromptGlyph.SELECT, "Info", muted = isEmpty))
+                } else {
+                    emptyList()
                 }
             }
         }
         val bShowsHideKb = navLevel == NavLevel.INSIDE && (imeActive || imeUp)
         val globalPrompts = buildList {
             if (isMediaActive()) {
-                add(ActionPrompt(PromptGlyph.R2R3, if (mediaPlaying) "Pause" else "Play"))
+                add(promptItem(PromptGlyph.R2R3, if (mediaPlaying) "Pause" else "Play"))
             }
-            add(ActionPrompt(PromptGlyph.L1R1, "Pane"))
+            add(promptItem(PromptGlyph.L1R1, "Pane"))
             when {
-                !imeActive -> add(ActionPrompt(PromptGlyph.Y, "Search"))
-                hasSearchQuery() -> add(ActionPrompt(PromptGlyph.Y, "Clear"))
-                !bShowsHideKb -> add(ActionPrompt(PromptGlyph.Y, "Hide KB"))
+                !imeActive -> add(promptItem(PromptGlyph.Y, "Search"))
+                hasSearchQuery() -> add(promptItem(PromptGlyph.Y, "Clear"))
+                !bShowsHideKb -> add(promptItem(PromptGlyph.Y, "Hide KB"))
             }
         }
-        for (p in focusedPrompts) {
-            footerFocused.addPromptView(
-                RecentsPrompts.buildPromptChip(this, p, palette = pmd).apply {
-                    noFocus()
-                    setPadding(dp(6), dp(4), dp(6), dp(4))
-                    if (!p.muted) setOnClickListener { onPrompt(p) }
-                },
-            )
-        }
-        for (p in globalPrompts) {
-            footerGlobal.addView(
-                RecentsPrompts.buildPromptChip(this, p, palette = pmd).apply {
-                    noFocus()
-                    setPadding(dp(6), dp(4), dp(6), dp(4))
-                    if (!p.muted) setOnClickListener { onPrompt(p) }
-                },
-            )
-        }
+        footerBar.render(
+            pmd = pmd,
+            leadingViews = listOf(scopeBadge),
+            focusedNav = focusedNav,
+            focusedActions = focusedActions,
+            global = globalPrompts,
+        )
     }
 
     // PMD text field: base00 fill, 2dp base02 rest, 2dp base07 accent focus when IME active.
@@ -1873,7 +1856,7 @@ open class LauncherActivity : Activity() {
         })
 
         card.addView(
-            RecentsPrompts.buildSeparator(this, palette, vertical = false, thicknessDp = 2).apply {
+            PmdPrompts.buildSeparator(this, palette, vertical = false, thicknessDp = 2).apply {
                 (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(8)
             },
         )
@@ -1911,23 +1894,37 @@ open class LauncherActivity : Activity() {
         )
         card.addView(rowsScroll)
 
-        val footer = PromptRowBar(this, dp(10)).apply {
+        card.addView(
+            PmdPrompts.buildSeparator(this, palette, vertical = false, thicknessDp = 2).apply {
+                (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10)
+            },
+        )
+
+        val footer = PromptRowBar(this, dp(6)).apply {
             setRowGravity(Gravity.CENTER)
             setPadding(dp(2), dp(10), dp(2), 0)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
-            addPromptView(RecentsPrompts.buildPromptChip(context, ActionPrompt(PromptGlyph.DPAD, "Pick"), palette))
-            addPromptView(
-                RecentsPrompts.buildPromptChip(context, ActionPrompt(PromptGlyph.A, "Select"), palette).apply {
-                    setOnClickListener { commit(selectedIdx) }
-                },
+            addPrompt(PmdPromptItem(PromptGlyph.DPAD, "Pick"), palette)
+            addDivider(palette)
+            addPrompt(
+                PmdPromptItem(
+                    glyph = PromptGlyph.B,
+                    label = "Back",
+                    onClick = { dialog.dismiss() },
+                ),
+                palette,
             )
-            addPromptView(
-                RecentsPrompts.buildPromptChip(context, ActionPrompt(PromptGlyph.B, "Back"), palette).apply {
-                    setOnClickListener { dialog.dismiss() }
-                },
+            addPrompt(
+                PmdPromptItem(
+                    glyph = PromptGlyph.A,
+                    label = "Select",
+                    style = PmdButtonStyle.CTA,
+                    onClick = { commit(selectedIdx) },
+                ),
+                palette,
             )
         }
         card.addView(footer)
@@ -1959,7 +1956,7 @@ open class LauncherActivity : Activity() {
         showPmdMenu(
             title = task.label,
             items = listOf(
-                PmdMenuItem("Switch to ${task.label}") {
+                PmdMenuItem(if (task.pinned) "Restore ${task.label}" else "Switch to ${task.label}") {
                     Bg.post { RecentsTasks.open(applicationContext, task) }
                 },
                 PmdMenuItem("Move to $other") {
@@ -2298,9 +2295,9 @@ open class LauncherActivity : Activity() {
         }
     }
 
-    private fun onPrompt(prompt: ActionPrompt) {
+    private fun onPrompt(glyph: PromptGlyph) {
         userInteractedSinceResume = true
-        when (prompt.glyph) {
+        when (glyph) {
             PromptGlyph.A -> {
                 if (navLevel == NavLevel.CARDS) {
                     if (cardItemCount(selectedCard) > 0 || selectedCard == BentoCard.ALL_APPS) {

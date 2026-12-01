@@ -15,14 +15,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdActionTone
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.SettingsCardId
-import dev.popcat19.thorutil.recents.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -130,7 +130,7 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
                     glyph = PromptGlyph.START,
                     label = "Apply",
                     enabled = dirty,
-                    tone = PmdActionTone.CTA,
+                    style = PmdButtonStyle.CTA,
                 ) { apply(); dirty = false },
             ),
         )

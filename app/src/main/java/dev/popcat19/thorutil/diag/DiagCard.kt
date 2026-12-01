@@ -20,14 +20,14 @@ import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdActionTone
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.SettingsCardId
-import dev.popcat19.thorutil.recents.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -110,7 +110,7 @@ fun DiagCard(
                         glyph = PromptGlyph.Y,
                         label = "Export",
                         enabled = hasData,
-                        tone = PmdActionTone.CTA,
+                        style = PmdButtonStyle.CTA,
                     ) {
                         exportDoc.launch(DiagLog.suggestedFilename())
                     },
@@ -120,7 +120,7 @@ fun DiagCard(
                         glyph = PromptGlyph.START,
                         label = "Clear",
                         enabled = canClear,
-                        tone = PmdActionTone.DANGER,
+                        style = PmdButtonStyle.DANGER,
                     ) {
                         scope.launch {
                             withContext(Dispatchers.IO) { DiagLog.clear(ctx) }

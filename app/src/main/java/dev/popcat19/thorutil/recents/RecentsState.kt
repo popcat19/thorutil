@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil.recents
 
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.pmd.PromptGlyph
 
 enum class RecentsActionId {
     PRIMARY,

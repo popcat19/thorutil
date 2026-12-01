@@ -25,7 +25,6 @@ import dev.popcat19.thorutil.ayn.AynService
 import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.launcher.LauncherSwitch
-import dev.popcat19.thorutil.recents.PromptGlyph
 import dev.popcat19.thorutil.recents.RecentsOverlay
 
 data class SettingsSummaryDeps(
@@ -311,7 +310,7 @@ object SettingsCardSummaries {
                 PmdQuickAction(
                     glyph = PromptGlyph.X,
                     label = if (deps.pendingCount > 0) "Review" else "Open",
-                    tone = if (deps.pendingCount > 0) PmdActionTone.CTA else PmdActionTone.NEUTRAL,
+                    style = if (deps.pendingCount > 0) PmdButtonStyle.CTA else PmdButtonStyle.STANDARD,
                 ) {
                     deps.onOpenChangelog(deps.pendingCount == 0)
                 },
@@ -405,7 +404,7 @@ object SettingsCardSummaries {
                     if (Daemon.state().running) Daemon.toggle() else Daemon.start(ctx)
                 }
             },
-            PmdQuickAction(PromptGlyph.Y, "Stop", tone = PmdActionTone.DANGER) {
+            PmdQuickAction(PromptGlyph.Y, "Stop", style = PmdButtonStyle.DANGER) {
                 Bg.post { Daemon.stop() }
             },
         )

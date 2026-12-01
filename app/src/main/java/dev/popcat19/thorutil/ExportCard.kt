@@ -27,7 +27,6 @@ import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherSwitch
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -36,7 +35,7 @@ import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.SettingsCardId
-import dev.popcat19.thorutil.recents.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.recents.RecentsOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -113,7 +112,7 @@ fun ExportCard(
                     glyph = PromptGlyph.X,
                     label = "Export",
                     enabled = hasPicked,
-                    tone = PmdActionTone.CTA,
+                    style = PmdButtonStyle.CTA,
                 ) { save.launch("thorutil-config.json") },
                 PmdQuickAction(
                     glyph = PromptGlyph.Y,

@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -29,7 +28,7 @@ import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.SettingsCardId
-import dev.popcat19.thorutil.recents.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -78,7 +77,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
                         act { Daemon.toggle() }
                     }
                 } else {
-                    PmdQuickAction(PromptGlyph.X, "Start daemon", tone = PmdActionTone.CTA) {
+                    PmdQuickAction(PromptGlyph.X, "Start daemon", style = PmdButtonStyle.CTA) {
                         act { Daemon.start(ctx) }
                     }
                 },
@@ -86,14 +85,14 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
                     glyph = PromptGlyph.Y,
                     label = "Stop daemon",
                     enabled = state.running,
-                    tone = PmdActionTone.DANGER,
+                    style = PmdButtonStyle.DANGER,
                 ) {
                     act { Daemon.stop() }
                 },
                 PmdQuickAction(
                     glyph = PromptGlyph.START,
                     label = "Apply tuning",
-                    tone = PmdActionTone.CTA,
+                    style = PmdButtonStyle.CTA,
                 ) { applyTuning() },
             ),
         )

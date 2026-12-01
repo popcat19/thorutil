@@ -23,7 +23,6 @@ import dev.popcat19.thorutil.Rotation
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -31,6 +30,7 @@ import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.SettingsCardId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -87,7 +87,7 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
                         }
                     }
                 },
-                PmdQuickAction(PromptGlyph.Y, "Open now", tone = PmdActionTone.CTA) { openRecentsNow() },
+                PmdQuickAction(PromptGlyph.Y, "Open now", style = PmdButtonStyle.CTA) { openRecentsNow() },
             ),
         )
         onDispose { quickActions?.clear(SettingsCardId.RECENTS) }

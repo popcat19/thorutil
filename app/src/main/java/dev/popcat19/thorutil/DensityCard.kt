@@ -23,7 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.Density.Panel
 import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdCardHeader
@@ -32,7 +31,7 @@ import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
 import dev.popcat19.thorutil.pmd.SettingsCardId
-import dev.popcat19.thorutil.recents.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,7 +89,7 @@ fun DensityCard(epoch: Int = 0) {
                         glyph = PromptGlyph.START,
                         label = "Apply",
                         enabled = hasDraftChanges,
-                        tone = PmdActionTone.CTA,
+                        style = PmdButtonStyle.CTA,
                     ) { applyDraft() },
                 ),
             )

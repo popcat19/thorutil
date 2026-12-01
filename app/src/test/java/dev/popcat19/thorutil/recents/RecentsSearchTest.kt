@@ -6,6 +6,7 @@ import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.launcher.LauncherApp
 import dev.popcat19.thorutil.launcher.LauncherApps
 import dev.popcat19.thorutil.launcher.LauncherUsage
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

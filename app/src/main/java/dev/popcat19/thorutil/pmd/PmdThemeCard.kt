@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.NumberSetting
 import dev.popcat19.thorutil.SwitchRow
-import dev.popcat19.thorutil.recents.PromptGlyph
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

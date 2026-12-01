@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdActionTone
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdBentoGrid
 import dev.popcat19.thorutil.pmd.PmdButton
@@ -37,7 +36,7 @@ import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
 import dev.popcat19.thorutil.pmd.PmdTileSpan
 import dev.popcat19.thorutil.pmd.SettingsCardId
-import dev.popcat19.thorutil.recents.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,7 +70,7 @@ fun AutoLaunchCard(epoch: Int = 0) {
             SettingsCardId.AUTOLAUNCH,
             buildList {
                 if (hasApps) add(PmdQuickAction(PromptGlyph.X, "Run now") { runBootNow() })
-                add(PmdQuickAction(PromptGlyph.Y, "Add app", tone = PmdActionTone.CTA) { showPicker = true })
+                add(PmdQuickAction(PromptGlyph.Y, "Add app", style = PmdButtonStyle.CTA) { showPicker = true })
             },
         )
         onDispose { quickActions?.clear(SettingsCardId.AUTOLAUNCH) }

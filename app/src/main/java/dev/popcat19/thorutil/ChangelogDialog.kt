@@ -14,12 +14,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.popcat19.thorutil.pmd.PmdActionTone
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
-import dev.popcat19.thorutil.recents.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptGlyph
 
 @Composable
 fun ChangelogDialog(
@@ -71,7 +71,7 @@ fun ChangelogDialog(
             PmdQuickAction(
                 glyph = PromptGlyph.START,
                 label = "Save choices",
-                tone = PmdActionTone.CTA,
+                style = PmdButtonStyle.CTA,
             ) { saveChoices() },
         ),
     ) {

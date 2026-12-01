@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -34,9 +35,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.popcat19.thorutil.recents.PromptGlyph
 
 @Immutable
 data class PmdCardSummary(
@@ -51,18 +52,12 @@ data class PmdSummaryBadge(
     val critical: Boolean = false,
 )
 
-enum class PmdActionTone {
-    NEUTRAL,
-    CTA,
-    DANGER,
-}
-
 @Immutable
 data class PmdQuickAction(
     val glyph: PromptGlyph,
     val label: String,
     val enabled: Boolean = true,
-    val tone: PmdActionTone = PmdActionTone.NEUTRAL,
+    val style: PmdButtonStyle = PmdButtonStyle.STANDARD,
     val onTrigger: () -> Unit,
 )
 
@@ -137,7 +132,8 @@ fun PmdPromptChip(
     glyph: PromptGlyph,
     label: String,
     enabled: Boolean = true,
-    tone: PmdActionTone = PmdActionTone.NEUTRAL,
+    style: PmdButtonStyle = PmdButtonStyle.STANDARD,
+    selected: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -150,16 +146,11 @@ fun PmdPromptChip(
     val clickable = enabled && interactable
 
     val btnColors: PmdButtonColors? = if (interactable) {
-        val style = when (tone) {
-            PmdActionTone.NEUTRAL -> PmdButtonStyle.STANDARD
-            PmdActionTone.CTA -> PmdButtonStyle.CTA
-            PmdActionTone.DANGER -> PmdButtonStyle.DANGER
-        }
         resolvePmdButtonColors(
             p = p,
             style = style,
             enabled = enabled,
-            selected = false,
+            selected = selected,
             hovered = hovered,
             focused = false,
             pressed = pressed,
@@ -172,32 +163,19 @@ fun PmdPromptChip(
     val chipBorder: Color? = btnColors?.border
     val textColor: Color = btnColors?.fg ?: p.base04
 
-    val invertedSurface = interactable && enabled && (
-        tone == PmdActionTone.CTA ||
-            (tone == PmdActionTone.DANGER && (hovered || pressed))
-        )
-    val dangerRest = interactable && enabled && tone == PmdActionTone.DANGER && !hovered && !pressed
-
-    val glyphBg = when {
-        !interactable && glyph.face -> p.base04
-        !interactable -> p.base02
-        !enabled && glyph.face -> p.base03
-        !enabled -> p.base01
-        invertedSurface -> p.base00
-        dangerRest -> p.base07
-        glyph.face -> p.base06
-        else -> p.base01
-    }
-    val glyphFg = when {
-        !interactable && glyph.face -> p.base00
-        !interactable -> p.base04
-        !enabled && glyph.face -> p.base00
-        !enabled -> p.base03
-        invertedSurface -> chipBg ?: p.base06
-        dangerRest -> p.base00
-        glyph.face -> p.base00
-        else -> p.base06
-    }
+    val glyphArgb = resolvePmdPromptGlyphArgb(
+        p = p,
+        face = glyph.face,
+        interactable = interactable,
+        style = style,
+        enabled = enabled,
+        selected = selected,
+        hovered = hovered,
+        focused = false,
+        pressed = pressed,
+    )
+    val glyphBg = Color(glyphArgb.bg)
+    val glyphFg = Color(glyphArgb.fg)
 
     Row(
         modifier = modifier
@@ -272,4 +250,19 @@ fun PmdPromptChip(
             maxLines = 1,
         )
     }
+}
+
+@Composable
+fun PmdPromptDivider(
+    height: Dp = 18.dp,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPmdPalette.current
+    Box(
+        modifier = modifier
+            .width(PmdDimen.stroke0xs)
+            .height(height)
+            .clip(CircleShape)
+            .background(p.base02, CircleShape),
+    )
 }

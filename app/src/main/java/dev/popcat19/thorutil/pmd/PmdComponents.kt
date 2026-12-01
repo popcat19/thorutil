@@ -97,7 +97,6 @@ import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.PinMode
 import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
-import dev.popcat19.thorutil.recents.PromptGlyph
 
 // Canonical PMD numeric tokens: stroke, spacing, radius, font.
 object PmdDimen {
@@ -474,13 +473,6 @@ fun PmdPillToggle(
     )
 }
 
-enum class PmdButtonStyle {
-    STANDARD,
-    CTA,
-    DANGER,
-    STEP_DOWN,
-}
-
 internal data class PmdButtonColors(val bg: Color, val fg: Color, val border: Color?)
 
 internal fun resolvePmdButtonColors(
@@ -492,40 +484,8 @@ internal fun resolvePmdButtonColors(
     focused: Boolean,
     pressed: Boolean,
 ): PmdButtonColors {
-    val isBright = style == PmdButtonStyle.CTA || selected
-    val dangerActive = style == PmdButtonStyle.DANGER && (pressed || hovered || focused)
-    val bg = when {
-        !enabled && selected -> p.base03
-        !enabled -> p.base00
-        style == PmdButtonStyle.DANGER && pressed -> p.base06
-        dangerActive -> p.base07
-        style == PmdButtonStyle.DANGER -> p.base01
-        isBright && pressed -> p.base06
-        isBright && focused -> p.base07
-        isBright && hovered -> p.base05
-        isBright -> p.base06
-        style == PmdButtonStyle.STEP_DOWN -> p.base01
-        else -> p.base02
-    }
-    val fg = when {
-        !enabled && selected -> p.base00
-        !enabled -> p.base03
-        dangerActive -> p.base00
-        style == PmdButtonStyle.DANGER -> p.base06
-        isBright -> p.base00
-        else -> p.base05
-    }
-    val border: Color? = when {
-        !enabled && selected -> null
-        !enabled -> p.base03
-        style == PmdButtonStyle.DANGER && dangerActive -> null
-        style == PmdButtonStyle.DANGER -> p.base07
-        isBright || pressed -> null
-        focused -> p.base06
-        hovered -> p.base05
-        else -> null
-    }
-    return PmdButtonColors(bg, fg, border)
+    val c = resolvePmdButtonArgb(p, style, enabled, selected, hovered, focused, pressed)
+    return PmdButtonColors(Color(c.bg), Color(c.fg), c.border?.let(::Color))
 }
 
 // PMD pill button with immediate hover/focus/active states and zero micro-animations.
@@ -1369,19 +1329,13 @@ fun PmdDialog(
                             onClick = handleDismiss,
                         )
                         if (quickActions.isNotEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .width(PmdDimen.stroke0xs)
-                                    .height(18.dp)
-                                    .clip(CircleShape)
-                                    .background(p.base02, CircleShape),
-                            )
+                            PmdPromptDivider()
                             quickActions.forEach { act ->
                                 PmdPromptChip(
                                     glyph = act.glyph,
                                     label = act.label,
                                     enabled = act.enabled,
-                                    tone = act.tone,
+                                    style = act.style,
                                     onClick = act.onTrigger,
                                 )
                             }

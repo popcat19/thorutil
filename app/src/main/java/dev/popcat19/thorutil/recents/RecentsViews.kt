@@ -3,7 +3,6 @@ package dev.popcat19.thorutil.recents
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
@@ -22,8 +21,11 @@ import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.audio.AppVolumeCodec
 import dev.popcat19.thorutil.audio.AppVolumeEntry
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
+import dev.popcat19.thorutil.pmd.PmdPrompts
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import kotlin.math.roundToInt
 
 internal data class RecentsTabViews(
@@ -159,15 +161,11 @@ internal class PmdVolumeSeekView(
 // PMD Android View builders for the Recents overlay: zero micro-animations, instant press states,
 // canonical OKLCH surface hierarchy, joined control clusters, and Tabler stroke iconography.
 internal object RecentsViews {
-    fun View.noFocus() {
-        isFocusable = false
-        isFocusableInTouchMode = false
-        defaultFocusHighlightEnabled = false
-    }
+    fun View.noFocus() = with(PmdPrompts) { this@noFocus.noFocus() }
 
-    fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
+    fun dp(ctx: Context, v: Int): Int = PmdPrompts.dp(ctx, v)
 
-    fun radiiAll(r: Float): FloatArray = floatArrayOf(r, r, r, r, r, r, r, r)
+    fun radiiAll(r: Float): FloatArray = PmdPrompts.radiiAll(r)
 
     fun radiiJoinedHorizontal(idx: Int, count: Int, outer: Float, inner: Float): FloatArray = when {
         count <= 1 -> radiiAll(outer)
@@ -185,15 +183,13 @@ internal object RecentsViews {
         return floatArrayOf(topLeft, topLeft, topRight, topRight, botRight, botRight, botLeft, botLeft)
     }
 
-    private fun solidRect(
-        color: Int,
-        radii: FloatArray,
-        strokePx: Int = 0,
-        strokeColor: Int = 0,
-    ): GradientDrawable = GradientDrawable().apply {
-        setColor(color)
-        cornerRadii = radii
-        if (strokePx > 0) setStroke(strokePx, strokeColor)
+    private fun toneSpec(tone: RecentsButtonTone): Triple<PmdButtonStyle, Boolean, Boolean> = when (tone) {
+        RecentsButtonTone.STANDARD -> Triple(PmdButtonStyle.STANDARD, true, false)
+        RecentsButtonTone.CTA -> Triple(PmdButtonStyle.CTA, true, false)
+        RecentsButtonTone.ACTIVE -> Triple(PmdButtonStyle.STANDARD, true, true)
+        RecentsButtonTone.DANGER -> Triple(PmdButtonStyle.DANGER, true, false)
+        RecentsButtonTone.CONFIRM -> Triple(PmdButtonStyle.DANGER, true, true)
+        RecentsButtonTone.DISABLED -> Triple(PmdButtonStyle.STANDARD, false, false)
     }
 
     fun buttonBackground(
@@ -202,48 +198,12 @@ internal object RecentsViews {
         radii: FloatArray,
         strokePx: Int,
     ): Drawable {
-        if (tone == RecentsButtonTone.DISABLED) {
-            return solidRect(pmd.base00Argb, radii, strokePx, pmd.base03Argb)
-        }
-        val pressed: Drawable
-        val normal: Drawable
-        when (tone) {
-            RecentsButtonTone.CTA, RecentsButtonTone.ACTIVE -> {
-                normal = solidRect(pmd.base06Argb, radii)
-                pressed = solidRect(pmd.base05Argb, radii)
-            }
-            RecentsButtonTone.STANDARD -> {
-                normal = solidRect(pmd.base02Argb, radii)
-                pressed = solidRect(pmd.base02Argb, radii, strokePx, pmd.base05Argb)
-            }
-            RecentsButtonTone.DANGER -> {
-                normal = solidRect(pmd.base01Argb, radii, strokePx, pmd.base07Argb)
-                pressed = solidRect(pmd.base07Argb, radii)
-            }
-            RecentsButtonTone.CONFIRM -> {
-                normal = solidRect(pmd.base07Argb, radii)
-                pressed = solidRect(pmd.base06Argb, radii)
-            }
-            RecentsButtonTone.DISABLED -> {
-                return solidRect(pmd.base00Argb, radii, strokePx, pmd.base03Argb)
-            }
-        }
-        return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressed)
-            addState(intArrayOf(), normal)
-        }
-    }
-
-    fun chipPressBackground(ctx: Context, pmd: PmdPalette): Drawable {
-        val r = radiiAll(dp(ctx, 8).toFloat())
-        return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), solidRect(pmd.base02Argb, r))
-            addState(intArrayOf(), solidRect(Color.TRANSPARENT, r))
-        }
+        val (style, enabled, selected) = toneSpec(tone)
+        return PmdPrompts.buttonBackground(pmd, style, radii, strokePx, enabled, selected)
     }
 
     fun passiveBoxBackground(ctx: Context, pmd: PmdPalette, radiusDp: Int = 12): GradientDrawable =
-        solidRect(pmd.base00Argb, radiiAll(dp(ctx, radiusDp).toFloat()), dp(ctx, 2), pmd.base02Argb)
+        PmdPrompts.solidRect(pmd.base00Argb, radiiAll(dp(ctx, radiusDp).toFloat()), dp(ctx, 2), pmd.base02Argb)
 
     fun buildIconCircleButton(
         ctx: Context,
@@ -348,13 +308,6 @@ internal object RecentsViews {
         )
     }
 
-    private fun fgColorForTone(pmd: PmdPalette, tone: RecentsButtonTone): Int = when (tone) {
-        RecentsButtonTone.CTA, RecentsButtonTone.ACTIVE, RecentsButtonTone.CONFIRM -> pmd.base00Argb
-        RecentsButtonTone.DANGER -> pmd.base06Argb
-        RecentsButtonTone.STANDARD -> pmd.base05Argb
-        RecentsButtonTone.DISABLED -> pmd.base03Argb
-    }
-
     private fun weightForTone(tone: RecentsButtonTone): Int = when (tone) {
         RecentsButtonTone.CTA, RecentsButtonTone.ACTIVE, RecentsButtonTone.CONFIRM -> 600
         else -> 500
@@ -371,12 +324,8 @@ internal object RecentsViews {
         hPadDp: Int = 10,
         onClick: () -> Unit,
     ): LinearLayout {
-        val fg = fgColorForTone(pmd, action.tone)
-        val inverted = action.tone == RecentsButtonTone.CTA ||
-            action.tone == RecentsButtonTone.ACTIVE ||
-            action.tone == RecentsButtonTone.CONFIRM
-        val dangerGlyph = action.tone == RecentsButtonTone.DANGER || action.tone == RecentsButtonTone.CONFIRM
-        val muted = action.tone == RecentsButtonTone.DISABLED
+        val (style, enabled, selected) = toneSpec(action.tone)
+        val fgColors = PmdPrompts.buttonTextColor(pmd, style, enabled, selected)
         val isPrimary = action.id == RecentsActionId.PRIMARY
 
         return LinearLayout(ctx).apply {
@@ -384,7 +333,7 @@ internal object RecentsViews {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(ctx, minHeightDp)
             setPadding(dp(ctx, hPadDp), dp(ctx, 5), dp(ctx, hPadDp), dp(ctx, 5))
-            background = buttonBackground(pmd, action.tone, radii, dp(ctx, 2))
+            background = PmdPrompts.buttonBackground(pmd, style, radii, dp(ctx, 2), enabled, selected)
             noFocus()
             isEnabled = action.enabled
             if (action.enabled) setOnClickListener { onClick() }
@@ -394,7 +343,8 @@ internal object RecentsViews {
                     text = if (useCompactLabel) action.compactLabel else action.label
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPrimary) 12.5f else 11.5f)
                     typeface = PmdFonts.fredokaTypeface(ctx, weightForTone(action.tone))
-                    setTextColor(fg)
+                    setTextColor(fgColors)
+                    isDuplicateParentStateEnabled = action.enabled
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     noFocus()
@@ -405,14 +355,15 @@ internal object RecentsViews {
             )
 
             addView(
-                RecentsPrompts.buildGlyphBadge(
+                PmdPrompts.buildGlyphBadge(
                     ctx = ctx,
                     glyph = action.glyph,
+                    pmd = pmd,
                     compact = true,
-                    palette = pmd,
-                    muted = muted,
-                    danger = dangerGlyph,
-                    inverted = inverted,
+                    interactable = true,
+                    style = style,
+                    enabled = enabled,
+                    selected = selected,
                 ),
             )
         }
@@ -428,32 +379,29 @@ internal object RecentsViews {
         hPadDp: Int = 10,
         onClick: () -> Unit,
     ): LinearLayout {
-        val fg = fgColorForTone(pmd, action.tone)
-        val inverted = action.tone == RecentsButtonTone.CTA ||
-            action.tone == RecentsButtonTone.ACTIVE ||
-            action.tone == RecentsButtonTone.CONFIRM
-        val dangerGlyph = action.tone == RecentsButtonTone.DANGER || action.tone == RecentsButtonTone.CONFIRM
-        val muted = action.tone == RecentsButtonTone.DISABLED
+        val (style, enabled, selected) = toneSpec(action.tone)
+        val fgColors = PmdPrompts.buttonTextColor(pmd, style, enabled, selected)
 
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             minimumHeight = dp(ctx, minHeightDp)
             setPadding(dp(ctx, hPadDp), dp(ctx, 5), dp(ctx, hPadDp), dp(ctx, 5))
-            background = buttonBackground(pmd, action.tone, radii, dp(ctx, 2))
+            background = PmdPrompts.buttonBackground(pmd, style, radii, dp(ctx, 2), enabled, selected)
             noFocus()
             isEnabled = action.enabled
             if (action.enabled) setOnClickListener { onClick() }
 
             addView(
-                RecentsPrompts.buildGlyphBadge(
+                PmdPrompts.buildGlyphBadge(
                     ctx = ctx,
                     glyph = action.glyph,
+                    pmd = pmd,
                     compact = true,
-                    palette = pmd,
-                    muted = muted,
-                    danger = dangerGlyph,
-                    inverted = inverted,
+                    interactable = true,
+                    style = style,
+                    enabled = enabled,
+                    selected = selected,
                 ),
             )
 
@@ -462,7 +410,8 @@ internal object RecentsViews {
                     text = action.compactLabel
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     typeface = PmdFonts.fredokaTypeface(ctx, weightForTone(action.tone))
-                    setTextColor(fg)
+                    setTextColor(fgColors)
+                    isDuplicateParentStateEnabled = action.enabled
                     maxLines = 1
                     noFocus()
                     layoutParams = LinearLayout.LayoutParams(
@@ -850,11 +799,12 @@ internal object RecentsViews {
             noFocus()
         }
         header.addView(
-            RecentsPrompts.buildGlyphBadge(
+            PmdPrompts.buildGlyphBadge(
                 ctx = ctx,
                 glyph = PromptGlyph.VOL,
+                pmd = pmd,
                 compact = true,
-                palette = pmd,
+                interactable = false,
             ),
         )
         header.addView(
@@ -926,11 +876,12 @@ internal object RecentsViews {
             )
         }
         row.addView(
-            RecentsPrompts.buildGlyphBadge(
+            PmdPrompts.buildGlyphBadge(
                 ctx = ctx,
                 glyph = PromptGlyph.VOL,
+                pmd = pmd,
                 compact = true,
-                palette = pmd,
+                interactable = false,
             ),
         )
         val bar = PmdVolumeSeekView(ctx, pmd, onPercent).apply {
