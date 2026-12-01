@@ -153,7 +153,6 @@ fun AutoLaunchCard(epoch: Int = 0) {
         PmdDialog(
             title = "Add background app",
             onDismissRequest = { showPicker = false },
-            confirmButton = { PmdButton("Close", onClick = { showPicker = false }) },
         ) {
             PmdTextField(
                 value = query,

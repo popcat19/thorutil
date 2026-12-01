@@ -97,7 +97,6 @@ import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdPromptChip
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdQuickActionRegistry
-import dev.popcat19.thorutil.pmd.PmdWeldedActionStrip
 import dev.popcat19.thorutil.pmd.PmdScroll
 import dev.popcat19.thorutil.pmd.PmdSubBackRegistry
 import dev.popcat19.thorutil.pmd.PmdTheme
@@ -1047,7 +1046,6 @@ private fun SettingsBentoScreen(
                         } else {
                             1
                         }
-                        val showPinnedStrip = selectedCard.pane == pane && focusedQuickActions.isNotEmpty()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1064,119 +1062,98 @@ private fun SettingsBentoScreen(
                             PmdBadge("$paneCurrent/$paneTotal")
                         }
 
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides lookaheadBringIntoViewSpec) {
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                                .fillMaxWidth()
+                                .onSizeChanged { paneViewportHeights[pane] = it.height }
+                                .verticalScroll(vScroll),
+                            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                         ) {
-                            if (showPinnedStrip) {
-                                PmdWeldedActionStrip(actions = focusedQuickActions)
-                            }
-                            CompositionLocalProvider(LocalBringIntoViewSpec provides lookaheadBringIntoViewSpec) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .onSizeChanged { paneViewportHeights[pane] = it.height }
-                                    .verticalScroll(vScroll),
-                                verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                            ) {
-                                paneCards.forEachIndexed { cardIdx, cardId ->
-                                    val isSelected = selectedCard == cardId
-                                    val cardFocus = when {
-                                        isSelected && navLevel == SettingsNavLevel.INSIDE -> PmdCardFocus.CARD_ACTIVE
-                                        isSelected -> PmdCardFocus.CARD_SELECTED
-                                        else -> PmdCardFocus.NONE
-                                    }
-                                    val allowInnerFocus = navLevel == SettingsNavLevel.INSIDE && isSelected
-                                    val dimSibling = navLevel == SettingsNavLevel.INSIDE && !isSelected
-                                    val requester = cardRequesters.getValue(cardId)
-                                    val cardShape = if (showPinnedStrip && cardIdx == 0) {
-                                        RoundedCornerShape(
-                                            topStart = PmdDimen.radius0md,
-                                            topEnd = PmdDimen.radius0md,
-                                            bottomStart = PmdDimen.radius0xl,
-                                            bottomEnd = PmdDimen.radius0xl,
-                                        )
-                                    } else {
-                                        RoundedCornerShape(PmdDimen.radius0xl)
-                                    }
+                            paneCards.forEach { cardId ->
+                                val isSelected = selectedCard == cardId
+                                val cardFocus = when {
+                                    isSelected && navLevel == SettingsNavLevel.INSIDE -> PmdCardFocus.CARD_ACTIVE
+                                    isSelected -> PmdCardFocus.CARD_SELECTED
+                                    else -> PmdCardFocus.NONE
+                                }
+                                val allowInnerFocus = navLevel == SettingsNavLevel.INSIDE && isSelected
+                                val dimSibling = navLevel == SettingsNavLevel.INSIDE && !isSelected
+                                val requester = cardRequesters.getValue(cardId)
 
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onGloballyPositioned { coords ->
-                                                cardOffsets[cardId] = coords.positionInParent().y.toInt()
-                                                cardHeights[cardId] = coords.size.height
-                                            }
-                                            .focusRequester(requester)
-                                            .onFocusChanged { state ->
-                                                if (allowInnerFocus) cardHasFocus = state.hasFocus
-                                            }
-                                            .focusProperties {
-                                                enter = { if (allowInnerFocus) FocusRequester.Default else FocusRequester.Cancel }
-                                                exit = { if (allowInnerFocus) FocusRequester.Cancel else FocusRequester.Default }
-                                            }
-                                            .focusGroup(),
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onGloballyPositioned { coords ->
+                                            cardOffsets[cardId] = coords.positionInParent().y.toInt()
+                                            cardHeights[cardId] = coords.size.height
+                                        }
+                                        .focusRequester(requester)
+                                        .onFocusChanged { state ->
+                                            if (allowInnerFocus) cardHasFocus = state.hasFocus
+                                        }
+                                        .focusProperties {
+                                            enter = { if (allowInnerFocus) FocusRequester.Default else FocusRequester.Cancel }
+                                            exit = { if (allowInnerFocus) FocusRequester.Cancel else FocusRequester.Default }
+                                        }
+                                        .focusGroup(),
+                                ) {
+                                    CompositionLocalProvider(
+                                        LocalPmdAllowFocus provides allowInnerFocus,
+                                        LocalPmdCardRefocus provides { cardRefocusSignal++ },
                                     ) {
-                                        CompositionLocalProvider(
-                                            LocalPmdAllowFocus provides allowInnerFocus,
-                                            LocalPmdCardRefocus provides { cardRefocusSignal++ },
-                                        ) {
-                                            PmdBentoCard(
-                                                focusState = cardFocus,
-                                                dimmed = dimSibling,
-                                                shape = cardShape,
-                                                onSelectCard = {
-                                                    if (isSelected && navLevel == SettingsNavLevel.INSIDE) {
-                                                        onExitToCards()
-                                                    } else {
-                                                        onSelectCard(cardId, true)
-                                                    }
-                                                },
-                                            ) {
-                                                if (navLevel == SettingsNavLevel.INSIDE && isSelected) {
-                                                    CardSlot(
-                                                        cardId = cardId,
-                                                        backend = backend,
-                                                        pendingCount = pending.size,
-                                                        prefsEpoch = prefsEpoch,
-                                                        uiActive = uiActive,
-                                                        inheritM3 = inheritM3,
-                                                        m3SeedHue = m3SeedHue,
-                                                        manualHue = manualHue,
-                                                        dark = dark,
-                                                        experimentalShell = experimentalShell,
-                                                        exportPicked = exportPicked,
-                                                        onRequestShizuku = summaryDeps.onRequestShizuku,
-                                                        onRecheckPriv = summaryDeps.onRecheckPriv,
-                                                        onOpenChangelog = summaryDeps.onOpenChangelog,
-                                                        onDismissPending = summaryDeps.onDismissPending,
-                                                        onExperimentalShellChange = onExperimentalShellChange,
-                                                        onImported = {
-                                                            prefsEpoch++
-                                                            onSyncExperimentalShell()
-                                                            onReloadTheme()
-                                                        },
-                                                        onBumpPrefs = { prefsEpoch++ },
-                                                        onInheritM3Change = onInheritM3Change,
-                                                        onManualHueChange = onManualHueChange,
-                                                        onDarkChange = onDarkChange,
-                                                    )
+                                        PmdBentoCard(
+                                            focusState = cardFocus,
+                                            dimmed = dimSibling,
+                                            onSelectCard = {
+                                                if (isSelected && navLevel == SettingsNavLevel.INSIDE) {
+                                                    onExitToCards()
                                                 } else {
-                                                    PmdCollapsedCardBody(
-                                                        summary = remember(cardId, summaryDeps, prefsEpoch) {
-                                                            SettingsCardSummaries.summary(ctx, cardId, summaryDeps)
-                                                        },
-                                                    )
+                                                    onSelectCard(cardId, true)
                                                 }
+                                            },
+                                        ) {
+                                            if (navLevel == SettingsNavLevel.INSIDE && isSelected) {
+                                                CardSlot(
+                                                    cardId = cardId,
+                                                    backend = backend,
+                                                    pendingCount = pending.size,
+                                                    prefsEpoch = prefsEpoch,
+                                                    uiActive = uiActive,
+                                                    inheritM3 = inheritM3,
+                                                    m3SeedHue = m3SeedHue,
+                                                    manualHue = manualHue,
+                                                    dark = dark,
+                                                    experimentalShell = experimentalShell,
+                                                    exportPicked = exportPicked,
+                                                    onRequestShizuku = summaryDeps.onRequestShizuku,
+                                                    onRecheckPriv = summaryDeps.onRecheckPriv,
+                                                    onOpenChangelog = summaryDeps.onOpenChangelog,
+                                                    onDismissPending = summaryDeps.onDismissPending,
+                                                    onExperimentalShellChange = onExperimentalShellChange,
+                                                    onImported = {
+                                                        prefsEpoch++
+                                                        onSyncExperimentalShell()
+                                                        onReloadTheme()
+                                                    },
+                                                    onBumpPrefs = { prefsEpoch++ },
+                                                    onInheritM3Change = onInheritM3Change,
+                                                    onManualHueChange = onManualHueChange,
+                                                    onDarkChange = onDarkChange,
+                                                )
+                                            } else {
+                                                PmdCollapsedCardBody(
+                                                    summary = remember(cardId, summaryDeps, prefsEpoch) {
+                                                        SettingsCardSummaries.summary(ctx, cardId, summaryDeps)
+                                                    },
+                                                )
                                             }
                                         }
                                     }
                                 }
                             }
-                            }
+                        }
                         }
                     }
                 }
@@ -1184,8 +1161,7 @@ private fun SettingsBentoScreen(
         }
         }
 
-        // Bottom global navigation bar: shell mode + navigation only.
-        // Card-scoped actions live exclusively in the active column's welded action strip above.
+        // Unified bottom glyph bar: shell mode + focused card actions (tonal X/Y/START) + global navigation.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1229,6 +1205,25 @@ private fun SettingsBentoScreen(
                         label = if (subBackActive) "Done" else "Cards",
                         onClick = onBackAction,
                     )
+                }
+                if (focusedQuickActions.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .width(PmdDimen.stroke0xs)
+                            .height(18.dp)
+                            .clip(CircleShape)
+                            .background(p.base02, CircleShape),
+                    )
+                    focusedQuickActions.forEach { act ->
+                        PmdPromptChip(
+                            glyph = act.glyph,
+                            label = act.label,
+                            enabled = act.enabled,
+                            tone = act.tone,
+                            action = true,
+                            onClick = act.onTrigger,
+                        )
+                    }
                 }
             }
 

@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -67,142 +65,6 @@ data class PmdQuickAction(
     val tone: PmdActionTone = PmdActionTone.NEUTRAL,
     val onTrigger: () -> Unit,
 )
-
-// Welded action strip pinned at the top of the active bento column (above the scroll area):
-// solid base01 sibling with 16/16/8/8 outer radii, joined asymmetric button group (4dp gap),
-// semantic tone tiers (NEUTRAL / CTA / DANGER), and verb-first shortcut hints (canFocus = false).
-@Composable
-fun PmdWeldedActionStrip(
-    actions: List<PmdQuickAction>,
-    modifier: Modifier = Modifier,
-) {
-    if (actions.isEmpty()) return
-    val p = LocalPmdPalette.current
-    val stripShape = RoundedCornerShape(
-        topStart = PmdDimen.radius0xl,
-        topEnd = PmdDimen.radius0xl,
-        bottomStart = PmdDimen.radius0md,
-        bottomEnd = PmdDimen.radius0md,
-    )
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(stripShape)
-            .background(p.base01, stripShape)
-            .padding(PmdDimen.space0md),
-        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val last = actions.lastIndex
-        actions.forEachIndexed { idx, action ->
-            val btnShape = when {
-                actions.size == 1 -> RoundedCornerShape(PmdDimen.radius0lg)
-                idx == 0 -> RoundedCornerShape(
-                    topStart = PmdDimen.radius0lg,
-                    bottomStart = PmdDimen.radius0lg,
-                    topEnd = PmdDimen.radius0md,
-                    bottomEnd = PmdDimen.radius0md,
-                )
-                idx == last -> RoundedCornerShape(
-                    topStart = PmdDimen.radius0md,
-                    bottomStart = PmdDimen.radius0md,
-                    topEnd = PmdDimen.radius0lg,
-                    bottomEnd = PmdDimen.radius0lg,
-                )
-                else -> RoundedCornerShape(PmdDimen.radius0md)
-            }
-            PmdWeldedActionButton(
-                action = action,
-                shape = btnShape,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PmdWeldedActionButton(
-    action: PmdQuickAction,
-    shape: RoundedCornerShape,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalPmdPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val pressed by interaction.collectIsPressedAsState()
-    val enabled = action.enabled
-
-    val bg = when {
-        !enabled -> p.base02
-        action.tone == PmdActionTone.CTA && pressed -> p.base07
-        action.tone == PmdActionTone.CTA && hovered -> p.base05
-        action.tone == PmdActionTone.CTA -> p.base06
-        action.tone == PmdActionTone.DANGER && (pressed || hovered) -> p.base07
-        action.tone == PmdActionTone.DANGER -> p.base02
-        pressed -> p.base05
-        else -> p.base02
-    }
-    val fg = when {
-        !enabled -> p.base03
-        action.tone == PmdActionTone.CTA -> p.base01
-        action.tone == PmdActionTone.DANGER && (pressed || hovered) -> p.base01
-        action.tone == PmdActionTone.DANGER -> p.base07
-        pressed -> p.base01
-        else -> p.base05
-    }
-    val glyphFg = when {
-        !enabled -> p.base03
-        action.tone == PmdActionTone.CTA -> p.base01.copy(alpha = 0.68f)
-        action.tone == PmdActionTone.DANGER && (pressed || hovered) -> p.base01.copy(alpha = 0.68f)
-        action.tone == PmdActionTone.DANGER -> p.base07.copy(alpha = 0.72f)
-        pressed -> p.base01.copy(alpha = 0.68f)
-        else -> p.base04
-    }
-    val hoverBorder: Color? = when {
-        !enabled || pressed -> null
-        action.tone == PmdActionTone.NEUTRAL && hovered -> p.base05
-        else -> null
-    }
-
-    Row(
-        modifier = modifier
-            .defaultMinSize(minHeight = 32.dp)
-            .clip(shape)
-            .background(bg, shape)
-            .then(if (hoverBorder != null) Modifier.border(PmdDimen.stroke0xs, hoverBorder, shape) else Modifier)
-            .focusProperties { canFocus = false }
-            .hoverable(interactionSource = interaction, enabled = enabled)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = action.onTrigger,
-            )
-            .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = action.label,
-            color = fg,
-            fontFamily = PmdFonts.fredoka,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.width(PmdDimen.space0sm))
-        Text(
-            text = action.glyph.label.uppercase(),
-            color = glyphFg,
-            fontFamily = PmdFonts.firaCode,
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-        )
-    }
-}
 
 // Per-card quick-action registry bound by active expanded cards (e.g. X=Toggle, Y=Defaults/Reset, Start=Apply)
 // so both gamepad face/menu keys and clickable footer glyph chips dispatch the same handlers.
@@ -266,14 +128,16 @@ fun PmdCollapsedCardBody(
     }
 }
 
-// Clickable gamepad glyph prompt chip for the bottom bar (touch/mouse accessible without submenus).
-// Face buttons render as circular 88x/4x badges; shoulder/menu keys render as rounded 80x12%/88x pills.
+// Clickable gamepad glyph prompt chip for the unified bottom bar & modal action bars.
+// Tonal actions (CTA / DANGER / action = true) render as filled surface chips so they stay prominent
+// alongside navigation hints (A/B/L1/R1) in one cohesive glyph menu.
 @Composable
 fun PmdPromptChip(
     glyph: PromptGlyph,
     label: String,
     enabled: Boolean = true,
-    danger: Boolean = false,
+    tone: PmdActionTone = PmdActionTone.NEUTRAL,
+    action: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -281,30 +145,65 @@ fun PmdPromptChip(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val chipShape = RoundedCornerShape(PmdDimen.radius0md)
+    val chipShape = RoundedCornerShape(PmdDimen.radius0lg)
     val clickable = enabled && onClick != null
+    val isCta = tone == PmdActionTone.CTA
+    val isDanger = tone == PmdActionTone.DANGER
+    val hasSurface = action || isCta || isDanger
+
+    val chipBg: Color? = when {
+        !hasSurface -> if (clickable && pressed) p.base02 else null
+        !enabled -> p.base02
+        isCta && pressed -> p.base07
+        isCta && hovered -> p.base05
+        isCta -> p.base06
+        isDanger && (pressed || hovered) -> p.base07
+        isDanger -> p.base02
+        pressed -> p.base05
+        else -> p.base02
+    }
     val chipBorder: Color? = when {
         !clickable || pressed -> null
-        danger && hovered -> p.base07
+        isDanger && !hovered -> null
+        isCta -> null
         hovered -> p.base05
         else -> null
     }
     val glyphBg = when {
         !enabled && glyph.face -> p.base03
-        !enabled -> p.base00
-        danger && glyph.face -> p.base07
+        !enabled -> p.base01
+        isCta && glyph.face -> p.base01
+        isCta -> p.base01.copy(alpha = 0.22f)
+        isDanger && (pressed || hovered) && glyph.face -> p.base01
+        isDanger && (pressed || hovered) -> p.base01.copy(alpha = 0.22f)
+        isDanger && glyph.face -> p.base07
+        isDanger -> p.base01
+        hasSurface && pressed && glyph.face -> p.base01
+        hasSurface && pressed -> p.base01.copy(alpha = 0.22f)
         glyph.face -> p.base06
+        hasSurface -> p.base01
         else -> p.base02
     }
     val glyphFg = when {
-        !enabled && glyph.face -> p.base00
+        !enabled && glyph.face -> p.base01
         !enabled -> p.base03
+        isCta && glyph.face -> p.base06
+        isCta -> p.base01
+        isDanger && (pressed || hovered) && glyph.face -> p.base07
+        isDanger && (pressed || hovered) -> p.base01
+        isDanger && glyph.face -> p.base01
+        isDanger -> p.base07
+        hasSurface && pressed && glyph.face -> p.base05
+        hasSurface && pressed -> p.base01
         glyph.face -> p.base00
         else -> p.base06
     }
     val textColor = when {
         !enabled -> p.base03
-        danger -> p.base07
+        isCta -> p.base01
+        isDanger && (pressed || hovered) -> p.base01
+        isDanger -> p.base07
+        hasSurface && pressed -> p.base01
         else -> p.base05
     }
 
@@ -312,6 +211,7 @@ fun PmdPromptChip(
         modifier = modifier
             .defaultMinSize(minHeight = PmdDimen.controlMinH)
             .clip(chipShape)
+            .then(if (chipBg != null) Modifier.background(chipBg, chipShape) else Modifier)
             .then(if (chipBorder != null) Modifier.border(PmdDimen.stroke0xs, chipBorder, chipShape) else Modifier)
             .focusProperties { canFocus = false }
             .hoverable(interactionSource = interaction, enabled = clickable)
@@ -327,7 +227,10 @@ fun PmdPromptChip(
                     Modifier
                 },
             )
-            .padding(horizontal = PmdDimen.space0sm, vertical = PmdDimen.space0sm),
+            .padding(
+                horizontal = if (hasSurface) PmdDimen.space0md else PmdDimen.space0sm,
+                vertical = PmdDimen.space0sm,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
     ) {

@@ -1,15 +1,18 @@
 package dev.popcat19.thorutil.pmd
 
 import android.os.SystemClock
+import android.view.KeyEvent as AndroidKeyEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -30,12 +33,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -55,8 +60,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -72,6 +79,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -83,10 +91,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.PinMode
 import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
+import dev.popcat19.thorutil.recents.PromptGlyph
 
 // Canonical PMD numeric tokens: stroke, spacing, radius, font.
 object PmdDimen {
@@ -1236,47 +1247,158 @@ fun PmdHueSwatch(color: Color, selected: Boolean, onClick: () -> Unit, label: St
 }
 
 // PMD modal dialog shell: flat base01 container, 16dp corners, 2dp base06 focus boundary, focus enabled inside.
+// Renders a unified glyph action bar (B dismiss + optional tonal X/Y/START actions) and binds gamepad
+// X/Y/START/B shortcuts directly so modal actions never require scrolling to reach.
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PmdDialog(
     title: String,
     onDismissRequest: () -> Unit,
-    confirmButton: @Composable () -> Unit,
+    confirmButton: (@Composable () -> Unit)? = null,
     dismissButton: (@Composable () -> Unit)? = null,
+    quickActions: List<PmdQuickAction> = emptyList(),
+    dismissLabel: String = "Close",
+    onDismissAction: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPmdPalette.current
     val parentSubBack = LocalPmdSubBack.current
+    val focusManager = LocalFocusManager.current
     val shape = RoundedCornerShape(PmdDimen.radius0xl)
     val dialogSubBack = remember { PmdSubBackRegistry() }
+    val handleDismiss = onDismissAction ?: onDismissRequest
+    val contentFocusRequester = remember { FocusRequester() }
+    var swallowedKey by remember { mutableIntStateOf(0) }
+
     DisposableEffect(parentSubBack) {
         parentSubBack?.enterDialog()
         onDispose { parentSubBack?.exitDialog() }
+    }
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        runCatching {
+            contentFocusRequester.requestFocus()
+            focusManager.moveFocus(FocusDirection.Enter)
+        }
     }
     CompositionLocalProvider(
         LocalPmdAllowFocus provides true,
         LocalPmdSubBack provides dialogSubBack,
     ) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = {
                 if (!dialogSubBack.consume() && !dialogSubBack.wasBackRecentlyConsumed()) {
                     onDismissRequest()
                 }
             },
-            shape = shape,
-            containerColor = p.base01,
-            titleContentColor = p.base06,
-            textContentColor = p.base05,
-            modifier = Modifier.border(PmdDimen.stroke0xs, p.base06, shape),
-            title = { Text(title, style = MaterialTheme.typography.titleMedium) },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                    content = content,
-                )
-            },
-            confirmButton = confirmButton,
-            dismissButton = dismissButton,
-        )
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 580.dp)
+                    .clip(shape)
+                    .background(p.base01, shape)
+                    .border(PmdDimen.stroke0xs, p.base06, shape)
+                    .onPreviewKeyEvent { ev ->
+                        val code = ev.nativeKeyEvent.keyCode
+                        val isDown = ev.type == KeyEventType.KeyDown
+                        val isUp = ev.type == KeyEventType.KeyUp
+                        if (isUp && code == swallowedKey && swallowedKey != 0) {
+                            swallowedKey = 0
+                            return@onPreviewKeyEvent true
+                        }
+                        if (code == AndroidKeyEvent.KEYCODE_BUTTON_B || code == AndroidKeyEvent.KEYCODE_ESCAPE) {
+                            if (isDown && ev.nativeKeyEvent.repeatCount == 0) {
+                                swallowedKey = code
+                                if (!dialogSubBack.consume() && !dialogSubBack.wasBackRecentlyConsumed()) {
+                                    handleDismiss()
+                                }
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        if (!dialogSubBack.hasActive && quickActions.isNotEmpty()) {
+                            val glyph = when (code) {
+                                AndroidKeyEvent.KEYCODE_BUTTON_X -> PromptGlyph.X
+                                AndroidKeyEvent.KEYCODE_BUTTON_Y -> PromptGlyph.Y
+                                AndroidKeyEvent.KEYCODE_BUTTON_START -> PromptGlyph.START
+                                else -> null
+                            }
+                            if (glyph != null) {
+                                if (isDown && ev.nativeKeyEvent.repeatCount == 0) {
+                                    val act = quickActions.firstOrNull { it.glyph == glyph && it.enabled }
+                                    if (act != null) {
+                                        swallowedKey = code
+                                        act.onTrigger()
+                                    }
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        false
+                    }
+                    .padding(PmdDimen.space0xl),
+                verticalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = p.base06)
+
+                CompositionLocalProvider(LocalContentColor provides p.base05) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .focusRequester(contentFocusRequester)
+                            .focusGroup(),
+                        verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                        content = content,
+                    )
+                }
+
+                if (quickActions.isNotEmpty() || (confirmButton == null && dismissButton == null)) {
+                    PmdDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                    ) {
+                        PmdPromptChip(
+                            glyph = PromptGlyph.B,
+                            label = dismissLabel,
+                            onClick = handleDismiss,
+                        )
+                        if (quickActions.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .width(PmdDimen.stroke0xs)
+                                    .height(18.dp)
+                                    .clip(CircleShape)
+                                    .background(p.base02, CircleShape),
+                            )
+                            quickActions.forEach { act ->
+                                PmdPromptChip(
+                                    glyph = act.glyph,
+                                    label = act.label,
+                                    enabled = act.enabled,
+                                    tone = act.tone,
+                                    action = true,
+                                    onClick = act.onTrigger,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        dismissButton?.invoke()
+                        confirmButton?.invoke()
+                    }
+                }
+            }
+        }
     }
 }

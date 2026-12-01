@@ -184,7 +184,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
 
         if (snapshots.isEmpty()) {
             Text(
-                "No active audio players or saved overrides yet. Play audio or use Add app above.",
+                "No active audio players or saved overrides yet. Play audio or use Add app (X).",
                 style = MaterialTheme.typography.bodySmall,
             )
         } else {
@@ -254,7 +254,6 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
         PmdDialog(
             title = "Add app volume override",
             onDismissRequest = { showPicker = false },
-            confirmButton = { PmdButton("Close", onClick = { showPicker = false }) },
         ) {
             PmdTextField(
                 value = query,
