@@ -128,16 +128,16 @@ fun PmdCollapsedCardBody(
     }
 }
 
-// Clickable gamepad glyph prompt chip for the unified bottom bar & modal action bars.
-// Tonal actions (CTA / DANGER / action = true) render as filled surface chips so they stay prominent
-// alongside navigation hints (A/B/L1/R1) in one cohesive glyph menu.
+// Unified gamepad glyph prompt chip for the bottom bar and modal action bars.
+// Every interactable chip (onClick != null) renders as a canonical PMD pill button via
+// resolvePmdButtonColors (STANDARD / CTA / DANGER / DISABLED); passive hints (onClick == null)
+// stay surfaceless so interactability is consistent across the entire glyph menu.
 @Composable
 fun PmdPromptChip(
     glyph: PromptGlyph,
     label: String,
     enabled: Boolean = true,
     tone: PmdActionTone = PmdActionTone.NEUTRAL,
-    action: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -145,66 +145,58 @@ fun PmdPromptChip(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val chipShape = RoundedCornerShape(PmdDimen.radius0lg)
-    val clickable = enabled && onClick != null
-    val isCta = tone == PmdActionTone.CTA
-    val isDanger = tone == PmdActionTone.DANGER
-    val hasSurface = action || isCta || isDanger
+    val chipShape = RoundedCornerShape(PmdDimen.radiusPill)
+    val interactable = onClick != null
+    val clickable = enabled && interactable
 
-    val chipBg: Color? = when {
-        !hasSurface -> if (clickable && pressed) p.base02 else null
-        !enabled -> p.base02
-        isCta && pressed -> p.base07
-        isCta && hovered -> p.base05
-        isCta -> p.base06
-        isDanger && (pressed || hovered) -> p.base07
-        isDanger -> p.base02
-        pressed -> p.base05
-        else -> p.base02
+    val btnColors: PmdButtonColors? = if (interactable) {
+        val style = when (tone) {
+            PmdActionTone.NEUTRAL -> PmdButtonStyle.STANDARD
+            PmdActionTone.CTA -> PmdButtonStyle.CTA
+            PmdActionTone.DANGER -> PmdButtonStyle.DANGER
+        }
+        resolvePmdButtonColors(
+            p = p,
+            style = style,
+            enabled = enabled,
+            selected = false,
+            hovered = hovered,
+            focused = false,
+            pressed = pressed,
+        )
+    } else {
+        null
     }
-    val chipBorder: Color? = when {
-        !clickable || pressed -> null
-        isDanger && !hovered -> null
-        isCta -> null
-        hovered -> p.base05
-        else -> null
-    }
+
+    val chipBg: Color? = btnColors?.bg
+    val chipBorder: Color? = btnColors?.border
+    val textColor: Color = btnColors?.fg ?: p.base04
+
+    val invertedSurface = interactable && enabled && (
+        tone == PmdActionTone.CTA ||
+            (tone == PmdActionTone.DANGER && (hovered || pressed))
+        )
+    val dangerRest = interactable && enabled && tone == PmdActionTone.DANGER && !hovered && !pressed
+
     val glyphBg = when {
+        !interactable && glyph.face -> p.base04
+        !interactable -> p.base02
         !enabled && glyph.face -> p.base03
         !enabled -> p.base01
-        isCta && glyph.face -> p.base01
-        isCta -> p.base01.copy(alpha = 0.22f)
-        isDanger && (pressed || hovered) && glyph.face -> p.base01
-        isDanger && (pressed || hovered) -> p.base01.copy(alpha = 0.22f)
-        isDanger && glyph.face -> p.base07
-        isDanger -> p.base01
-        hasSurface && pressed && glyph.face -> p.base01
-        hasSurface && pressed -> p.base01.copy(alpha = 0.22f)
+        invertedSurface -> p.base00
+        dangerRest -> p.base07
         glyph.face -> p.base06
-        hasSurface -> p.base01
-        else -> p.base02
+        else -> p.base01
     }
     val glyphFg = when {
-        !enabled && glyph.face -> p.base01
+        !interactable && glyph.face -> p.base00
+        !interactable -> p.base04
+        !enabled && glyph.face -> p.base00
         !enabled -> p.base03
-        isCta && glyph.face -> p.base06
-        isCta -> p.base01
-        isDanger && (pressed || hovered) && glyph.face -> p.base07
-        isDanger && (pressed || hovered) -> p.base01
-        isDanger && glyph.face -> p.base01
-        isDanger -> p.base07
-        hasSurface && pressed && glyph.face -> p.base05
-        hasSurface && pressed -> p.base01
+        invertedSurface -> chipBg ?: p.base06
+        dangerRest -> p.base00
         glyph.face -> p.base00
         else -> p.base06
-    }
-    val textColor = when {
-        !enabled -> p.base03
-        isCta -> p.base01
-        isDanger && (pressed || hovered) -> p.base01
-        isDanger -> p.base07
-        hasSurface && pressed -> p.base01
-        else -> p.base05
     }
 
     Row(
@@ -228,7 +220,7 @@ fun PmdPromptChip(
                 },
             )
             .padding(
-                horizontal = if (hasSurface) PmdDimen.space0md else PmdDimen.space0sm,
+                horizontal = if (interactable) PmdDimen.space0md else PmdDimen.space0sm,
                 vertical = PmdDimen.space0sm,
             ),
         verticalAlignment = Alignment.CenterVertically,
@@ -252,13 +244,12 @@ fun PmdPromptChip(
                 )
             }
         } else {
-            val pillShape = RoundedCornerShape(PmdDimen.radius0md)
+            val pillShape = RoundedCornerShape(PmdDimen.radiusPill)
             Box(
                 modifier = Modifier
                     .height(18.dp)
                     .clip(pillShape)
                     .background(glyphBg, pillShape)
-                    .then(if (!enabled) Modifier.border(PmdDimen.stroke0xs, p.base03, pillShape) else Modifier)
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {

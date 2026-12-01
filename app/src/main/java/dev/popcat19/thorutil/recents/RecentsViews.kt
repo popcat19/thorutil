@@ -563,14 +563,15 @@ internal object RecentsViews {
         val meta = when (item) {
             is RecentsItem.TaskItem -> {
                 val t = item.task
-                val parts = ArrayList<String>(3)
+                val parts = ArrayList<String>(4)
                 parts.add(RecentsState.screenName(t.display))
-                if (t.visible) parts.add("Active")
+                if (t.pinned) parts.add("PiP")
+                else if (t.visible) parts.add("Active")
                 if (t.pkg in lockedPkgs) parts.add("Locked")
                 if (screenLocked != null && t.display == screenLocked) parts.add("Screen locked")
                 val c = when {
                     screenLocked != null && t.display == screenLocked -> pmd.base07Argb
-                    t.visible || t.pkg in lockedPkgs -> pmd.base06Argb
+                    t.pinned || t.visible || t.pkg in lockedPkgs -> pmd.base06Argb
                     else -> pmd.base04Argb
                 }
                 parts.joinToString(" · ") to c
@@ -668,6 +669,8 @@ internal object RecentsViews {
                 val isOnLockedScreen = screenLocked != null && task.display == screenLocked
                 when {
                     isOnLockedScreen -> "Screen locked" to pmd.base07Argb
+                    task.pinned && isAppLocked -> "PiP · Locked" to pmd.base06Argb
+                    task.pinned -> "PiP" to pmd.base06Argb
                     task.visible && isAppLocked -> "Active · Locked" to pmd.base06Argb
                     task.visible -> "Active" to pmd.base06Argb
                     isAppLocked -> "Locked" to pmd.base06Argb
@@ -732,15 +735,16 @@ internal object RecentsViews {
                     }
                     row.addView(lockBadge)
                 }
-                val tag = if (task.display == AynActions.BOTTOM) "BOT" else "TOP"
+                val screenTag = if (task.display == AynActions.BOTTOM) "BOT" else "TOP"
+                val tag = if (task.pinned) "PIP $screenTag" else screenTag
                 val pillBg = when {
                     isOnLockedScreen -> pmd.base00Argb
-                    task.visible -> pmd.base06Argb
+                    task.pinned || task.visible -> pmd.base06Argb
                     else -> pmd.base01Argb
                 }
                 val pillFg = when {
                     isOnLockedScreen -> pmd.base07Argb
-                    task.visible -> pmd.base00Argb
+                    task.pinned || task.visible -> pmd.base00Argb
                     else -> pmd.base04Argb
                 }
                 row.addView(

@@ -100,7 +100,9 @@ object RecentsState {
     ): Int {
         if (hasQuery || items.size < 2) return 0
         val firstTask = (items[0] as? RecentsItem.TaskItem)?.task ?: return 0
-        return if (firstTask.visible && firstTask.display == overlayDisplay) 1 else 0
+        // PiP sits on top in z-order even when user opens Recents specifically to restore it,
+        // so only skip the first item when it is a fullscreen visible app on this screen.
+        return if (firstTask.visible && !firstTask.pinned && firstTask.display == overlayDisplay) 1 else 0
     }
 
     fun resolveSelectionIndex(
@@ -163,8 +165,8 @@ object RecentsState {
                 primary = RecentsAction(
                     id = RecentsActionId.PRIMARY,
                     glyph = PromptGlyph.A,
-                    label = "Switch",
-                    compactLabel = "Switch",
+                    label = if (task.pinned) "Restore PiP" else "Switch",
+                    compactLabel = if (task.pinned) "Restore" else "Switch",
                     tone = if (onLocked) RecentsButtonTone.DISABLED else RecentsButtonTone.CTA,
                     enabled = !onLocked,
                 )

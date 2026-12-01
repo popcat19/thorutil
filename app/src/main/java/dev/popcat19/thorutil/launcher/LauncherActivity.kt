@@ -1601,14 +1601,15 @@ open class LauncherActivity : Activity() {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 addView(TextView(context).apply {
-                    text = if (task.display == AynActions.BOTTOM) "BOT" else "TOP"
+                    val screenTag = if (task.display == AynActions.BOTTOM) "BOT" else "TOP"
+                    text = if (task.pinned) "PIP $screenTag" else screenTag
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                     typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
-                    setTextColor(if (task.visible) pmd.base00Argb else pmd.base05Argb)
+                    setTextColor(if (task.visible || task.pinned) pmd.base00Argb else pmd.base05Argb)
                     noFocus()
                     setPadding(dp(7), dp(2), dp(7), dp(2))
                     background = GradientDrawable().apply {
-                        setColor(if (task.visible) pmd.base06Argb else pmd.base01Argb)
+                        setColor(if (task.visible || task.pinned) pmd.base06Argb else pmd.base01Argb)
                         cornerRadius = dp(40).toFloat()
                     }
                 })

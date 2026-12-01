@@ -19,6 +19,7 @@ data class RecentsTask(
     val pkg: String,
     val component: String,
     val visible: Boolean,
+    val pinned: Boolean = false,
     val label: String,
     val icon: Drawable?,
 )
@@ -74,6 +75,7 @@ object RecentsTasks {
         val pkg: String,
         val component: String,
         val visible: Boolean,
+        val pinned: Boolean = false,
     )
 
     internal fun parseStackList(out: String): List<RawTask> {
@@ -81,15 +83,18 @@ object RecentsTasks {
         var root = -1
         var display = -1
         var standard = false
+        var pinned = false
         for (line in out.lines()) {
             HEAD.find(line)?.let { m ->
                 root = m.groupValues[1].toInt()
                 display = m.groupValues[2].toInt()
                 standard = false
+                pinned = false
                 return@let
             }
             if (line.contains("mActivityType=")) {
-                standard = ACT_STANDARD.containsMatchIn(line) && !line.contains("mWindowingMode=pinned")
+                standard = ACT_STANDARD.containsMatchIn(line)
+                pinned = line.contains("mWindowingMode=pinned")
                 continue
             }
             if (!standard || root < 0) continue
@@ -110,6 +115,7 @@ object RecentsTasks {
                     pkg = comp.substringBefore('/'),
                     component = comp,
                     visible = line.contains("visible=true"),
+                    pinned = pinned,
                 )
             )
         }
@@ -125,6 +131,7 @@ object RecentsTasks {
             pkg = raw.pkg,
             component = raw.component,
             visible = raw.visible,
+            pinned = raw.pinned,
             label = info.label,
             icon = info.icon,
         )
@@ -136,11 +143,19 @@ object RecentsTasks {
             Feedback.show(ctx, FeedbackType.SCREEN_LOCK, "${screenTitle(locked)} locked", false, locked)
             return false
         }
-        Log.i(TAG, "open task=${task.taskId} root=${task.rootId} display=${task.display} (${task.pkg})")
+        Log.i(TAG, "open task=${task.taskId} root=${task.rootId} display=${task.display} pinned=${task.pinned} (${task.pkg})")
         LauncherUsage.record(ctx, task.pkg)
-        val r = Priv.sh("cmd activity task focus ${task.taskId}")
-        if (r.code != 0 || r.out.contains("Failed") || r.out.contains("Error:")) {
-            Priv.sh("am start --display ${task.display} -f 0x10200000 -n '${task.component}'")
+        if (task.pinned) {
+            // Expand PiP back to fullscreen on its current screen (same flags as PipFix.expand).
+            val r = Priv.sh("cmd activity start-activity --display ${task.display} --windowingMode 1 -f 0x30020000 -n '${task.component}'")
+            if (r.code != 0 || r.out.contains("Error:")) {
+                Priv.sh("cmd activity start-activity --display ${task.display} -f 0x10200000 -n '${task.component}'")
+            }
+        } else {
+            val r = Priv.sh("cmd activity task focus ${task.taskId}")
+            if (r.code != 0 || r.out.contains("Failed") || r.out.contains("Error:")) {
+                Priv.sh("am start --display ${task.display} -f 0x10200000 -n '${task.component}'")
+            }
         }
         PipFix.nudge()
         return true

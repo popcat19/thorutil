@@ -481,9 +481,9 @@ enum class PmdButtonStyle {
     STEP_DOWN,
 }
 
-private data class PmdButtonColors(val bg: Color, val fg: Color, val border: Color?)
+internal data class PmdButtonColors(val bg: Color, val fg: Color, val border: Color?)
 
-private fun resolvePmdButtonColors(
+internal fun resolvePmdButtonColors(
     p: PmdPalette,
     style: PmdButtonStyle,
     enabled: Boolean,
@@ -1382,7 +1382,6 @@ fun PmdDialog(
                                     label = act.label,
                                     enabled = act.enabled,
                                     tone = act.tone,
-                                    action = true,
                                     onClick = act.onTrigger,
                                 )
                             }

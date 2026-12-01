@@ -137,7 +137,7 @@ class RecentsSearchTest {
     }
 
     @Test
-    fun parseStackListDropsClosingZombieTasksAndHomeTasks() {
+    fun parseStackListDropsClosingZombieTasksAndHomeTasksAndKeepsPinnedPip() {
         val sample = """
 RootTask id=1976 bounds=[0,0][1240,1080] displayId=4 userId=0
  configuration={1.0 winConfig={ mWindowingMode=fullscreen mActivityType=standard }}
@@ -148,14 +148,55 @@ RootTask id=1971 bounds=[0,0][1240,1080] displayId=4 userId=0
 RootTask id=1952 bounds=[0,0][1240,1080] displayId=4 userId=0
  configuration={1.0 winConfig={ mWindowingMode=fullscreen mActivityType=standard }}
   taskId=1952: com.mixplorer/com.mixplorer.activities.BrowseActivity bounds=[0,0][1240,1080] userId=0 visible=false topActivity=ComponentInfo{com.mixplorer/com.mixplorer.activities.BrowseActivity}
-RootTask id=1954 bounds=[1328,693][1892,1010] displayId=0 userId=0
+RootTask id=1954 bounds=[1328,693][1892,1010] displayId=4 userId=0
  configuration={1.0 winConfig={ mWindowingMode=pinned mActivityType=standard }}
   taskId=1954: app.morphe.android.youtube/app.morphe.android.youtube.morphe_black_1 bounds=[1328,693][1892,1010] userId=0 visible=true topActivity=ComponentInfo{app.morphe.android.youtube/app.morphe.android.youtube.morphe_black_1}
         """.trimIndent()
         val tasks = RecentsTasks.parseStackList(sample)
-        assertEquals(1, tasks.size)
+        assertEquals(2, tasks.size)
         assertEquals(1952, tasks[0].rootId)
         assertEquals("com.mixplorer", tasks[0].pkg)
+        assertTrue(!tasks[0].pinned)
+        assertEquals(1954, tasks[1].rootId)
+        assertEquals("app.morphe.android.youtube", tasks[1].pkg)
+        assertEquals(AynActions.BOTTOM, tasks[1].display)
+        assertTrue(tasks[1].pinned)
+    }
+
+    @Test
+    fun recentsStateKeepsPipSelectedAndUsesRestoreLabel() {
+        val pipTask = RecentsItem.TaskItem(
+            RecentsTask(
+                rootId = 10,
+                taskId = 10,
+                display = AynActions.BOTTOM,
+                pkg = "com.pip.app",
+                component = "com.pip.app/.Main",
+                visible = true,
+                pinned = true,
+                label = "YouTube",
+                icon = null,
+            ),
+        )
+        val bgTask = RecentsItem.TaskItem(task(11, AynActions.BOTTOM, "com.bg.app", "BgApp", visible = false))
+        assertEquals(0, RecentsState.initialSelectionIndex(listOf(pipTask, bgTask), AynActions.BOTTOM, hasQuery = false))
+
+        val controls = RecentsState.resolveControls(
+            selected = pipTask,
+            activeTab = RecentsTab.BOTTOM,
+            overlayDisplay = AynActions.BOTTOM,
+            lockedDisplay = null,
+            lockedPkgs = emptySet(),
+            favoritePkgs = emptySet(),
+            clearableCount = 2,
+            clearConfirmPending = false,
+            imeActive = false,
+            hasQuery = false,
+            dualPane = true,
+        )
+        assertEquals("Restore PiP", controls.primary?.label)
+        assertEquals("Restore", controls.primary?.compactLabel)
+        assertEquals("Move to Top", controls.secondary[1].label)
     }
 
     @Test

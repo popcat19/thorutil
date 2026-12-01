@@ -1220,7 +1220,6 @@ private fun SettingsBentoScreen(
                             label = act.label,
                             enabled = act.enabled,
                             tone = act.tone,
-                            action = true,
                             onClick = act.onTrigger,
                         )
                     }
