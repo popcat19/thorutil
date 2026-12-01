@@ -172,7 +172,9 @@ class KeeperService : Service() {
                 return
             }
             val off = action == Intent.ACTION_SCREEN_OFF
-            handler.post { syncLock(action) }
+            val keyguardLocked = isKeyguardLockedForAction(action)
+            Rotation.apply(this@KeeperService, Prefs.rotation(this@KeeperService), keyguardLocked)
+            handler.post { syncLock(action, keyguardLocked) }
             if (Prefs.fanManaged(this@KeeperService)) handler.post { FanDaemon.setScreenOff(off) }
             if (Prefs.perfAdaptive(this@KeeperService)) handler.post { PerfDaemon.setScreenOff(off) }
             if (off) hint?.stop() else syncHint()
@@ -244,9 +246,10 @@ class KeeperService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        handler.post { enforce("start"); syncLock("start"); AynActions.ensureBottomHomeIfQuickstep(this) }
+        val keyguardLocked = isKeyguardLockedForAction("start")
+        handler.post { enforce("start"); syncLock("start", keyguardLocked); AynActions.ensureBottomHomeIfQuickstep(this) }
         val rot = Prefs.rotation(this)
-        Rotation.apply(this, rot)
+        Rotation.apply(this, rot, keyguardLocked)
         handler.post { Rotation.syncForceLandscape(this, rot) }
         syncHint()
         PipFix.sync(this, handler, getSystemService(PowerManager::class.java).isInteractive)
@@ -296,9 +299,14 @@ class KeeperService : Service() {
         h.start()
     }
 
-    private fun syncLock(why: String) {
-        val locked = Prefs.lockSuspend(this) && (why == Intent.ACTION_SCREEN_OFF ||
-            (why != Intent.ACTION_USER_PRESENT && getSystemService(KeyguardManager::class.java).isKeyguardLocked))
+    private fun isKeyguardLockedForAction(why: String): Boolean {
+        if (why == Intent.ACTION_USER_PRESENT) return false
+        if (why == Intent.ACTION_SCREEN_OFF) return true
+        return getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    }
+
+    private fun syncLock(why: String, keyguardLocked: Boolean) {
+        val locked = Prefs.lockSuspend(this) && keyguardLocked
         if (Daemon.setSuspended(Daemon.SuspendReason.KEYGUARD, locked)) {
             Log.i(TAG, "$why: mouse ${if (locked) "suspended" else "resumed"}")
         }
@@ -348,7 +356,8 @@ class KeeperService : Service() {
 
         private fun needed(ctx: Context) = Prefs.pinManaged(ctx) || Prefs.imeRebindFix(ctx) ||
             Prefs.lockSuspend(ctx) || Prefs.rotation(ctx) != RotationMode.AUTO ||
-            Prefs.rotationHint(ctx) || Prefs.pipFixMode(ctx) != PipFixMode.OFF ||
+            Prefs.rotationHint(ctx) || Prefs.rotationLockscreenLandscape(ctx) ||
+            Prefs.pipFixMode(ctx) != PipFixMode.OFF ||
             Prefs.volumeLink(ctx) || Prefs.appVolumeEnabled(ctx) || Prefs.multiSound(ctx) ||
             Prefs.daemonOnBoot(ctx) ||
             Prefs.fanManaged(ctx) || Prefs.perfAdaptive(ctx) || Prefs.launcherHome(ctx) ||

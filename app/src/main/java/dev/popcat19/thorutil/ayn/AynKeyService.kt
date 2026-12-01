@@ -10,7 +10,9 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import dev.popcat19.thorutil.Bg
+import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.Prefs
+import dev.popcat19.thorutil.Rotation
 import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
@@ -227,6 +229,9 @@ class AynKeyService : AccessibilityService() {
     override fun onServiceConnected() {
         Feedback.a11y = this
         val app = applicationContext
+        if (Prefs.rotationLockscreenLandscape(app)) {
+            KeeperService.sync(app)
+        }
         if (Prefs.appVolumeEnabled(app) || Prefs.multiSound(app)) {
             Bg.post { AppVolumeController.sync(app) }
         }
@@ -250,6 +255,7 @@ class AynKeyService : AccessibilityService() {
         pendingBrightness.set(0)
         pendingAppVol.set(0)
         RecentsOverlay.dismiss()
+        Rotation.removeA11y()
         if (AynActions.lockedDisplay() != null) {
             val app = applicationContext
             Bg.post { AynActions.unlock(app, notify = false) }

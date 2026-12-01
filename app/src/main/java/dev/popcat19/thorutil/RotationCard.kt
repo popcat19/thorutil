@@ -31,6 +31,7 @@ fun RotationCard(epoch: Int) {
     var overlay by remember { mutableStateOf(Rotation.canOverlay(ctx)) }
     var hint by remember(epoch) { mutableStateOf(Prefs.rotationHint(ctx)) }
     var bottom by remember(epoch) { mutableStateOf(Prefs.rotationBottom(ctx)) }
+    var lockLand by remember(epoch) { mutableStateOf(Prefs.rotationLockscreenLandscape(ctx)) }
     var revCycle by remember(epoch) { mutableStateOf(Prefs.rotationReverseInCycle(ctx)) }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
@@ -54,6 +55,11 @@ fun RotationCard(epoch: Int) {
         SwitchRow("Bottom screen follows", bottom, enabled = overlay) {
             bottom = it
             Prefs.setRotationBottom(ctx, it)
+            KeeperService.sync(ctx.applicationContext)
+        }
+        SwitchRow("Force landscape on lockscreen", lockLand) {
+            lockLand = it
+            Prefs.setRotationLockscreenLandscape(ctx, it)
             KeeperService.sync(ctx.applicationContext)
         }
         SwitchRow("Include Reverse Portrait in tile & hint", revCycle, enabled = overlay) {

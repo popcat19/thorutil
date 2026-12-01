@@ -105,10 +105,18 @@ object SettingsCardSummaries {
         SettingsCardId.ROTATION -> {
             val mode = Prefs.rotation(ctx)
             val bottom = Prefs.rotationBottom(ctx)
+            val lockLand = Prefs.rotationLockscreenLandscape(ctx)
+            val badges = buildList {
+                add(PmdSummaryBadge(mode.shortLabel))
+                if (lockLand) add(PmdSummaryBadge("LOCK LAND"))
+            }
             PmdCardSummary(
                 title = "Display rotation",
-                badges = listOf(PmdSummaryBadge(mode.shortLabel)),
-                peek = "Mode ${mode.shortLabel} · bottom ${if (bottom) "follows" else "independent"}",
+                badges = badges,
+                peek = buildString {
+                    append("Mode ${mode.shortLabel} · bottom ${if (bottom) "follows" else "independent"}")
+                    if (lockLand) append(" · lockscreen landscape")
+                },
             )
         }
         SettingsCardId.PIP -> {

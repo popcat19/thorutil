@@ -39,6 +39,7 @@ object Export {
         "rotation_mode" to Section.ROTATION,
         "rotation_hint" to Section.ROTATION,
         "rotation_bottom" to Section.ROTATION,
+        "rotation_lockscreen_landscape" to Section.ROTATION,
         "rotation_reverse_in_cycle" to Section.ROTATION,
         "pip_fix_mode" to Section.PIP,
         "density_presets" to Section.DENSITY,
