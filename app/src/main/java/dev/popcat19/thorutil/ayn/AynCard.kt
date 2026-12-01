@@ -185,7 +185,7 @@ fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
         }
         val backVolOn = Prefs.appVolumeEnabled(ctx) && Prefs.appVolumeBackVol(ctx)
         if (backVolOn) {
-            Text("Back + VOLUME_UP/DOWN → Focused app volume (10%)", style = MaterialTheme.typography.bodySmall)
+            Text("Back + Vol / D-pad Up/Down → Focused app volume (10%)", style = MaterialTheme.typography.bodySmall)
         }
         if (backGestures) {
             Text("Back 2x → Previous app (target screen)", style = MaterialTheme.typography.bodySmall)

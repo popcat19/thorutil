@@ -38,6 +38,7 @@ class AynKeyService : AccessibilityService() {
     private var backCombo = false
     private var backTapPending = false
     private var backSwallowedByRecents = false
+    private var backRecentsDeferredClose = false
     private val swallowed = HashSet<Int>()
     private var heldAt = 0L
     private var homeAt = 0L
@@ -185,6 +186,14 @@ class AynKeyService : AccessibilityService() {
         repeatCode = 0
     }
 
+    private fun dispatchAppVol(delta: Int, fromRepeat: Boolean) {
+        if (RecentsOverlay.isOpen()) {
+            RecentsOverlay.stepSelectedVolume(applicationContext, delta)
+        } else {
+            queueAppVol(delta, fromRepeat = fromRepeat)
+        }
+    }
+
     private fun startBackVolRepeat(code: Int, delta: Int) {
         stopBackVolRepeat()
         backVolRepeatCode = code
@@ -192,7 +201,7 @@ class AynKeyService : AccessibilityService() {
             override fun run() {
                 if (!backHeld) return stopBackVolRepeat()
                 backAt = android.os.SystemClock.uptimeMillis()
-                queueAppVol(delta, fromRepeat = true)
+                dispatchAppVol(delta, fromRepeat = true)
                 main.postDelayed(this, APP_VOL_REPEAT_MS)
             }
         }
@@ -312,19 +321,40 @@ class AynKeyService : AccessibilityService() {
             return true
         }
         if (isPadBack(e)) {
+            val backVolOn = Prefs.appVolumeEnabled(applicationContext) && Prefs.appVolumeBackVol(applicationContext)
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && RecentsOverlay.isOpen()) {
-                backSwallowedByRecents = true
-                backHeld = false
-                backCombo = true
                 stopBackVolRepeat()
                 main.removeCallbacks(backSingleRun)
                 main.removeCallbacks(backHoldRun)
                 backTapPending = false
-                RecentsOverlay.onBack(applicationContext)
+                backSwallowedByRecents = true
+                if (backVolOn) {
+                    // Defer Recents close until Back UP so Back + Vol / Back + D-pad/stick Up/Down
+                    // can adjust the highlighted app's volume without dismissing Recents.
+                    backHeld = true
+                    backAt = now
+                    backCombo = false
+                    backRecentsDeferredClose = true
+                    RecentsOverlay.setBackModifierHeld(true)
+                } else {
+                    backHeld = false
+                    backCombo = true
+                    backRecentsDeferredClose = false
+                    RecentsOverlay.setBackModifierHeld(false)
+                    RecentsOverlay.onBack(applicationContext)
+                }
                 return true
             }
             if (backSwallowedByRecents) {
-                if (e.action == KeyEvent.ACTION_UP) backSwallowedByRecents = false
+                if (e.action == KeyEvent.ACTION_UP) {
+                    val usedInOverlay = RecentsOverlay.consumeBackModifierUsed()
+                    val shouldClose = backRecentsDeferredClose && !backCombo && !usedInOverlay && RecentsOverlay.isOpen()
+                    backSwallowedByRecents = false
+                    backRecentsDeferredClose = false
+                    backHeld = false
+                    stopBackVolRepeat()
+                    if (shouldClose) RecentsOverlay.onBack(applicationContext)
+                }
                 return true
             }
             val gest = Prefs.aynBackGestures(applicationContext)
@@ -407,8 +437,13 @@ class AynKeyService : AccessibilityService() {
             return true
         }
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && backHeld) {
+            val volDelta = when (code) {
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_DPAD_UP -> 1
+                KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_DPAD_DOWN -> -1
+                else -> 0
+            }
             if (!held &&
-                (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+                volDelta != 0 &&
                 Prefs.appVolumeEnabled(applicationContext) &&
                 Prefs.appVolumeBackVol(applicationContext)
             ) {
@@ -420,9 +455,8 @@ class AynKeyService : AccessibilityService() {
                 backCombo = true
                 backAt = now
                 swallowed.add(code)
-                val delta = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
-                queueAppVol(delta, fromRepeat = false)
-                startBackVolRepeat(code, delta)
+                dispatchAppVol(volDelta, fromRepeat = false)
+                startBackVolRepeat(code, volDelta)
                 return true
             }
             val scoped = Prefs.aynScopedShoulders(applicationContext)

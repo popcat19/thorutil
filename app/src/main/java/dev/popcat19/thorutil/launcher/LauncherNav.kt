@@ -7,12 +7,12 @@ enum class NavLevel {
     INSIDE,
 }
 
-enum class BentoCard(val col: Int, val row: Int) {
-    MEDIA(0, 0),
-    RUNNING(0, 1),
-    FAVORITES(1, 0),
-    FREQUENT(1, 1),
-    ALL_APPS(2, 0),
+enum class BentoCard(val col: Int, val row: Int, val title: String) {
+    MEDIA(0, 0, "Media"),
+    RUNNING(0, 1, "Running"),
+    FAVORITES(1, 0, "Favorites"),
+    FREQUENT(1, 1, "Frequent"),
+    ALL_APPS(2, 0, "All apps"),
 }
 
 enum class NavDir {

@@ -59,6 +59,7 @@ import dev.popcat19.thorutil.pmd.LocalPmdSubBack
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdIconButton
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.resolvePmdSliderArgb
 import kotlin.math.roundToInt
 
 // PMD paired slider + grouped NumStep cluster: [- value +] is ONE focus stop for D-pad
@@ -73,6 +74,7 @@ fun NumberSetting(
     decimals: Int,
     unit: String = "",
     slider: Boolean = true,
+    enabled: Boolean = true,
     onChange: (Float) -> Unit,
 ) {
     val p = LocalPmdPalette.current
@@ -88,24 +90,24 @@ fun NumberSetting(
     var fieldEditing by remember { mutableStateOf(false) }
     var editSignal by remember { mutableIntStateOf(0) }
     var restoreClusterSignal by remember { mutableIntStateOf(0) }
-    val clusterFocused = clusterRawFocused && allowFocus && !fieldEditing
+    val clusterFocused = clusterRawFocused && allowFocus && enabled && !fieldEditing
     val clusterShape = RoundedCornerShape(PmdDimen.radius0md)
 
     LaunchedEffect(restoreClusterSignal) {
-        if (restoreClusterSignal > 0 && allowFocus && !fieldEditing) {
+        if (restoreClusterSignal > 0 && allowFocus && enabled && !fieldEditing) {
             withFrameNanos {}
-            if (allowFocus && !fieldEditing) {
+            if (allowFocus && enabled && !fieldEditing) {
                 runCatching { clusterRequester.requestFocus() }
             }
         }
     }
 
-    val clusterFocusMod = if (allowFocus && !fieldEditing) {
+    val clusterFocusMod = if (allowFocus && enabled && !fieldEditing) {
         Modifier
             .focusRequester(clusterRequester)
             .focusProperties { canFocus = true }
             .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
                     Key.DirectionLeft -> {
                         onChange(snap(value - step))
@@ -154,7 +156,7 @@ fun NumberSetting(
             Text(
                 if (unit.isEmpty()) label else "$label ($unit)",
                 style = MaterialTheme.typography.labelMedium,
-                color = p.base05,
+                color = if (enabled) p.base05 else p.base03,
                 modifier = Modifier
                     .weight(1f)
                     .padding(end = PmdDimen.space0md),
@@ -166,6 +168,7 @@ fun NumberSetting(
                 PmdIconButton(
                     painter = painterResource(R.drawable.ic_tabler_minus),
                     contentDescription = "Decrease $label",
+                    enabled = enabled,
                     focusable = false,
                     shape = decShape,
                     onClick = { onChange(snap(value - step)) },
@@ -177,6 +180,7 @@ fun NumberSetting(
                         t.toFloatOrNull()?.takeIf { it in range }?.let(onChange)
                     },
                     isError = text.toFloatOrNull()?.let { it !in range } ?: true,
+                    enabled = enabled,
                     monospace = true,
                     compact = true,
                     centered = true,
@@ -198,6 +202,7 @@ fun NumberSetting(
                 PmdIconButton(
                     painter = painterResource(R.drawable.ic_tabler_plus),
                     contentDescription = "Increase $label",
+                    enabled = enabled,
                     focusable = false,
                     shape = incShape,
                     onClick = { onChange(snap(value + step)) },
@@ -209,6 +214,7 @@ fun NumberSetting(
                 value = value,
                 range = range,
                 step = step,
+                enabled = enabled,
                 onValueChange = { onChange(snap(it)) },
             )
         }
@@ -238,23 +244,13 @@ internal fun PmdFlatSlider(
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     val span = (range.endInclusive - range.start).coerceAtLeast(1e-6f)
     val frac = ((value - range.start) / span).coerceIn(0f, 1f)
-    val activeColor = when {
-        !enabled -> p.base03
-        dragging -> p.base06
-        focused || adjusting -> p.base07
-        hovered -> p.base05
-        else -> p.base06
-    }
+    val sliderColors = resolvePmdSliderArgb(p, enabled, hovered, focused, adjusting, dragging)
+    val activeColor = Color(sliderColors.active)
     val handleColor = activeColor
     val fillColor = activeColor
     val frameShape = RoundedCornerShape(PmdDimen.radius0md)
     // PMD editable slider: rail stays borderless in every state; keyboard/gamepad focus puts a 2dp inset base06 ring (base07 while locked in adjusting) on the enclosing row wrapper.
-    val frameOutline: Color? = when {
-        !enabled || dragging -> null
-        adjusting && focused -> p.base07
-        focused -> p.base06
-        else -> null
-    }
+    val frameOutline: Color? = sliderColors.rowRing?.let(::Color)
     val handleW = with(density) { 4.dp.toPx() }
     val usable = (trackWidthPx - handleW).coerceAtLeast(1f)
     val handleX = (frac * usable).roundToInt()

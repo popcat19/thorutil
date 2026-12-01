@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -357,14 +358,17 @@ fun PmdBentoCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPmdPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     val fill = if (passive) p.base00 else p.base01
     val border = if (passive) {
         BorderStroke(PmdDimen.stroke0xs, p.base01)
     } else {
-        when (focusState) {
-            PmdCardFocus.CARD_SELECTED -> BorderStroke(PmdDimen.stroke0xs, p.base06)
-            PmdCardFocus.CARD_ACTIVE -> BorderStroke(PmdDimen.stroke0xs, p.base05)
-            PmdCardFocus.NONE -> null
+        when {
+            focusState == PmdCardFocus.CARD_SELECTED -> BorderStroke(PmdDimen.stroke0xs, p.base06)
+            focusState == PmdCardFocus.CARD_ACTIVE -> BorderStroke(PmdDimen.stroke0xs, p.base05)
+            hovered && onSelectCard != null -> BorderStroke(PmdDimen.stroke0xs, p.base05)
+            else -> null
         }
     }
     Column(
@@ -378,8 +382,9 @@ fun PmdBentoCard(
                 if (!passive && onSelectCard != null) {
                     Modifier
                         .focusProperties { canFocus = false }
+                        .hoverable(interactionSource = interaction)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = interaction,
                             indication = null,
                             onClick = onSelectCard,
                         )
@@ -429,25 +434,9 @@ fun PmdPillToggle(
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radiusPill)
 
-    val fill = when {
-        !enabled && checked -> p.base03
-        !enabled -> p.base00
-        checked && pressed -> p.base06
-        checked && focused -> p.base07
-        checked && hovered -> p.base05
-        checked -> p.base06
-        pressed -> p.base02
-        focused -> p.base00
-        hovered -> p.base02
-        else -> p.base00
-    }
-    val ring: Color? = when {
-        !enabled && !checked -> p.base03
-        !enabled || pressed || checked -> null
-        focused -> p.base07
-        hovered -> p.base06
-        else -> p.base05
-    }
+    val toggleColors = resolvePmdToggleArgb(p, checked, enabled, hovered, focused, pressed)
+    val fill = Color(toggleColors.fill)
+    val ring: Color? = toggleColors.ring?.let(::Color)
 
     val interactiveMod = if (externalInteraction == null) {
         Modifier
@@ -700,18 +689,20 @@ fun PmdListRow(
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radius0md)
-    val ring: Color? = when {
-        !enabled -> p.base03
-        pressed -> null
-        focused -> p.base06
-        hovered -> p.base05
-        else -> null
-    }
+    val (bg, _, ring) = resolvePmdButtonColors(
+        p = p,
+        style = PmdButtonStyle.STANDARD,
+        enabled = enabled,
+        selected = false,
+        hovered = hovered,
+        focused = focused,
+        pressed = pressed,
+    )
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (enabled) p.base02 else p.base00, shape)
+            .background(bg, shape)
             .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier)
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
@@ -930,17 +921,10 @@ fun PmdTextField(
     }
 
     val shape = RoundedCornerShape(PmdDimen.radius0md)
-    val borderColor = when {
-        !enabled -> p.base03
-        isError -> p.base07
-        pressed -> Color.Transparent
-        editing -> p.base07
-        shellFocused -> p.base06
-        hovered -> p.base05
-        else -> p.base02
-    }
+    val inputColors = resolvePmdInputArgb(p, enabled, isError, editing, hovered, shellFocused, pressed)
+    val borderColor = inputColors.border?.let(::Color) ?: Color.Transparent
     val textStyle = LocalTextStyle.current.copy(
-        color = if (enabled) p.base05 else p.base03,
+        color = Color(inputColors.fg),
         fontSize = 12.sp,
         fontWeight = if (monospace) FontWeight.Normal else FontWeight.Medium,
         fontFamily = if (monospace) PmdFonts.firaCode else PmdFonts.fredoka,
@@ -1099,29 +1083,15 @@ fun PmdSegmentedRow(
                 idx == items.lastIndex -> RoundedCornerShape(topStart = inner, bottomStart = inner, topEnd = outer, bottomEnd = outer)
                 else -> RoundedCornerShape(inner)
             }
-            val bg = when {
-                !enabled && selected -> p.base03
-                !enabled -> p.base00
-                selected && pressed -> p.base06
-                selected && focused -> p.base07
-                selected && hovered -> p.base05
-                selected -> p.base06
-                else -> p.base02
-            }
-            val fg = when {
-                !enabled && selected -> p.base00
-                !enabled -> p.base03
-                selected -> p.base00
-                else -> p.base05
-            }
-            val border: Color? = when {
-                !enabled && selected -> null
-                !enabled -> p.base03
-                selected || pressed -> null
-                focused -> p.base06
-                hovered -> p.base05
-                else -> null
-            }
+            val (bg, fg, border) = resolvePmdButtonColors(
+                p = p,
+                style = PmdButtonStyle.STANDARD,
+                enabled = enabled,
+                selected = selected,
+                hovered = hovered,
+                focused = focused,
+                pressed = pressed,
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1329,7 +1299,7 @@ fun PmdDialog(
                             onClick = handleDismiss,
                         )
                         if (quickActions.isNotEmpty()) {
-                            PmdPromptDivider()
+                            Spacer(Modifier.width(PmdDimen.space0sm))
                             quickActions.forEach { act ->
                                 PmdPromptChip(
                                     glyph = act.glyph,

@@ -212,30 +212,70 @@ open class LauncherActivity : Activity() {
         Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }.getOrDefault(true)
 
-    // PMD bento container: interactive cards use flat base01 fill (resting borderless);
+    // PMD bento container: interactive cards use flat base01 fill (resting borderless, 2dp base05 on pointer hover);
     // uninteractable/passive cards use base00 floor fill with a 2dp base01 border.
     private fun cardBg(
         bg: Int = pmd.base01Argb,
         stroke: Int? = null,
         radiusDp: Int = CARD_RADIUS_DP,
-    ) = GradientDrawable().apply {
-        setColor(bg)
-        cornerRadius = dp(radiusDp).toFloat()
-        if (stroke != null) setStroke(max(1, dp(STROKE_DP)), stroke)
+        hoverOutline: Boolean = false,
+    ): android.graphics.drawable.Drawable {
+        val radii = PmdPrompts.radiiAll(dp(radiusDp).toFloat())
+        val strokePx = max(1, dp(STROKE_DP))
+        val rest = PmdPrompts.solidRect(
+            color = bg,
+            radii = radii,
+            strokePx = if (stroke != null) strokePx else 0,
+            strokeColor = stroke ?: 0,
+        )
+        if (!hoverOutline || stroke != null) return rest
+        val hovered = PmdPrompts.solidRect(
+            color = bg,
+            radii = radii,
+            strokePx = strokePx,
+            strokeColor = pmd.base05Argb,
+        )
+        return android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_hovered), hovered)
+            addState(intArrayOf(), rest)
+        }
     }
 
     private fun passiveCardBg(radiusDp: Int = CARD_RADIUS_DP) =
         cardBg(bg = pmd.base00Argb, stroke = pmd.base01Argb, radiusDp = radiusDp)
 
-    // PMD flat interactive surface: base02 on card (base01), 2dp base06 focus ring when selected.
+    // PMD flat interactive surface: base02 on card (base01), canonical hover/focus/pressed states.
     private fun itemBg(
         selected: Boolean,
         restingBg: Int = pmd.base02Argb,
         radiusDp: Int = ITEM_RADIUS_DP,
-    ) = GradientDrawable().apply {
-        setColor(if (selected) pmd.base02Argb else restingBg)
-        cornerRadius = dp(radiusDp).toFloat()
-        if (selected) setStroke(max(1, dp(STROKE_DP)), pmd.base06Argb)
+    ): android.graphics.drawable.Drawable {
+        val radii = PmdPrompts.radiiAll(dp(radiusDp).toFloat())
+        val strokePx = max(1, dp(STROKE_DP))
+        if (restingBg == pmd.base02Argb) {
+            return PmdPrompts.buttonBackground(
+                pmd = pmd,
+                style = PmdButtonStyle.STANDARD,
+                radii = radii,
+                strokePx = strokePx,
+                enabled = true,
+                selected = false,
+                focused = selected,
+            )
+        }
+        val pressed = PmdPrompts.solidRect(restingBg, radii)
+        val hovered = PmdPrompts.solidRect(restingBg, radii, strokePx, pmd.base05Argb)
+        val rest = PmdPrompts.solidRect(
+            color = if (selected) pmd.base02Argb else restingBg,
+            radii = radii,
+            strokePx = if (selected) strokePx else 0,
+            strokeColor = if (selected) pmd.base06Argb else 0,
+        )
+        return android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressed)
+            addState(intArrayOf(android.R.attr.state_hovered), hovered)
+            addState(intArrayOf(), rest)
+        }
     }
 
     private fun sectionLabel(title: String): TextView = TextView(this).apply {
@@ -357,7 +397,7 @@ open class LauncherActivity : Activity() {
             noFocus()
             setPadding(dp(6), dp(4), dp(6), dp(4))
             setOnClickListener {
-                selectCardAndEnter(BentoCard.MEDIA, if (mediaOk) 1 else 0)
+                selectCardForPointerAction(BentoCard.MEDIA, if (mediaOk) 1 else 0)
                 if (!mediaOk) {
                     LauncherMedia.openListenerSettings(this@LauncherActivity)
                 } else {
@@ -946,6 +986,20 @@ open class LauncherActivity : Activity() {
         updateSelectionVisuals(scrollToActive = true)
     }
 
+    // Pointer/touch clicks on inner controls operate directly without trapping the user in INSIDE mode
+    // (or dimming sibling cards); if already in INSIDE mode on another card, exits cleanly to CARDS.
+    private fun selectCardForPointerAction(card: BentoCard, idx: Int? = null) {
+        if (card !in availableCards()) return
+        userInteractedSinceResume = true
+        if (card != BentoCard.ALL_APPS && (imeActive || imeUp)) dismissIme()
+        if (navLevel == NavLevel.INSIDE && selectedCard != card) {
+            navLevel = NavLevel.CARDS
+        }
+        selectedCard = card
+        if (idx != null) setInnerIdx(card, idx)
+        updateSelectionVisuals(scrollToActive = false)
+    }
+
     // Explicit ObjectAnimator bypasses Android ScrollView's 250ms ANIMATED_SCROLL_GAP teleport cliff,
     // so rapid directional taps and pane wraps always glide smoothly without skipping.
     private fun scrollColumnIntoView() {
@@ -1140,7 +1194,7 @@ open class LauncherActivity : Activity() {
                     header.setTextColor(pmd.base07Argb)
                 }
                 else -> {
-                    view.background = cardBg(bg = pmd.base01Argb, stroke = null)
+                    view.background = cardBg(bg = pmd.base01Argb, stroke = null, hoverOutline = true)
                     header.setTextColor(pmd.base04Argb)
                 }
             }
@@ -1243,14 +1297,6 @@ open class LauncherActivity : Activity() {
     )
 
     private fun updateFooter() {
-        val scopeBadge = TextView(this).apply {
-            noFocus()
-            text = if (navLevel == NavLevel.CARDS) "CARDS" else "INSIDE"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-            typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
-            setTextColor(if (navLevel == NavLevel.INSIDE) pmd.base07Argb else pmd.base06Argb)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-        }
         val isEmpty = cardItemCount(selectedCard) == 0
         val canEnterCard = !isEmpty || selectedCard == BentoCard.ALL_APPS
 
@@ -1332,7 +1378,7 @@ open class LauncherActivity : Activity() {
         }
         footerBar.render(
             pmd = pmd,
-            leadingViews = listOf(scopeBadge),
+            focusTitle = selectedCard.title,
             focusedNav = focusedNav,
             focusedActions = focusedActions,
             global = globalPrompts,
@@ -1433,11 +1479,11 @@ open class LauncherActivity : Activity() {
                         noFocus()
                     })
                     setOnClickListener {
-                        selectCardAndEnter(BentoCard.ALL_APPS, idx)
+                        selectCardForPointerAction(BentoCard.ALL_APPS, idx)
                         launchApp(a)
                     }
                     setOnLongClickListener {
-                        selectCardAndEnter(BentoCard.ALL_APPS, idx)
+                        selectCardForPointerAction(BentoCard.ALL_APPS, idx)
                         showMenu(a)
                         true
                     }
@@ -1512,11 +1558,11 @@ open class LauncherActivity : Activity() {
                         noFocus()
                     })
                     setOnClickListener {
-                        selectCardAndEnter(cardId, idx)
+                        selectCardForPointerAction(cardId, idx)
                         launchApp(a)
                     }
                     setOnLongClickListener {
-                        selectCardAndEnter(cardId, idx)
+                        selectCardForPointerAction(cardId, idx)
                         showMenu(a)
                         true
                     }
@@ -1597,11 +1643,11 @@ open class LauncherActivity : Activity() {
                     }
                 })
                 setOnClickListener {
-                    selectCardAndEnter(BentoCard.RUNNING, idx)
+                    selectCardForPointerAction(BentoCard.RUNNING, idx)
                     Bg.post { RecentsTasks.open(applicationContext, task) }
                 }
                 setOnLongClickListener {
-                    selectCardAndEnter(BentoCard.RUNNING, idx)
+                    selectCardForPointerAction(BentoCard.RUNNING, idx)
                     showTaskMenu(task)
                     true
                 }
@@ -1651,33 +1697,31 @@ open class LauncherActivity : Activity() {
         }
 
         fun updateRowStyles() {
+            val radii = PmdPrompts.radiiAll(dp(8).toFloat())
+            val strokePx = dp(2)
             rowViews.forEachIndexed { idx, tv ->
                 val item = items[idx]
                 val sel = idx == selectedIdx
-                val bg = when {
-                    item.danger && sel -> palette.base07Argb
-                    item.danger -> palette.base01Argb
-                    else -> palette.base02Argb
-                }
-                val fg = when {
-                    item.danger && sel -> palette.base00Argb
-                    item.danger -> palette.base06Argb
-                    sel -> palette.base06Argb
-                    else -> palette.base05Argb
-                }
-                val stroke = when {
-                    item.danger && sel -> palette.base00Argb
-                    item.danger -> palette.base07Argb
-                    sel -> palette.base06Argb
-                    else -> null
-                }
-                tv.setTextColor(fg)
+                val style = if (item.danger) PmdButtonStyle.DANGER else PmdButtonStyle.STANDARD
+                tv.setTextColor(
+                    PmdPrompts.buttonTextColor(
+                        pmd = palette,
+                        style = style,
+                        enabled = true,
+                        selected = false,
+                        focused = sel,
+                    ),
+                )
                 tv.typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, if (sel) 600 else 500)
-                tv.background = GradientDrawable().apply {
-                    setColor(bg)
-                    cornerRadius = dp(8).toFloat()
-                    if (stroke != null) setStroke(dp(2), stroke)
-                }
+                tv.background = PmdPrompts.buttonBackground(
+                    pmd = palette,
+                    style = style,
+                    radii = radii,
+                    strokePx = strokePx,
+                    enabled = true,
+                    selected = false,
+                    focused = sel,
+                )
             }
             val selView = rowViews.getOrNull(selectedIdx)
             if (selView != null && rowsScroll.height > 0) {
@@ -1900,7 +1944,7 @@ open class LauncherActivity : Activity() {
             },
         )
 
-        val footer = PromptRowBar(this, dp(6)).apply {
+        val footer = PromptRowBar(this, dp(4)).apply {
             setRowGravity(Gravity.CENTER)
             setPadding(dp(2), dp(10), dp(2), 0)
             layoutParams = LinearLayout.LayoutParams(
@@ -1908,7 +1952,6 @@ open class LauncherActivity : Activity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
             addPrompt(PmdPromptItem(PromptGlyph.DPAD, "Pick"), palette)
-            addDivider(palette)
             addPrompt(
                 PmdPromptItem(
                     glyph = PromptGlyph.B,
@@ -1916,6 +1959,7 @@ open class LauncherActivity : Activity() {
                     onClick = { dialog.dismiss() },
                 ),
                 palette,
+                startGapPx = dp(10),
             )
             addPrompt(
                 PmdPromptItem(
@@ -2134,7 +2178,7 @@ open class LauncherActivity : Activity() {
             setPadding(dp(10), dp(6), dp(10), dp(6))
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(34)).apply { marginEnd = dp(6) }
             setOnClickListener {
-                selectCardAndEnter(BentoCard.MEDIA, idx)
+                selectCardForPointerAction(BentoCard.MEDIA, idx)
                 mediaAct(toggle, action)
             }
         }

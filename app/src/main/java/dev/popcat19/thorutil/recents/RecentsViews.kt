@@ -102,7 +102,7 @@ internal class PmdVolumeSeekView(
 
         val activeColor = when {
             muted -> pmd.base07Argb
-            dragging -> pmd.base07Argb
+            dragging -> pmd.base06Argb
             else -> pmd.base06Argb
         }
         fillPaint.color = activeColor
@@ -219,13 +219,18 @@ internal object RecentsViews {
             shape = GradientDrawable.OVAL
             setColor(pmd.base02Argb)
         }
-        val pressed = GradientDrawable().apply {
+        val hovered = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(pmd.base02Argb)
             setStroke(strokePx, pmd.base05Argb)
         }
+        val pressed = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(pmd.base02Argb)
+        }
         val bg = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
+            addState(intArrayOf(android.R.attr.state_hovered), hovered)
             addState(intArrayOf(), normal)
         }
         return ImageButton(ctx).apply {
@@ -942,22 +947,15 @@ internal object RecentsViews {
     }
 
     fun styleRowSelection(ctx: Context, pmd: PmdPalette, holder: RecentsRowHolder, selected: Boolean) {
-        val radius = dp(ctx, 12).toFloat()
-        val strokePx = dp(ctx, 2)
-        val normal = GradientDrawable().apply {
-            setColor(pmd.base02Argb)
-            cornerRadius = radius
-            if (selected) setStroke(strokePx, pmd.base06Argb)
-        }
-        val pressed = GradientDrawable().apply {
-            setColor(pmd.base02Argb)
-            cornerRadius = radius
-            setStroke(strokePx, if (selected) pmd.base07Argb else pmd.base05Argb)
-        }
-        holder.root.background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressed)
-            addState(intArrayOf(), normal)
-        }
+        holder.root.background = PmdPrompts.buttonBackground(
+            pmd = pmd,
+            style = PmdButtonStyle.STANDARD,
+            radii = radiiAll(dp(ctx, 12).toFloat()),
+            strokePx = dp(ctx, 2),
+            enabled = true,
+            selected = false,
+            focused = selected,
+        )
         holder.title.setTextColor(if (selected) pmd.base06Argb else pmd.base05Argb)
         holder.title.typeface = PmdFonts.fredokaTypeface(ctx, if (selected) 600 else 500)
     }

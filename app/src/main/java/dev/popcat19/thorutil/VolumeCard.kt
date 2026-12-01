@@ -29,6 +29,7 @@ import dev.popcat19.thorutil.audio.AppAudioSnapshot
 import dev.popcat19.thorutil.audio.AppVolumeCodec
 import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.audio.AppVolumeStore
+import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
@@ -53,6 +54,7 @@ import kotlinx.coroutines.withContext
 fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
     val ctx = LocalContext.current
     val p = LocalPmdPalette.current
+    val cardRefocus = LocalPmdCardRefocus.current
     val scope = rememberCoroutineScope()
 
     var appVolEnabled by remember(epoch) { mutableStateOf(Prefs.appVolumeEnabled(ctx)) }
@@ -172,8 +174,8 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
         }
 
         SwitchRow(
-            title = "Back + Vol adjusts focused app",
-            subtitle = "10% steps on the active screen's app (requires AYN combos service)",
+            title = "Back + Vol / D-pad adjusts focused app",
+            subtitle = "10% steps on the active screen's app, or the highlighted app in Recents",
             checked = backVolBind,
             enabled = appVolEnabled,
         ) { on ->
@@ -203,6 +205,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
                     onReset = {
                         AppVolumeController.resetPackage(ctx, snap.pkg)
                         audioTick++
+                        cardRefocus?.invoke()
                     },
                 )
             }
@@ -338,15 +341,18 @@ private fun AppVolumeRow(
                 )
             }
         }
-        PmdFlatSlider(
+        NumberSetting(
+            label = "Level",
             value = effective.toFloat(),
             range = 0f..100f,
             step = 5f,
+            decimals = 0,
+            unit = "%",
             enabled = enabled,
-            onValueChange = { raw ->
-                val snapped = AppVolumeCodec.snapPercent(raw, step = 5)
-                if (snapped != effective) onPercentChange(snapped)
-            },
-        )
+            slider = true,
+        ) { raw ->
+            val snapped = AppVolumeCodec.snapPercent(raw, step = 5)
+            if (snapped != effective) onPercentChange(snapped)
+        }
     }
 }

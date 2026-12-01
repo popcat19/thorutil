@@ -105,6 +105,12 @@ object RecentsOverlay {
     @Volatile
     private var lastAppCtx: Context? = null
 
+    @Volatile
+    private var backModifierHeld = false
+
+    @Volatile
+    private var backModifierConsumed = false
+
     // Main-thread only state.
     private var appCtx: Context? = null
     private var wm: WindowManager? = null
@@ -319,6 +325,28 @@ object RecentsOverlay {
         }
     }
 
+    fun stepSelectedVolume(ctx: Context, deltaSteps: Int) {
+        if (!openFlag || !appVolumeOn) return
+        val app = ctx.applicationContext
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            stepSelectedVolumeOnMain(app, deltaSteps)
+        } else {
+            main.post { if (openFlag && appVolumeOn) stepSelectedVolumeOnMain(app, deltaSteps) }
+        }
+    }
+
+    fun setBackModifierHeld(held: Boolean) {
+        backModifierHeld = held
+        if (held) backModifierConsumed = false
+    }
+
+    fun consumeBackModifierUsed(): Boolean {
+        val used = backModifierConsumed
+        backModifierConsumed = false
+        backModifierHeld = false
+        return used
+    }
+
     fun onKeyUp(code: Int) {
         main.post {
             if (code == keyRepeatCode) stopKeyRepeat()
@@ -444,17 +472,26 @@ object RecentsOverlay {
             stopMotionRepeat()
             motionDir = newDir
             if (newDir != NavDir.NONE) cancelClearConfirm()
+            val modVol = backModifierHeld && appVolumeOn && shownItems.isNotEmpty()
             when (newDir) {
-                NavDir.UP -> {
+                NavDir.UP -> if (modVol) {
+                    backModifierConsumed = true
+                    stepSelectedVolumeOnMain(ctx, 1)
+                    startMotionVolRepeat(ctx, NavDir.UP, 1)
+                } else {
                     moveSelection(-1, wrap = true, instantScroll = false)
                     startMotionRepeat(NavDir.UP, -1)
                 }
-                NavDir.DOWN -> {
+                NavDir.DOWN -> if (modVol) {
+                    backModifierConsumed = true
+                    stepSelectedVolumeOnMain(ctx, -1)
+                    startMotionVolRepeat(ctx, NavDir.DOWN, -1)
+                } else {
                     moveSelection(1, wrap = true, instantScroll = false)
                     startMotionRepeat(NavDir.DOWN, 1)
                 }
-                NavDir.LEFT -> if (!imeActive) stepTab(-1)
-                NavDir.RIGHT -> if (!imeActive) stepTab(1)
+                NavDir.LEFT -> if (!imeActive && !modVol) stepTab(-1)
+                NavDir.RIGHT -> if (!imeActive && !modVol) stepTab(1)
                 NavDir.NONE -> Unit
             }
         }
@@ -832,6 +869,19 @@ object RecentsOverlay {
                 if (!openFlag || motionDir != dir) return stopMotionRepeat()
                 moveSelection(delta, wrap = false, instantScroll = true)
                 main.postDelayed(this, REPEAT_MS)
+            }
+        }
+        motionRepeatTask = r
+        main.postDelayed(r, REPEAT_DELAY_MS)
+    }
+
+    private fun startMotionVolRepeat(ctx: Context, dir: NavDir, delta: Int) {
+        stopMotionRepeat()
+        val r = object : Runnable {
+            override fun run() {
+                if (!openFlag || motionDir != dir || !backModifierHeld) return stopMotionRepeat()
+                stepSelectedVolumeOnMain(ctx, delta)
+                main.postDelayed(this, 110L)
             }
         }
         motionRepeatTask = r
@@ -1453,6 +1503,8 @@ object RecentsOverlay {
         r2DigitalDown = false
         r2AnalogDown = false
         r2LastFireAt = 0L
+        backModifierHeld = false
+        backModifierConsumed = false
         imeActive = false
         imeWasVisible = false
         imeBottomInset = 0

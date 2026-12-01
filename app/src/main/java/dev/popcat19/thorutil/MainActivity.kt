@@ -94,8 +94,8 @@ import dev.popcat19.thorutil.pmd.PmdCardFocus
 import dev.popcat19.thorutil.pmd.PmdCollapsedCardBody
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdPromptBar
 import dev.popcat19.thorutil.pmd.PmdPromptChip
-import dev.popcat19.thorutil.pmd.PmdPromptDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdQuickActionRegistry
 import dev.popcat19.thorutil.pmd.PmdScroll
@@ -1162,34 +1162,10 @@ private fun SettingsBentoScreen(
         }
         }
 
-        // Unified bottom glyph bar: shell mode + focused card actions (tonal X/Y/START) + global navigation.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(PmdDimen.radius0xl))
-                .background(p.base01)
-                .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-            ) {
-                PmdBadge(
-                    text = if (navLevel == SettingsNavLevel.CARDS) "CARDS" else "INSIDE",
-                    surface = false,
-                    accent = if (navLevel == SettingsNavLevel.INSIDE) p.base07 else p.base06,
-                )
-                Text(
-                    text = selectedCard.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = p.base06,
-                    maxLines = 1,
-                )
+        // Unified bottom glyph bar: focused card title + nav/quick actions + right-aligned global navigation.
+        PmdPromptBar(
+            focusTitle = selectedCard.title,
+            focusedNav = {
                 if (navLevel == SettingsNavLevel.CARDS) {
                     PmdPromptChip(
                         glyph = PromptGlyph.A,
@@ -1207,26 +1183,9 @@ private fun SettingsBentoScreen(
                         onClick = onBackAction,
                     )
                 }
-                if (focusedQuickActions.isNotEmpty()) {
-                    PmdPromptDivider()
-                    focusedQuickActions.forEach { act ->
-                        PmdPromptChip(
-                            glyph = act.glyph,
-                            label = act.label,
-                            enabled = act.enabled,
-                            style = act.style,
-                            onClick = act.onTrigger,
-                        )
-                    }
-                }
-            }
-
-            PmdPromptDivider(height = 20.dp)
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-            ) {
+            },
+            focusedActions = focusedQuickActions,
+            global = {
                 PmdPromptChip(
                     glyph = PromptGlyph.L1R1,
                     label = "Pane",
@@ -1240,8 +1199,8 @@ private fun SettingsBentoScreen(
                         showChangelog = true
                     },
                 )
-            }
-        }
+            },
+        )
     }
 
     if (showChangelog) {

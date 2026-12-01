@@ -3,6 +3,7 @@ package dev.popcat19.thorutil.pmd
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -11,12 +12,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +39,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -252,17 +255,63 @@ fun PmdPromptChip(
     }
 }
 
+// Shared Compose bottom glyph bar (twin of View PmdPromptFooterBar).
+// Relies on spacing and left/right alignment instead of vertical separator bars or redundant mode badges.
 @Composable
-fun PmdPromptDivider(
-    height: Dp = 18.dp,
+fun PmdPromptBar(
+    focusTitle: String? = null,
+    focusedNav: @Composable RowScope.() -> Unit,
+    focusedActions: List<PmdQuickAction> = emptyList(),
+    global: (@Composable RowScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPmdPalette.current
-    Box(
+    Row(
         modifier = modifier
-            .width(PmdDimen.stroke0xs)
-            .height(height)
-            .clip(CircleShape)
-            .background(p.base02, CircleShape),
-    )
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PmdDimen.radius0xl))
+            .background(p.base01)
+            .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+        ) {
+            if (!focusTitle.isNullOrBlank()) {
+                Text(
+                    text = focusTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = p.base06,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = PmdDimen.space0sm),
+                )
+                Spacer(Modifier.width(PmdDimen.space0sm))
+            }
+            focusedNav()
+            if (focusedActions.isNotEmpty()) {
+                Spacer(Modifier.width(PmdDimen.space0sm))
+                focusedActions.forEach { act ->
+                    PmdPromptChip(
+                        glyph = act.glyph,
+                        label = act.label,
+                        enabled = act.enabled,
+                        style = act.style,
+                        onClick = act.onTrigger,
+                    )
+                }
+            }
+        }
+        if (global != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                content = global,
+            )
+        }
+    }
 }

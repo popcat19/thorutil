@@ -48,8 +48,106 @@ data class PmdGlyphArgb(
     val fg: Int,
 )
 
-// Single canonical PMD button state truth table shared by Compose (PmdButton, PmdIconButton,
-// PmdPromptChip) and Android Views (PmdPrompts, LauncherActivity, RecentsViews).
+// Pure PMD state token resolvers shared across Compose, Android Views, and fuzz invariance tests.
+data class PmdToggleArgb(
+    val fill: Int,
+    val ring: Int?,
+)
+
+fun resolvePmdToggleArgb(
+    p: PmdPalette,
+    checked: Boolean,
+    enabled: Boolean,
+    hovered: Boolean,
+    focused: Boolean,
+    pressed: Boolean,
+): PmdToggleArgb {
+    val fill = when {
+        !enabled && checked -> p.base03Argb
+        !enabled -> p.base00Argb
+        checked && pressed -> p.base06Argb
+        checked && focused -> p.base07Argb
+        checked && hovered -> p.base05Argb
+        checked -> p.base06Argb
+        pressed -> p.base02Argb
+        focused -> p.base00Argb
+        hovered -> p.base02Argb
+        else -> p.base00Argb
+    }
+    val ring: Int? = when {
+        !enabled && !checked -> p.base03Argb
+        !enabled || pressed || checked -> null
+        focused -> p.base07Argb
+        hovered -> p.base06Argb
+        else -> p.base05Argb
+    }
+    return PmdToggleArgb(fill, ring)
+}
+
+data class PmdSliderArgb(
+    val active: Int,
+    val rowRing: Int?,
+)
+
+fun resolvePmdSliderArgb(
+    p: PmdPalette,
+    enabled: Boolean,
+    hovered: Boolean,
+    focused: Boolean,
+    adjusting: Boolean,
+    dragging: Boolean,
+): PmdSliderArgb {
+    val active = when {
+        !enabled -> p.base03Argb
+        dragging -> p.base06Argb
+        focused || adjusting -> p.base07Argb
+        hovered -> p.base05Argb
+        else -> p.base06Argb
+    }
+    val rowRing: Int? = when {
+        !enabled || dragging -> null
+        adjusting && focused -> p.base07Argb
+        focused -> p.base06Argb
+        else -> null
+    }
+    return PmdSliderArgb(active, rowRing)
+}
+
+data class PmdInputArgb(
+    val bg: Int,
+    val fg: Int,
+    val border: Int?,
+)
+
+fun resolvePmdInputArgb(
+    p: PmdPalette,
+    enabled: Boolean,
+    isError: Boolean,
+    editing: Boolean,
+    hovered: Boolean,
+    focused: Boolean,
+    pressed: Boolean,
+): PmdInputArgb {
+    val border: Int? = when {
+        !enabled -> p.base03Argb
+        isError -> p.base07Argb
+        pressed -> null
+        editing -> p.base07Argb
+        focused -> p.base06Argb
+        hovered -> p.base05Argb
+        else -> p.base02Argb
+    }
+    return PmdInputArgb(
+        bg = p.base00Argb,
+        fg = if (enabled) p.base05Argb else p.base03Argb,
+        border = border,
+    )
+}
+
+// Single canonical PMD button/chip/menu-option/trigger state truth table shared by Compose
+// (PmdButton, PmdIconButton, PmdPromptChip, PmdSegmentedRow, PmdListRow) and Android Views
+// (PmdPrompts, LauncherActivity, RecentsViews).
+// Held press (pressed=true) wins over hover, focus, and open states ("unfocus when held").
 // Danger rest: base01/base06 + 2dp base07; hover/focus/selected invert to borderless base07/base00;
 // press resolves to base06/base00. Selected/CTA follow the borderless bright-accent pattern.
 fun resolvePmdButtonArgb(
@@ -60,9 +158,10 @@ fun resolvePmdButtonArgb(
     hovered: Boolean,
     focused: Boolean,
     pressed: Boolean,
+    open: Boolean = false,
 ): PmdButtonArgb {
     val isBright = style == PmdButtonStyle.CTA || (style != PmdButtonStyle.DANGER && selected)
-    val dangerActive = style == PmdButtonStyle.DANGER && (selected || pressed || hovered || focused)
+    val dangerActive = style == PmdButtonStyle.DANGER && (selected || pressed || hovered || focused || open)
     val bg = when {
         !enabled && selected -> p.base03Argb
         !enabled -> p.base00Argb
@@ -70,7 +169,7 @@ fun resolvePmdButtonArgb(
         dangerActive -> p.base07Argb
         style == PmdButtonStyle.DANGER -> p.base01Argb
         isBright && pressed -> p.base06Argb
-        isBright && focused -> p.base07Argb
+        isBright && (focused || open) -> p.base07Argb
         isBright && hovered -> p.base05Argb
         isBright -> p.base06Argb
         style == PmdButtonStyle.STEP_DOWN -> p.base01Argb
@@ -90,7 +189,7 @@ fun resolvePmdButtonArgb(
         style == PmdButtonStyle.DANGER && dangerActive -> null
         style == PmdButtonStyle.DANGER -> p.base07Argb
         isBright || pressed -> null
-        focused -> p.base06Argb
+        focused || open -> p.base06Argb
         hovered -> p.base05Argb
         else -> null
     }
@@ -130,6 +229,7 @@ fun resolvePmdPromptGlyphArgb(
         inverted -> p.base00Argb
         dangerRest -> p.base07Argb
         face -> p.base06Argb
+        surface?.bg == p.base01Argb -> p.base00Argb
         else -> p.base01Argb
     }
     val fg = when {
@@ -193,26 +293,28 @@ object PmdPrompts {
         strokePx: Int,
         enabled: Boolean = true,
         selected: Boolean = false,
+        focused: Boolean = false,
+        open: Boolean = false,
     ): Drawable {
         if (!enabled) {
             return drawableFor(
-                resolvePmdButtonArgb(pmd, style, enabled = false, selected = selected, hovered = false, focused = false, pressed = false),
+                resolvePmdButtonArgb(pmd, style, enabled = false, selected = selected, hovered = false, focused = false, pressed = false, open = open),
                 radii,
                 strokePx,
             )
         }
         val pressed = drawableFor(
-            resolvePmdButtonArgb(pmd, style, enabled = true, selected = selected, hovered = false, focused = false, pressed = true),
+            resolvePmdButtonArgb(pmd, style, enabled = true, selected = selected, hovered = false, focused = focused, pressed = true, open = open),
             radii,
             strokePx,
         )
         val hovered = drawableFor(
-            resolvePmdButtonArgb(pmd, style, enabled = true, selected = selected, hovered = true, focused = false, pressed = false),
+            resolvePmdButtonArgb(pmd, style, enabled = true, selected = selected, hovered = true, focused = focused, pressed = false, open = open),
             radii,
             strokePx,
         )
         val rest = drawableFor(
-            resolvePmdButtonArgb(pmd, style, enabled = true, selected = selected, hovered = false, focused = false, pressed = false),
+            resolvePmdButtonArgb(pmd, style, enabled = true, selected = selected, hovered = false, focused = focused, pressed = false, open = open),
             radii,
             strokePx,
         )
@@ -228,11 +330,13 @@ object PmdPrompts {
         style: PmdButtonStyle,
         enabled: Boolean = true,
         selected: Boolean = false,
+        focused: Boolean = false,
+        open: Boolean = false,
     ): ColorStateList {
-        val rest = resolvePmdButtonArgb(pmd, style, enabled, selected, hovered = false, focused = false, pressed = false).fg
+        val rest = resolvePmdButtonArgb(pmd, style, enabled, selected, hovered = false, focused = focused, pressed = false, open = open).fg
         if (!enabled) return ColorStateList.valueOf(rest)
-        val pressed = resolvePmdButtonArgb(pmd, style, true, selected, hovered = false, focused = false, pressed = true).fg
-        val hovered = resolvePmdButtonArgb(pmd, style, true, selected, hovered = true, focused = false, pressed = false).fg
+        val pressed = resolvePmdButtonArgb(pmd, style, true, selected, hovered = false, focused = focused, pressed = true, open = open).fg
+        val hovered = resolvePmdButtonArgb(pmd, style, true, selected, hovered = true, focused = focused, pressed = false, open = open).fg
         return ColorStateList(
             arrayOf(
                 intArrayOf(android.R.attr.state_pressed),
@@ -478,47 +582,18 @@ class PromptRowBar(
     fun addPrompt(item: PmdPromptItem, pmd: PmdPalette, startGapPx: Int = hGapPx) {
         addPromptView(PmdPrompts.buildPromptChip(context, item, pmd), startGapPx)
     }
-
-    fun addDivider(pmd: PmdPalette, heightDp: Int = 18) {
-        val gap = PmdPrompts.dp(context, 4)
-        val sep = PmdPrompts.buildSeparator(
-            ctx = context,
-            palette = pmd,
-            vertical = true,
-            thicknessDp = 2,
-            lengthPx = PmdPrompts.dp(context, heightDp),
-        )
-        (sep.layoutParams as LinearLayout.LayoutParams).apply {
-            marginStart = gap
-            marginEnd = gap
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        row.addView(sep)
-    }
 }
 
-// Reusable two-zone PMD bottom glyph bar (scrollable focused actions | divider | pinned global actions)
+// Reusable two-zone PMD bottom glyph bar (scrollable focused zone | right-aligned global zone)
 // shared by Home (LauncherActivity) and Recents (RecentsOverlay).
+// Spacing + alignment separate zones cleanly without redundant vertical divider bars.
 class PmdPromptFooterBar(
     ctx: Context,
     pmd: PmdPalette,
     private val cardSurface: Boolean,
 ) : LinearLayout(ctx) {
-    private val focusedRow = PromptRowBar(ctx, PmdPrompts.dp(ctx, 6)).apply {
+    private val focusedRow = PromptRowBar(ctx, PmdPrompts.dp(ctx, 4)).apply {
         layoutParams = LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-    }
-    private val divider = PmdPrompts.buildSeparator(
-        ctx = ctx,
-        palette = pmd,
-        vertical = true,
-        thicknessDp = 2,
-        lengthPx = PmdPrompts.dp(ctx, 20),
-    ).apply {
-        (layoutParams as LayoutParams).apply {
-            marginStart = PmdPrompts.dp(ctx, 8)
-            marginEnd = PmdPrompts.dp(ctx, 8)
-            gravity = Gravity.CENTER_VERTICAL
-        }
     }
     private val globalRow = LinearLayout(ctx).apply {
         orientation = HORIZONTAL
@@ -526,6 +601,10 @@ class PmdPromptFooterBar(
         isFocusable = false
         isFocusableInTouchMode = false
         defaultFocusHighlightEnabled = false
+        layoutParams = LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = PmdPrompts.dp(ctx, 12) }
     }
 
     init {
@@ -543,7 +622,6 @@ class PmdPromptFooterBar(
             )
         }
         addView(focusedRow)
-        addView(divider)
         addView(globalRow)
         applyTheme(pmd)
     }
@@ -555,45 +633,53 @@ class PmdPromptFooterBar(
                 radii = PmdPrompts.radiiAll(PmdPrompts.dp(context, 16).toFloat()),
             )
         }
-        divider.background = GradientDrawable().apply {
-            setColor(pmd.base02Argb)
-            cornerRadius = PmdPrompts.dp(context, 2).toFloat()
-        }
     }
 
     fun render(
         pmd: PmdPalette,
-        leadingViews: List<View> = emptyList(),
+        focusTitle: String? = null,
         focusedNav: List<PmdPromptItem> = emptyList(),
         focusedActions: List<PmdPromptItem> = emptyList(),
         global: List<PmdPromptItem> = emptyList(),
     ) {
         focusedRow.clearPrompts()
-        leadingViews.forEachIndexed { idx, v ->
-            focusedRow.addPromptView(v, startGapPx = if (idx == 0) 0 else PmdPrompts.dp(context, 6))
+        val groupGap = PmdPrompts.dp(context, 10)
+        val itemGap = PmdPrompts.dp(context, 4)
+
+        if (!focusTitle.isNullOrBlank()) {
+            focusedRow.addPromptView(
+                TextView(context).apply {
+                    text = focusTitle
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = PmdFonts.fredokaTypeface(context, 600)
+                    setTextColor(pmd.base06Argb)
+                    maxLines = 1
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    defaultFocusHighlightEnabled = false
+                    setPadding(PmdPrompts.dp(context, 4), PmdPrompts.dp(context, 4), PmdPrompts.dp(context, 4), PmdPrompts.dp(context, 4))
+                },
+                startGapPx = 0,
+            )
         }
-        for (item in focusedNav) {
-            focusedRow.addPrompt(item, pmd)
+        focusedNav.forEachIndexed { idx, item ->
+            focusedRow.addPrompt(item, pmd, startGapPx = if (idx == 0 && !focusTitle.isNullOrBlank()) groupGap else itemGap)
         }
-        if (focusedNav.isNotEmpty() && focusedActions.isNotEmpty()) {
-            focusedRow.addDivider(pmd)
-        }
-        for (item in focusedActions) {
-            focusedRow.addPrompt(item, pmd)
+        focusedActions.forEachIndexed { idx, item ->
+            val gap = if (idx == 0 && (focusedNav.isNotEmpty() || !focusTitle.isNullOrBlank())) groupGap else itemGap
+            focusedRow.addPrompt(item, pmd, startGapPx = gap)
         }
 
         val showGlobal = global.isNotEmpty()
-        divider.visibility = if (showGlobal) View.VISIBLE else View.GONE
         globalRow.visibility = if (showGlobal) View.VISIBLE else View.GONE
         globalRow.removeAllViews()
-        val gap = PmdPrompts.dp(context, 6)
         global.forEachIndexed { idx, item ->
             val chip = PmdPrompts.buildPromptChip(context, item, pmd)
             if (idx > 0) {
                 chip.layoutParams = LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { marginStart = gap }
+                ).apply { marginStart = itemGap }
             }
             globalRow.addView(chip)
         }
