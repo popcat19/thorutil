@@ -71,6 +71,7 @@ object PipFix {
     private var lastMovedAt = 0L
 
     // Main-thread only overlay state.
+    private var overlayWm: WindowManager? = null
     private var overlayView: FrameLayout? = null
     private var controlsView: FrameLayout? = null
     private var shownRootId = -1
@@ -220,7 +221,7 @@ object PipFix {
             if (shownBounds != pip.bounds) {
                 shownBounds = Rect(pip.bounds)
                 runCatching {
-                    existing.context.getSystemService(WindowManager::class.java)
+                    (overlayWm ?: existing.context.getSystemService(WindowManager::class.java))
                         .updateViewLayout(existing, layoutParams(pip.bounds))
                 }
             }
@@ -229,8 +230,9 @@ object PipFix {
 
         val display = ctx.getSystemService(DisplayManager::class.java)
             .getDisplay(Rotation.BOTTOM_DISPLAY) ?: return
-        val wctx = ctx.createDisplayContext(display)
+        val rawWctx = ctx.createDisplayContext(display)
             .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+        val wctx = dev.popcat19.thorutil.pmd.PmdDisplayScale.wrapContext(rawWctx)
         val dm = wctx.resources.displayMetrics.density
         fun dp(v: Int) = (v * dm).toInt()
 
@@ -345,8 +347,10 @@ object PipFix {
             }
         }
 
+        val wm = rawWctx.getSystemService(WindowManager::class.java)
         runCatching {
-            wctx.getSystemService(WindowManager::class.java).addView(root, layoutParams(pip.bounds))
+            wm.addView(root, layoutParams(pip.bounds))
+            overlayWm = wm
             overlayView = root
             controlsView = controls
             shownRootId = pip.rootId
@@ -367,12 +371,14 @@ object PipFix {
     private fun removeOverlay() {
         main.removeCallbacks(hideControls)
         val v = overlayView ?: return
+        val wm = overlayWm
+        overlayWm = null
         overlayView = null
         controlsView = null
         shownRootId = -1
         shownBounds = null
         shownComponent = ""
-        runCatching { v.context.getSystemService(WindowManager::class.java).removeView(v) }
+        runCatching { (wm ?: v.context.getSystemService(WindowManager::class.java)).removeView(v) }
     }
 
     private fun togglePlayPause(ctx: Context) {

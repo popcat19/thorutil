@@ -273,7 +273,7 @@ fun PmdPromptBar(
             .background(p.base01)
             .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
+        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
     ) {
         Row(
             modifier = Modifier

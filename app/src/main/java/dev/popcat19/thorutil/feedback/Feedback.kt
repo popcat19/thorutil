@@ -15,6 +15,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.R
+import dev.popcat19.thorutil.pmd.PmdDisplayScale
 
 enum class FeedbackType(val key: String, val label: String) {
     MOUSE("mouse", "Mouse mode"),
@@ -82,7 +83,8 @@ object Feedback {
         val type = if (svc != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val d = app.getSystemService(DisplayManager::class.java).getDisplay(display) ?: return
-        val dc = base.createDisplayContext(d).createWindowContext(type, null)
+        val rawDc = base.createDisplayContext(d).createWindowContext(type, null)
+        val dc = PmdDisplayScale.wrapContext(rawDc)
         val dp = dc.resources.displayMetrics.density
         val v = TextView(dc).apply {
             this.text = text
@@ -104,7 +106,7 @@ object Feedback {
             windowAnimations = android.R.style.Animation_Toast
             title = "ThorUtil toast"
         }
-        val wm = dc.getSystemService(WindowManager::class.java)
+        val wm = rawDc.getSystemService(WindowManager::class.java)
         runCatching { wm.addView(v, lp) }.onSuccess {
             last = ActiveToast(wm, v, display)
             main.postDelayed(hide, 1500)

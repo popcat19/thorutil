@@ -48,6 +48,7 @@ import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdColor
+import dev.popcat19.thorutil.pmd.PmdDisplayScale
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdPromptFooterBar
@@ -204,7 +205,13 @@ open class LauncherActivity : Activity() {
 
     private fun hasSearchQuery(): Boolean = ::search.isInitialized && search.text.isNotEmpty()
 
-    private fun dp(v: Int) = PmdPrompts.dp(this, v)
+    private lateinit var uiCtx: android.content.Context
+
+    private fun refreshUiContext() {
+        uiCtx = PmdDisplayScale.wrapContext(this)
+    }
+
+    private fun dp(v: Int) = PmdPrompts.dp(uiCtx, v)
 
     private fun favCols(): Int = if (display == AynActions.BOTTOM) 3 else 4
 
@@ -278,7 +285,7 @@ open class LauncherActivity : Activity() {
         }
     }
 
-    private fun sectionLabel(title: String): TextView = TextView(this).apply {
+    private fun sectionLabel(title: String): TextView = TextView(uiCtx).apply {
         text = title.uppercase()
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         setTextColor(pmd.base04Argb)
@@ -288,7 +295,7 @@ open class LauncherActivity : Activity() {
         setPadding(dp(2), 0, 0, dp(6))
     }
 
-    private fun bentoCard(bottomMarginDp: Int = 0, passive: Boolean = false): LinearLayout = LinearLayout(this).apply {
+    private fun bentoCard(bottomMarginDp: Int = 0, passive: Boolean = false): LinearLayout = LinearLayout(uiCtx).apply {
         orientation = LinearLayout.VERTICAL
         background = if (passive) passiveCardBg() else cardBg()
         noFocus()
@@ -302,7 +309,7 @@ open class LauncherActivity : Activity() {
     }
 
     private fun computeColumnMetrics(): Triple<Int, Int, Int> {
-        val dm = resources.displayMetrics
+        val dm = uiCtx.resources.displayMetrics
         val padH = dp(16)
         val availW = (dm.widthPixels - padH * 2).coerceAtLeast(dp(360))
         val availDp = availW / dm.density
@@ -314,9 +321,9 @@ open class LauncherActivity : Activity() {
         val rightColW: Int
         when {
             availDp >= 960f -> {
-                leftColW = dp(296)
-                midColW = dp(344)
-                rightColW = (availW - leftColW - midColW - colGap * 2).coerceAtLeast(dp(408))
+                leftColW = dp(292)
+                midColW = dp(340)
+                rightColW = (availW - leftColW - midColW - colGap * 2).coerceAtLeast(dp(384))
             }
             availDp >= 600f -> {
                 leftColW = dp(296)
@@ -339,12 +346,16 @@ open class LauncherActivity : Activity() {
         @Suppress("DEPRECATION")
         display = windowManager.defaultDisplay.displayId
         pmd = PmdColor.resolve(this)
+        buildLayout()
+    }
 
+    private fun buildLayout() {
+        refreshUiContext()
         val padH = dp(16)
         val colGap = dp(COL_GAP_DP)
         val (leftColW, midColW, rightColW) = computeColumnMetrics()
 
-        rootView = LinearLayout(this).apply {
+        rootView = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(pmd.base00Argb)
             setPadding(padH, dp(12), padH, dp(8))
@@ -354,11 +365,11 @@ open class LauncherActivity : Activity() {
         }
 
         // Column 0: Clock + Media + Running Tasks.
-        val leftInner = LinearLayout(this).apply {
+        val leftInner = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
-        clockTime = TextClock(this).apply {
+        clockTime = TextClock(uiCtx).apply {
             format12Hour = "h:mm"
             format24Hour = "H:mm"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
@@ -366,7 +377,7 @@ open class LauncherActivity : Activity() {
             setTextColor(pmd.base06Argb)
             noFocus()
         }
-        clockDate = TextClock(this).apply {
+        clockDate = TextClock(uiCtx).apply {
             format12Hour = "EEEE, MMM d"
             format24Hour = "EEEE, MMM d"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -388,7 +399,7 @@ open class LauncherActivity : Activity() {
         leftInner.addView(clockCard)
 
         mediaHeader = sectionLabel("Media")
-        mediaTitle = TextView(this).apply {
+        mediaTitle = TextView(uiCtx).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -427,7 +438,7 @@ open class LauncherActivity : Activity() {
         leftInner.addView(mediaCard)
 
         tasksHeader = sectionLabel("Running")
-        tasksList = LinearLayout(this).apply {
+        tasksList = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
@@ -445,7 +456,7 @@ open class LauncherActivity : Activity() {
         }
         leftInner.addView(tasksCard)
 
-        leftPane = ScrollView(this).apply {
+        leftPane = ScrollView(uiCtx).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             noFocus()
@@ -456,12 +467,12 @@ open class LauncherActivity : Activity() {
         }
 
         // Column 1: Favorites + Frequent bento cards.
-        val midInner = LinearLayout(this).apply {
+        val midInner = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
         favHeader = sectionLabel("Favorites")
-        favGrid = LinearLayout(this).apply {
+        favGrid = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
@@ -474,7 +485,7 @@ open class LauncherActivity : Activity() {
         midInner.addView(favCard)
 
         freqHeader = sectionLabel("Frequent")
-        freqGrid = LinearLayout(this).apply {
+        freqGrid = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
@@ -486,7 +497,7 @@ open class LauncherActivity : Activity() {
         }
         midInner.addView(freqCard)
 
-        midPane = ScrollView(this).apply {
+        midPane = ScrollView(uiCtx).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             noFocus()
@@ -501,7 +512,7 @@ open class LauncherActivity : Activity() {
             setOnClickListener { toggleCardEntry(BentoCard.ALL_APPS) }
             layoutParams = LinearLayout.LayoutParams(rightColW, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        searchBox = LinearLayout(this).apply {
+        searchBox = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             noFocus()
@@ -516,7 +527,7 @@ open class LauncherActivity : Activity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { bottomMargin = dp(10) }
         }
-        searchPrompt = TextView(this).apply {
+        searchPrompt = TextView(uiCtx).apply {
             text = ">"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(pmd.base06Argb)
@@ -528,7 +539,7 @@ open class LauncherActivity : Activity() {
             ).apply { marginEnd = dp(7) }
         }
         searchBox.addView(searchPrompt)
-        search = object : EditText(this) {
+        search = object : EditText(uiCtx) {
             private var consumedBackDown = false
 
             override fun onKeyPreIme(keyCode: Int, event: KeyEvent?): Boolean {
@@ -599,7 +610,7 @@ open class LauncherActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         searchBox.addView(search)
-        searchClearBtn = ImageButton(this).apply {
+        searchClearBtn = ImageButton(uiCtx).apply {
             setImageResource(R.drawable.ic_pip_close)
             imageTintList = ColorStateList.valueOf(pmd.base05Argb)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -625,11 +636,11 @@ open class LauncherActivity : Activity() {
         appsHeader = sectionLabel("All apps")
         rightCard.addView(appsHeader)
 
-        appsGrid = LinearLayout(this).apply {
+        appsGrid = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
-        appsScroll = ScrollView(this).apply {
+        appsScroll = ScrollView(uiCtx).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             noFocus()
@@ -645,14 +656,14 @@ open class LauncherActivity : Activity() {
         }
         rightCard.addView(appsScroll)
 
-        val strip = LinearLayout(this).apply {
+        val strip = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             noFocus()
             addView(leftPane)
             addView(midPane)
             addView(rightCard)
         }
-        stripScroll = HorizontalScrollView(this).apply {
+        stripScroll = HorizontalScrollView(uiCtx).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isFillViewport = true
@@ -662,7 +673,7 @@ open class LauncherActivity : Activity() {
         }
         rootView.addView(stripScroll)
 
-        footerBar = PmdPromptFooterBar(this, pmd, cardSurface = true).apply {
+        footerBar = PmdPromptFooterBar(uiCtx, pmd, cardSurface = true).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -707,6 +718,37 @@ open class LauncherActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val prevDpi = uiCtx.resources.displayMetrics.densityDpi
+        refreshUiContext()
+        val nextDpi = uiCtx.resources.displayMetrics.densityDpi
+        if (prevDpi != nextDpi) {
+            val savedQuery = search.text?.toString().orEmpty()
+            val wasIme = imeActive
+            buildLayout()
+            if (savedQuery.isNotEmpty()) {
+                search.setText(savedQuery)
+                search.setSelection(savedQuery.length)
+            }
+            if (wasIme) imeActive = false
+            renderTasks(visibleTasks)
+            if (all.isNotEmpty()) applyFilter()
+            mediaRefresh()
+            updateSelectionVisuals(scrollToActive = false)
+            stripScroll.post { scrollColumnIntoView() }
+            DiagLog.log(
+                "home",
+                DiagDomain.LAYOUT,
+                "config_rebuild",
+                mapOf(
+                    "disp" to display,
+                    "wDp" to newConfig.screenWidthDp,
+                    "hDp" to newConfig.screenHeightDp,
+                    "dpi" to "$prevDpi->$nextDpi",
+                    "card" to selectedCard.name,
+                ),
+            )
+            return
+        }
         val (leftColW, midColW, rightColW) = computeColumnMetrics()
         DiagLog.log(
             "home",
@@ -1414,7 +1456,7 @@ open class LauncherActivity : Activity() {
         if (shown.isEmpty()) {
             appsCells = emptyList()
             appsRows = emptyList()
-            appsGrid.addView(TextView(this).apply {
+            appsGrid.addView(TextView(uiCtx).apply {
                 text = if (query.isNotBlank()) "No apps matching \"$query\"" else "No apps"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
@@ -1430,7 +1472,7 @@ open class LauncherActivity : Activity() {
         val builtCells = ArrayList<View>(shown.size)
         val builtRows = ArrayList<View>(rowsCount)
         for (r in 0 until rowsCount) {
-            val row = LinearLayout(this).apply {
+            val row = LinearLayout(uiCtx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 noFocus()
                 layoutParams = LinearLayout.LayoutParams(
@@ -1444,14 +1486,14 @@ open class LauncherActivity : Activity() {
                 val idx = r * cols + c
                 val a = shown.getOrNull(idx)
                 if (a == null) {
-                    row.addView(View(this).apply {
+                    row.addView(View(uiCtx).apply {
                         noFocus()
                         layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
                     })
                     continue
                 }
                 val match = if (query.isNotBlank()) LauncherApps.matchApp(a.label, a.pkg, query) else null
-                val cell = LinearLayout(this).apply {
+                val cell = LinearLayout(uiCtx).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     noFocus()
@@ -1514,7 +1556,7 @@ open class LauncherActivity : Activity() {
         val cells = ArrayList<View>(apps.size)
         val rows = (apps.size + cols - 1) / cols
         for (r in 0 until rows) {
-            val row = LinearLayout(this).apply {
+            val row = LinearLayout(uiCtx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 noFocus()
                 layoutParams = LinearLayout.LayoutParams(
@@ -1528,13 +1570,13 @@ open class LauncherActivity : Activity() {
                 val idx = r * cols + c
                 val a = apps.getOrNull(idx)
                 if (a == null) {
-                    row.addView(View(this).apply {
+                    row.addView(View(uiCtx).apply {
                         noFocus()
                         layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
                     })
                     continue
                 }
-                val cell = LinearLayout(this).apply {
+                val cell = LinearLayout(uiCtx).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     noFocus()
@@ -1589,7 +1631,7 @@ open class LauncherActivity : Activity() {
         )
         if (visibleTasks.isEmpty()) {
             taskRows = emptyList()
-            tasksList.addView(TextView(this).apply {
+            tasksList.addView(TextView(uiCtx).apply {
                 text = "No running apps"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
@@ -1602,7 +1644,7 @@ open class LauncherActivity : Activity() {
         }
         val rows = ArrayList<View>(visibleTasks.size)
         visibleTasks.forEachIndexed { idx, task ->
-            val row = LinearLayout(this).apply {
+            val row = LinearLayout(uiCtx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 noFocus()
@@ -1690,7 +1732,7 @@ open class LauncherActivity : Activity() {
             setCanceledOnTouchOutside(true)
         }
 
-        val rowsScroll = ScrollView(this).apply {
+        val rowsScroll = ScrollView(uiCtx).apply {
             noFocus()
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -1772,11 +1814,11 @@ open class LauncherActivity : Activity() {
             Color.green(palette.base00Argb),
             Color.blue(palette.base00Argb),
         )
-        val dm = resources.displayMetrics
+        val dm = uiCtx.resources.displayMetrics
         val cardWidth = kotlin.math.min((dm.widthPixels * 0.86f).toInt(), dp(360))
         val maxListHeight = (dm.heightPixels * 0.56f).toInt().coerceAtLeast(dp(180))
 
-        val scrim = object : FrameLayout(this) {
+        val scrim = object : FrameLayout(uiCtx) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 val code = event.keyCode
                 if (event.action == KeyEvent.ACTION_DOWN) {
@@ -1871,7 +1913,7 @@ open class LauncherActivity : Activity() {
             setOnClickListener { dialog.dismiss() }
         }
 
-        val card = LinearLayout(this).apply {
+        val card = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             noFocus()
@@ -1888,7 +1930,7 @@ open class LauncherActivity : Activity() {
             )
         }
 
-        card.addView(TextView(this).apply {
+        card.addView(TextView(uiCtx).apply {
             text = title
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 600)
@@ -1900,17 +1942,17 @@ open class LauncherActivity : Activity() {
         })
 
         card.addView(
-            PmdPrompts.buildSeparator(this, palette, vertical = false, thicknessDp = 2).apply {
+            PmdPrompts.buildSeparator(uiCtx, palette, vertical = false, thicknessDp = 2).apply {
                 (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(8)
             },
         )
 
-        val rowsContainer = LinearLayout(this).apply {
+        val rowsContainer = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             noFocus()
         }
         items.forEachIndexed { idx, item ->
-            val row = TextView(this).apply {
+            val row = TextView(uiCtx).apply {
                 text = item.label
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 gravity = Gravity.CENTER_VERTICAL
@@ -1939,12 +1981,12 @@ open class LauncherActivity : Activity() {
         card.addView(rowsScroll)
 
         card.addView(
-            PmdPrompts.buildSeparator(this, palette, vertical = false, thicknessDp = 2).apply {
+            PmdPrompts.buildSeparator(uiCtx, palette, vertical = false, thicknessDp = 2).apply {
                 (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10)
             },
         )
 
-        val footer = PromptRowBar(this, dp(4)).apply {
+        val footer = PromptRowBar(uiCtx, dp(4)).apply {
             setRowGravity(Gravity.CENTER)
             setPadding(dp(2), dp(10), dp(2), 0)
             layoutParams = LinearLayout.LayoutParams(
@@ -2171,7 +2213,7 @@ open class LauncherActivity : Activity() {
     }
 
     private fun mediaBtn(idx: Int, icon: Int, toggle: Boolean = false, action: (android.content.Context) -> Unit) =
-        ImageView(this).apply {
+        ImageView(uiCtx).apply {
             setImageResource(icon)
             imageTintList = ColorStateList.valueOf(pmd.base06Argb)
             noFocus()

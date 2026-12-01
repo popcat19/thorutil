@@ -203,4 +203,30 @@ class PmdColorAndNavTest {
         val dangerConfirmFace = resolvePmdPromptGlyphArgb(p, face = true, interactable = true, style = PmdButtonStyle.DANGER, enabled = true, selected = true, hovered = false, focused = false, pressed = false)
         assertEquals(PmdGlyphArgb(p.base00Argb, p.base07Argb), dangerConfirmFace)
     }
+
+    @Test
+    fun pmdDisplayScaleCapsHighDpiDefaultsAndPreservesLowerOverrides() {
+        // Thor top (1920x1080, aspect 1.78) at stock 369dpi caps to 280dpi; user override 280 or 240 stays unchanged.
+        assertEquals(280, PmdDisplayScale.targetDensityDpi(1920, 1080, 369))
+        assertEquals(280, PmdDisplayScale.targetDensityDpi(1920, 1080, 280))
+        assertEquals(240, PmdDisplayScale.targetDensityDpi(1920, 1080, 240))
+
+        // Thor bottom (1240x1080, aspect 1.15) at stock 369dpi caps to 220dpi; user override 220 or 200 stays unchanged.
+        assertEquals(220, PmdDisplayScale.targetDensityDpi(1240, 1080, 369))
+        assertEquals(220, PmdDisplayScale.targetDensityDpi(1240, 1080, 220))
+        assertEquals(200, PmdDisplayScale.targetDensityDpi(1240, 1080, 200))
+
+        // Portrait orientation of the same physical panel keeps its aspect ratio (1080x1920 -> wide cap 280).
+        assertEquals(280, PmdDisplayScale.targetDensityDpi(1080, 1920, 369))
+
+        // Compose Density scales down proportionally at 369dpi and returns exact base when already <= cap.
+        val base369 = androidx.compose.ui.unit.Density(369f / 160f, fontScale = 1.1f)
+        val scaledTop = PmdDisplayScale.resolveComposeDensity(1920, 1080, 369, base369)
+        assertEquals(280f / 160f, scaledTop.density, 0.001f)
+        assertEquals(1.1f, scaledTop.fontScale, 0.001f)
+
+        val base280 = androidx.compose.ui.unit.Density(280f / 160f, fontScale = 1f)
+        val unscaledTop = PmdDisplayScale.resolveComposeDensity(1920, 1080, 280, base280)
+        assertEquals(base280.density, unscaledTop.density, 0.0001f)
+    }
 }

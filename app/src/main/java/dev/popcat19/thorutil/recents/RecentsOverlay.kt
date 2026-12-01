@@ -53,6 +53,7 @@ import dev.popcat19.thorutil.launcher.LauncherStore
 import dev.popcat19.thorutil.launcher.LauncherUsage
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdColor
+import dev.popcat19.thorutil.pmd.PmdDisplayScale
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdPromptFooterBar
@@ -975,7 +976,8 @@ object RecentsOverlay {
             Bg.post { AynActions.releaseFocusLockOverride(app) }
             return
         }
-        val wctx = base.createDisplayContext(d).createWindowContext(type, null)
+        val rawWctx = base.createDisplayContext(d).createWindowContext(type, null)
+        val wctx = PmdDisplayScale.wrapContext(rawWctx)
         val dm = wctx.resources.displayMetrics
 
         appCtx = app
@@ -1089,7 +1091,8 @@ object RecentsOverlay {
             }
         }
 
-        val dualPane = dm.widthPixels >= dp(wctx, 560)
+        val dualPane = dm.widthPixels >= dp(wctx, 680) ||
+            (dm.widthPixels >= dp(wctx, 560) && dm.widthPixels >= dm.heightPixels)
         isDualPane = dualPane
         val panelW = if (dualPane) {
             min((dm.widthPixels * 0.90f).toInt(), dp(wctx, 800))
@@ -1452,7 +1455,7 @@ object RecentsOverlay {
             title = "ThorUtil recents"
         }
 
-        val manager = wctx.getSystemService(WindowManager::class.java)
+        val manager = rawWctx.getSystemService(WindowManager::class.java)
         runCatching {
             manager.addView(scrim, lp)
             wm = manager

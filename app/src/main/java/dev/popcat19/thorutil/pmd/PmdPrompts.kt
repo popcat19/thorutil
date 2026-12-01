@@ -604,7 +604,7 @@ class PmdPromptFooterBar(
         layoutParams = LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { marginStart = PmdPrompts.dp(ctx, 12) }
+        ).apply { marginStart = PmdPrompts.dp(ctx, 8) }
     }
 
     init {

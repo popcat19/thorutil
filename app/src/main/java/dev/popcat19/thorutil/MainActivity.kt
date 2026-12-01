@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -69,9 +70,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.ayn.AynCard
 import dev.popcat19.thorutil.diag.DiagCard
@@ -94,6 +97,7 @@ import dev.popcat19.thorutil.pmd.PmdCardFocus
 import dev.popcat19.thorutil.pmd.PmdCollapsedCardBody
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdDisplayScale
 import dev.popcat19.thorutil.pmd.PmdPromptBar
 import dev.popcat19.thorutil.pmd.PmdPromptChip
 import dev.popcat19.thorutil.pmd.PmdQuickAction
@@ -200,6 +204,19 @@ class MainActivity : ComponentActivity() {
         visibleCards = SettingsNav.visibleCards(Prefs.experimentalShell(this))
         setContent {
             val ctx = LocalContext.current
+            val baseDensity = LocalDensity.current
+            val config = LocalConfiguration.current
+            val view = LocalView.current
+            val effectiveDensity = remember(baseDensity, config.screenWidthDp, config.screenHeightDp, config.densityDpi) {
+                val bounds = runCatching { windowManager.currentWindowMetrics.bounds }.getOrNull()
+                val dm = view.resources.displayMetrics
+                val wPx = bounds?.width()?.takeIf { it > 0 } ?: dm.widthPixels
+                val hPx = bounds?.height()?.takeIf { it > 0 } ?: dm.heightPixels
+                val dpi = config.densityDpi.takeIf { it > 0 }
+                    ?: dm.densityDpi.takeIf { it > 0 }
+                    ?: (baseDensity.density * DisplayMetrics.DENSITY_DEFAULT).toInt()
+                PmdDisplayScale.resolveComposeDensity(wPx, hPx, dpi, baseDensity)
+            }
             var inheritM3 by remember { mutableStateOf(Prefs.pmdInheritM3Hue(ctx)) }
             var manualHue by remember { mutableIntStateOf(Prefs.pmdHueDeg(ctx)) }
             var dark by remember { mutableStateOf(Prefs.pmdDark(ctx)) }
@@ -216,6 +233,7 @@ class MainActivity : ComponentActivity() {
             val effectiveHue = if (inheritM3 && m3SeedHue != null) m3SeedHue else manualHue
             val palette = remember(effectiveHue, dark) { PmdColor.generate(effectiveHue, dark = dark) }
 
+            CompositionLocalProvider(LocalDensity provides effectiveDensity) {
             PmdTheme(palette) {
                 CompositionLocalProvider(
                     LocalPmdSubBack provides subBackRegistry,
@@ -346,6 +364,7 @@ class MainActivity : ComponentActivity() {
                     },
                 )
                 }
+            }
             }
         }
     }
@@ -964,6 +983,31 @@ private fun SettingsBentoScreen(
         verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
     ) {
         // Top PMD flat navbar: title, surfaceless priv status (critical border only when missing), pane pills, surfaceless hue readout.
+        val navScroll = rememberScrollState()
+        val navTabOffsets = remember { mutableMapOf<SettingsPane, Int>() }
+        val navTabWidths = remember { mutableMapOf<SettingsPane, Int>() }
+        var navViewportW by remember { mutableIntStateOf(0) }
+        LaunchedEffect(selectedCard.pane, navScroll.maxValue, navViewportW) {
+            withFrameNanos {}
+            val panes = SettingsPane.entries
+            val idx = panes.indexOf(selectedCard.pane).coerceAtLeast(0)
+            val tabX = navTabOffsets[selectedCard.pane] ?: 0
+            val tabW = navTabWidths[selectedCard.pane] ?: 0
+            val target = PmdScroll.lookaheadTarget(
+                index = idx,
+                count = panes.size,
+                itemStart = tabX,
+                itemSize = tabW,
+                viewportSize = navViewportW,
+                currentScroll = navScroll.value,
+                maxScroll = navScroll.maxValue,
+                margin = lookaheadPadPx.toInt(),
+            )
+            if (navScroll.value != target) {
+                if (allowMotion) navScroll.animateScrollTo(target, tween(durationMillis = 150))
+                else navScroll.scrollTo(target)
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -997,7 +1041,8 @@ private fun SettingsBentoScreen(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
+                    .onSizeChanged { navViewportW = it.width }
+                    .horizontalScroll(navScroll),
                 horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1005,7 +1050,12 @@ private fun SettingsBentoScreen(
                     PmdButton(
                         text = pane.title,
                         selected = selectedCard.pane == pane,
-                        modifier = Modifier.focusProperties { canFocus = false },
+                        modifier = Modifier
+                            .focusProperties { canFocus = false }
+                            .onGloballyPositioned { coords ->
+                                navTabOffsets[pane] = coords.positionInParent().x.toInt()
+                                navTabWidths[pane] = coords.size.width
+                            },
                         onClick = { onSelectPane(pane) },
                     )
                 }
