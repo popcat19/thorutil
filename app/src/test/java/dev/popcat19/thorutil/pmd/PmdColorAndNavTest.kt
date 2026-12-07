@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil.pmd
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -86,6 +87,56 @@ class PmdColorAndNavTest {
             listOf(SettingsCardId.FEEDBACK, SettingsCardId.EXPERIMENTAL, SettingsCardId.RECENTS, SettingsCardId.LAUNCHER),
             SettingsNav.cardsInPane(SettingsPane.SHELL, wip),
         )
+    }
+
+    @Test
+    fun settingsNavUsesCompactDockAtTaggedBreakpoint() {
+        assertTrue(SettingsNav.isCompactDock(600f))
+        assertTrue(SettingsNav.isCompactDock(768f))
+        assertFalse(SettingsNav.isCompactDock(768.1f))
+        assertTrue(SettingsNav.isCompactDock(900f, splitDetail = true))
+    }
+
+    @Test
+    fun settingsNavUsesDetailPaneOnlyForAnOpenCardInTouchLandscape() {
+        val inside = SettingsNavLevel.INSIDE
+        assertTrue(SettingsNav.usesDetailPane(600f, 500f, true, inside))
+        assertFalse(SettingsNav.usesDetailPane(599f, 500f, true, inside))
+        assertFalse(SettingsNav.usesDetailPane(600f, 501f, true, inside))
+        assertFalse(SettingsNav.usesDetailPane(600f, 500f, false, inside))
+        assertFalse(SettingsNav.usesDetailPane(600f, 500f, true, SettingsNavLevel.CARDS))
+    }
+
+    @Test
+    fun settingsNavKeepsActiveEditorInItsOriginalPaneUntilDone() {
+        assertFalse(SettingsNav.detailPlacement(requested = true, previous = false, subBackActive = true))
+        assertTrue(SettingsNav.detailPlacement(requested = false, previous = true, subBackActive = true))
+        assertTrue(SettingsNav.detailPlacement(requested = true, previous = false, subBackActive = false))
+        assertFalse(SettingsNav.detailPlacement(requested = false, previous = true, subBackActive = false))
+    }
+
+    @Test
+    fun settingsNavPageCountTracksScrollAndClampedEndstop() {
+        val starts = listOf(0, 240, 480, 720)
+        assertEquals(0, SettingsNav.visiblePage(starts, scroll = 0, maxScroll = 650))
+        assertEquals(1, SettingsNav.visiblePage(starts, scroll = 160, maxScroll = 650))
+        assertEquals(2, SettingsNav.visiblePage(starts, scroll = 500, maxScroll = 650))
+        assertEquals(3, SettingsNav.visiblePage(starts, scroll = 650, maxScroll = 650))
+    }
+
+    @Test
+    fun pmdControlTargetSizeUsesViewportNotDockLayout() {
+        assertEquals(24, pmdControlTargetSize(900f, coarsePointer = false))
+        assertEquals(32, pmdControlTargetSize(768f, coarsePointer = true))
+        assertTrue(SettingsNav.isCompactDock(900f, splitDetail = true))
+        assertEquals(44, pmdControlTargetSize(900f, coarsePointer = true))
+    }
+
+    @Test
+    fun settingsNavDockPrimaryTracksBackScope() {
+        assertEquals(SettingsDockAction.ENTER, SettingsNav.primaryDockAction(SettingsNavLevel.CARDS, false))
+        assertEquals(SettingsDockAction.CLOSE, SettingsNav.primaryDockAction(SettingsNavLevel.INSIDE, false))
+        assertEquals(SettingsDockAction.DONE, SettingsNav.primaryDockAction(SettingsNavLevel.INSIDE, true))
     }
 
     @Test

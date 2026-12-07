@@ -57,9 +57,34 @@ enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: Strin
     DIAG(SettingsPane.TOOLS, 2, "Diagnostics"),
 }
 
-// Pure stratified parent-card traversal for the horizontal Niri bento settings strip.
-// Fresh directional taps wrap cleanly; held key/stick repeat passes wrap=false so it stops at edges.
+enum class SettingsDockAction(val glyph: PromptGlyph, val label: String) {
+    ENTER(PromptGlyph.A, "Enter"),
+    CLOSE(PromptGlyph.B, "Close card"),
+    DONE(PromptGlyph.B, "Done"),
+}
+
 object SettingsNav {
+    fun isCompactDock(widthDp: Float, splitDetail: Boolean = false): Boolean = widthDp <= 768f || splitDetail
+
+    fun usesDetailPane(widthDp: Float, heightDp: Float, coarsePointer: Boolean, level: SettingsNavLevel): Boolean =
+        coarsePointer && widthDp >= 600f && heightDp <= 500f && level == SettingsNavLevel.INSIDE
+
+    // Keep the active input attached until its editor or adjustment scope ends.
+    fun detailPlacement(requested: Boolean, previous: Boolean, subBackActive: Boolean): Boolean =
+        if (subBackActive) previous else requested
+
+    fun visiblePage(starts: List<Int>, scroll: Int, maxScroll: Int): Int = when {
+        starts.isEmpty() || maxScroll <= 0 -> 0
+        scroll >= maxScroll -> starts.lastIndex
+        else -> starts.indices.minBy { abs(starts[it].coerceIn(0, maxScroll) - scroll) }
+    }
+
+    fun primaryDockAction(level: SettingsNavLevel, subBackActive: Boolean): SettingsDockAction = when {
+        level == SettingsNavLevel.CARDS -> SettingsDockAction.ENTER
+        subBackActive -> SettingsDockAction.DONE
+        else -> SettingsDockAction.CLOSE
+    }
+
     fun visibleCards(experimentalShell: Boolean): Set<SettingsCardId> =
         if (experimentalShell) {
             SettingsCardId.entries.toSet()

@@ -3,7 +3,6 @@ package dev.popcat19.thorutil.pmd
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -11,16 +10,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -88,32 +86,49 @@ class PmdQuickActionRegistry {
 
 val LocalPmdQuickActions = compositionLocalOf<PmdQuickActionRegistry?> { null }
 
-// Uniform collapsed card shell: header (title + status badges) + single-line peek summary.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PmdCollapsedCardBody(
     summary: PmdCardSummary,
     modifier: Modifier = Modifier,
+    wrapBadges: Boolean = false,
 ) {
     val p = LocalPmdPalette.current
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
+        val title: @Composable (Modifier) -> Unit = { titleModifier ->
             Text(
                 text = summary.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = p.base06,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = titleModifier,
             )
-            summary.badges.forEach { b ->
-                PmdBadge(text = b.text, critical = b.critical)
+        }
+        val badges: @Composable () -> Unit = {
+            summary.badges.forEach { badge ->
+                PmdBadge(text = badge.text, critical = badge.critical)
+            }
+        }
+        if (wrapBadges) {
+            title(Modifier.fillMaxWidth())
+            if (summary.badges.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                    verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                ) { badges() }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+            ) {
+                title(Modifier.weight(1f))
+                badges()
             }
         }
         Text(
@@ -139,6 +154,7 @@ fun PmdPromptChip(
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    targetHeight: Dp = PmdDimen.controlMinH,
 ) {
     val p = LocalPmdPalette.current
     val interaction = remember { MutableInteractionSource() }
@@ -182,10 +198,6 @@ fun PmdPromptChip(
 
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = PmdDimen.controlMinH)
-            .clip(chipShape)
-            .then(if (chipBg != null) Modifier.background(chipBg, chipShape) else Modifier)
-            .then(if (chipBorder != null) Modifier.border(PmdDimen.stroke0xs, chipBorder, chipShape) else Modifier)
             .focusProperties { canFocus = false }
             .hoverable(interactionSource = interaction, enabled = clickable)
             .then(
@@ -200,6 +212,11 @@ fun PmdPromptChip(
                     Modifier
                 },
             )
+            .pmdControlTarget(targetHeight)
+            .defaultMinSize(minHeight = PmdDimen.controlMinH)
+            .clip(chipShape)
+            .then(if (chipBg != null) Modifier.background(chipBg, chipShape) else Modifier)
+            .then(if (chipBorder != null) Modifier.border(PmdDimen.stroke0xs, chipBorder, chipShape) else Modifier)
             .padding(
                 horizontal = if (interactable) PmdDimen.space0md else PmdDimen.space0sm,
                 vertical = PmdDimen.space0sm,
@@ -210,7 +227,7 @@ fun PmdPromptChip(
         if (glyph.face) {
             Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(PmdDimen.radius0xl)
                     .clip(CircleShape)
                     .background(glyphBg, CircleShape),
                 contentAlignment = Alignment.Center,
@@ -228,7 +245,7 @@ fun PmdPromptChip(
             val pillShape = RoundedCornerShape(PmdDimen.radiusPill)
             Box(
                 modifier = Modifier
-                    .height(18.dp)
+                    .height(PmdDimen.radius0xl)
                     .clip(pillShape)
                     .background(glyphBg, pillShape)
                     .padding(horizontal = 6.dp),
@@ -250,68 +267,57 @@ fun PmdPromptChip(
             fontFamily = PmdFonts.fredoka,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
         )
     }
 }
 
-// Shared Compose bottom glyph bar (twin of View PmdPromptFooterBar).
-// Relies on spacing and left/right alignment instead of vertical separator bars or redundant mode badges.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PmdPromptBar(
-    focusTitle: String? = null,
-    focusedNav: @Composable RowScope.() -> Unit,
-    focusedActions: List<PmdQuickAction> = emptyList(),
-    global: (@Composable RowScope.() -> Unit)? = null,
+    focusTitle: String,
+    compact: Boolean,
+    pageLabel: String,
+    focusedActions: List<PmdQuickAction>,
+    globalAction: PmdQuickAction,
+    columnAction: PmdQuickAction,
     modifier: Modifier = Modifier,
+    passiveAction: @Composable (() -> Unit)? = null,
 ) {
-    val p = LocalPmdPalette.current
+    val targetHeight = LocalPmdControlTarget.current
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(PmdDimen.radius0xl))
-            .background(p.base01)
-            .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
     ) {
-        Row(
+        Text(
+            text = if (compact) pageLabel else focusTitle,
+            style = MaterialTheme.typography.labelLarge,
+            color = LocalPmdPalette.current.base06,
             modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                .then(if (compact) Modifier else Modifier.weight(1f))
+                .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
+        )
+        FlowRow(
+            modifier = Modifier.weight(if (compact) 1f else 3f),
+            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
         ) {
-            if (!focusTitle.isNullOrBlank()) {
-                Text(
-                    text = focusTitle,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = p.base06,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = PmdDimen.space0sm),
-                )
-                Spacer(Modifier.width(PmdDimen.space0sm))
-            }
-            focusedNav()
-            if (focusedActions.isNotEmpty()) {
-                Spacer(Modifier.width(PmdDimen.space0sm))
-                focusedActions.forEach { act ->
-                    PmdPromptChip(
-                        glyph = act.glyph,
-                        label = act.label,
-                        enabled = act.enabled,
-                        style = act.style,
-                        onClick = act.onTrigger,
-                    )
-                }
-            }
+            passiveAction?.invoke()
+            focusedActions.forEach { PmdDockAction(it, targetHeight) }
+            PmdDockAction(globalAction, targetHeight)
         }
-        if (global != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-                content = global,
-            )
-        }
+        if (!compact) PmdDockAction(columnAction, targetHeight)
     }
+}
+
+@Composable
+private fun PmdDockAction(action: PmdQuickAction, targetHeight: Dp) {
+    PmdPromptChip(
+        glyph = action.glyph,
+        label = action.label,
+        enabled = action.enabled,
+        style = action.style,
+        onClick = action.onTrigger,
+        targetHeight = targetHeight,
+    )
 }

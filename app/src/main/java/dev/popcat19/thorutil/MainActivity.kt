@@ -2,6 +2,7 @@ package dev.popcat19.thorutil
 
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -49,9 +50,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +90,7 @@ import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherCard
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
+import dev.popcat19.thorutil.pmd.LocalPmdControlTarget
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.LocalPmdSubBack
@@ -109,6 +115,7 @@ import dev.popcat19.thorutil.pmd.PmdThemeCard
 import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.SettingsCardSummaries
+import dev.popcat19.thorutil.pmd.SettingsDockAction
 import dev.popcat19.thorutil.pmd.SettingsNav
 import dev.popcat19.thorutil.pmd.SettingsNavDir
 import dev.popcat19.thorutil.pmd.SettingsNavLevel
@@ -120,6 +127,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+import dev.popcat19.thorutil.pmd.pmdControlTargetSize
 import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
@@ -700,13 +708,25 @@ private fun SettingsBentoScreen(
     onManualHueChange: (Int) -> Unit,
     onDarkChange: (Boolean) -> Unit,
     onReloadTheme: () -> Unit,
-) {
+) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val p = LocalPmdPalette.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    val viewportWidthDp = maxWidth.value
+    val hasTouchscreen = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) }
+    val requestedSplitDetail = SettingsNav.usesDetailPane(viewportWidthDp, maxHeight.value, hasTouchscreen, navLevel)
+    var previousSplitDetail by remember(selectedCard) { mutableStateOf(requestedSplitDetail) }
+    val splitDetail = SettingsNav.detailPlacement(
+        requestedSplitDetail,
+        previousSplitDetail,
+        subBackActive && navLevel == SettingsNavLevel.INSIDE,
+    )
+    SideEffect { previousSplitDetail = splitDetail }
+    val compactDock = SettingsNav.isCompactDock(viewportWidthDp, splitDetail)
     val stripScroll = rememberScrollState()
+    val detailScroll = key(selectedCard) { rememberScrollState() }
     val rootFocusRequester = remember { FocusRequester() }
 
     var backend by remember { mutableStateOf(Priv.Backend.NONE) }
@@ -729,7 +749,19 @@ private fun SettingsBentoScreen(
     }
 
     val pending = remember(prefsEpoch) { Changelog.pending(ctx) }
-    val paneOffsets = remember { mutableMapOf<SettingsPane, Int>() }
+    val panes = remember(visibleCards) { SettingsNav.availablePanes(visibleCards) }
+    val paneOffsets = remember { mutableStateMapOf<SettingsPane, Int>() }
+    val visiblePane by remember(panes, selectedCard.pane) {
+        derivedStateOf {
+            val starts = panes.mapNotNull(paneOffsets::get)
+            if (starts.size == panes.size) panes.getOrNull(SettingsNav.visiblePage(starts, stripScroll.value, stripScroll.maxValue))
+            else selectedCard.pane
+        }
+    }
+    var pointerClosePane by remember(selectedCard, enterCardSignal) { mutableStateOf<SettingsPane?>(null) }
+    fun preservePointerClosePane() {
+        if (splitDetail) pointerClosePane = visiblePane
+    }
     val paneWidths = remember { mutableMapOf<SettingsPane, Int>() }
     var stripViewportWidth by remember { mutableIntStateOf(0) }
     val paneScrolls = remember { SettingsPane.entries.associateWith { androidx.compose.foundation.ScrollState(0) } }
@@ -820,7 +852,7 @@ private fun SettingsBentoScreen(
                 showChangelog = true
                 true
             },
-            { rx, rz ->
+            scrollWithStick@{ rx, rz ->
                 fun stickDeltaPx(axis: Float): Int {
                     val mag = ((abs(axis) - 0.25f) / 0.75f).coerceIn(0f, 1f)
                     if (mag <= 0f) return 0
@@ -829,6 +861,8 @@ private fun SettingsBentoScreen(
                     return if (raw == 0) (if (axis < 0f) -1 else 1) else raw
                 }
                 if (abs(rx) > abs(rz)) {
+                    // The split strip is touch-scrollable; the detail is the only controller focus group.
+                    if (splitDetail) return@scrollWithStick
                     val delta = stickDeltaPx(rx)
                     if (delta != 0) {
                         val target = (stripScroll.value + delta).coerceIn(0, stripScroll.maxValue)
@@ -837,7 +871,7 @@ private fun SettingsBentoScreen(
                         }
                     }
                 } else {
-                    val paneScroll = paneScrolls[selectedCard.pane]
+                    val paneScroll = if (splitDetail) detailScroll else paneScrolls[selectedCard.pane]
                     val delta = stickDeltaPx(rz)
                     if (paneScroll != null && delta != 0) {
                         val target = (paneScroll.value + delta).coerceIn(0, paneScroll.maxValue)
@@ -869,13 +903,16 @@ private fun SettingsBentoScreen(
             Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    LaunchedEffect(selectedCard.pane, stripScroll.maxValue, stripViewportWidth) {
+    LaunchedEffect(selectedCard, enterCardSignal, splitDetail, stripScroll.maxValue, stripViewportWidth) {
         withFrameNanos {}
-        val panes = SettingsPane.entries
-        val idx = panes.indexOf(selectedCard.pane).coerceAtLeast(0)
-        val colX = paneOffsets[selectedCard.pane] ?: 0
-        val colW = paneWidths[selectedCard.pane] ?: 0
-        val targetX = PmdScroll.lookaheadTarget(
+        val preservedPane = pointerClosePane.takeUnless { splitDetail }
+        val pane = preservedPane ?: selectedCard.pane
+        val idx = panes.indexOf(pane).coerceAtLeast(0)
+        val colX = paneOffsets[pane] ?: 0
+        val colW = paneWidths[pane] ?: 0
+        val targetX = if (preservedPane != null) {
+            colX.coerceIn(0, stripScroll.maxValue)
+        } else PmdScroll.lookaheadTarget(
             index = idx,
             count = panes.size,
             itemStart = colX,
@@ -891,17 +928,17 @@ private fun SettingsBentoScreen(
             DiagDomain.LAYOUT,
             "strip_scroll",
             mapOf(
-                "pane" to selectedCard.pane.name,
+                "pane" to pane.name,
                 "from" to stripScroll.value,
                 "to" to targetX,
                 "max" to stripScroll.maxValue,
                 "vp" to stripViewportWidth,
             ),
         )
-        if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
+        if (allowMotion && preservedPane == null) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
         else stripScroll.scrollTo(targetX)
     }
-    LaunchedEffect(selectedCard, navLevel, exitCardSignal, visibleCards) {
+    LaunchedEffect(selectedCard, navLevel, exitCardSignal, visibleCards, splitDetail) {
         // Wait one frame after expand/collapse so cardOffsets, cardHeights, and paneScroll.maxValue settle.
         withFrameNanos {}
         val paneScroll = paneScrolls[selectedCard.pane] ?: return@LaunchedEffect
@@ -942,7 +979,7 @@ private fun SettingsBentoScreen(
 
     // Entering a card or recovering after a focused child disables/unmounts/loads asynchronously:
     // waits one frame for controls to settle, then places focus on the first focusable child inside the card.
-    LaunchedEffect(enterCardSignal, cardRefocusSignal, navLevel, selectedCard, cardHasFocus, subBackActive, inDialog) {
+    LaunchedEffect(enterCardSignal, cardRefocusSignal, navLevel, selectedCard, cardHasFocus, subBackActive, inDialog, splitDetail) {
         if (navLevel != SettingsNavLevel.INSIDE || subBackActive || inDialog) return@LaunchedEffect
         if (!cardHasFocus || enterCardSignal > 0 || cardRefocusSignal > 0) {
             withFrameNanos {}
@@ -965,309 +1002,339 @@ private fun SettingsBentoScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(p.base00)
-            .focusRequester(rootFocusRequester)
-            .focusable()
-            .clickable(
-                enabled = navLevel == SettingsNavLevel.INSIDE,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onExitToCards,
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(PmdDimen.space0md),
-        verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-    ) {
-        // Top PMD flat navbar: title, surfaceless priv status (critical border only when missing), pane pills, surfaceless hue readout.
-        val navScroll = rememberScrollState()
-        val navTabOffsets = remember { mutableMapOf<SettingsPane, Int>() }
-        val navTabWidths = remember { mutableMapOf<SettingsPane, Int>() }
-        var navViewportW by remember { mutableIntStateOf(0) }
-        LaunchedEffect(selectedCard.pane, navScroll.maxValue, navViewportW) {
-            withFrameNanos {}
-            val panes = SettingsPane.entries
-            val idx = panes.indexOf(selectedCard.pane).coerceAtLeast(0)
-            val tabX = navTabOffsets[selectedCard.pane] ?: 0
-            val tabW = navTabWidths[selectedCard.pane] ?: 0
-            val target = PmdScroll.lookaheadTarget(
-                index = idx,
-                count = panes.size,
-                itemStart = tabX,
-                itemSize = tabW,
-                viewportSize = navViewportW,
-                currentScroll = navScroll.value,
-                maxScroll = navScroll.maxValue,
-                margin = lookaheadPadPx.toInt(),
-            )
-            if (navScroll.value != target) {
-                if (allowMotion) navScroll.animateScrollTo(target, tween(durationMillis = 150))
-                else navScroll.scrollTo(target)
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(PmdDimen.radius0xl))
-                .background(p.base01)
-                .padding(PmdDimen.space0md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text("ThorUtil", style = MaterialTheme.typography.titleMedium)
-            PmdBadge(
-                text = when (backend) {
-                    Priv.Backend.SHIZUKU -> "SHIZUKU"
-                    Priv.Backend.ROOT -> "ROOT"
-                    Priv.Backend.NONE -> "NO PRIV"
+    val liveCard = remember {
+        movableContentOf<@Composable () -> Unit> { content -> content() }
+    }
+    val renderLiveCard: @Composable () -> Unit = {
+        key(selectedCard) {
+            CardSlot(
+                cardId = selectedCard,
+                backend = backend,
+                pendingCount = pending.size,
+                prefsEpoch = prefsEpoch,
+                uiActive = uiActive,
+                inheritM3 = inheritM3,
+                m3SeedHue = m3SeedHue,
+                manualHue = manualHue,
+                dark = dark,
+                experimentalShell = experimentalShell,
+                exportPicked = exportPicked,
+                onRequestShizuku = summaryDeps.onRequestShizuku,
+                onRecheckPriv = summaryDeps.onRecheckPriv,
+                onOpenChangelog = summaryDeps.onOpenChangelog,
+                onDismissPending = summaryDeps.onDismissPending,
+                onExperimentalShellChange = onExperimentalShellChange,
+                onImported = {
+                    prefsEpoch++
+                    onSyncExperimentalShell()
+                    onReloadTheme()
                 },
-                critical = backend == Priv.Backend.NONE,
-                surface = false,
+                onBumpPrefs = { prefsEpoch++ },
+                onInheritM3Change = onInheritM3Change,
+                onManualHueChange = onManualHueChange,
+                onDarkChange = onDarkChange,
             )
-            if (pending.isNotEmpty()) {
-                PmdButton(
-                    text = "${pending.size} new",
-                    style = PmdButtonStyle.CTA,
-                    modifier = Modifier.focusProperties { canFocus = false },
+        }
+    }
+    fun Modifier.settingsCardFocus(cardId: SettingsCardId, active: Boolean): Modifier = this
+        .focusRequester(cardRequesters.getValue(cardId))
+        .onFocusChanged { if (active) cardHasFocus = it.hasFocus }
+        .focusProperties {
+            enter = { if (active) FocusRequester.Default else FocusRequester.Cancel }
+            exit = { if (active) FocusRequester.Cancel else FocusRequester.Default }
+        }
+        .focusGroup()
+
+    CompositionLocalProvider(LocalPmdControlTarget provides pmdControlTargetSize(viewportWidthDp, hasTouchscreen).dp) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(p.base00)
+                .focusRequester(rootFocusRequester)
+                .focusable()
+                .clickable(
+                    enabled = navLevel == SettingsNavLevel.INSIDE,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
                     onClick = {
-                        showAllChangelog = false
-                        showChangelog = true
-                    },
+                    preservePointerClosePane()
+                    onExitToCards()
+                },
                 )
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .onSizeChanged { navViewportW = it.width }
-                    .horizontalScroll(navScroll),
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SettingsPane.entries.forEach { pane ->
-                    PmdButton(
-                        text = pane.title,
-                        selected = selectedCard.pane == pane,
-                        modifier = Modifier
-                            .focusProperties { canFocus = false }
-                            .onGloballyPositioned { coords ->
-                                navTabOffsets[pane] = coords.positionInParent().x.toInt()
-                                navTabWidths[pane] = coords.size.width
-                            },
-                        onClick = { onSelectPane(pane) },
-                    )
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(PmdDimen.space0md),
+            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+        ) {
+            // Top PMD flat navbar: title, surfaceless priv status (critical border only when missing), pane pills, surfaceless hue readout.
+            val navScroll = rememberScrollState()
+            val navTabOffsets = remember { mutableMapOf<SettingsPane, Int>() }
+            val navTabWidths = remember { mutableMapOf<SettingsPane, Int>() }
+            var navViewportW by remember { mutableIntStateOf(0) }
+            LaunchedEffect(selectedCard.pane, navScroll.maxValue, navViewportW) {
+                withFrameNanos {}
+                val panes = SettingsPane.entries
+                val idx = panes.indexOf(selectedCard.pane).coerceAtLeast(0)
+                val tabX = navTabOffsets[selectedCard.pane] ?: 0
+                val tabW = navTabWidths[selectedCard.pane] ?: 0
+                val target = PmdScroll.lookaheadTarget(
+                    index = idx,
+                    count = panes.size,
+                    itemStart = tabX,
+                    itemSize = tabW,
+                    viewportSize = navViewportW,
+                    currentScroll = navScroll.value,
+                    maxScroll = navScroll.maxValue,
+                    margin = lookaheadPadPx.toInt(),
+                )
+                if (navScroll.value != target) {
+                    if (allowMotion) navScroll.animateScrollTo(target, tween(durationMillis = 150))
+                    else navScroll.scrollTo(target)
                 }
             }
-            PmdBadge(text = "${p.hue}°", surface = false)
-        }
-
-        // Niri-style asymmetric horizontal bento strip: each column sizes to content density
-        // (wide 408dp / medium 344dp / narrow 296dp on >= 960dp, collapsing cleanly on compact screens).
-        // Disable automatic horizontal bring-into-view so focusing inputs inside a card never drags the strip sideways.
-        CompositionLocalProvider(LocalBringIntoViewSpec provides noOpBringIntoViewSpec) {
-        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            val stripMaxWidthDp = maxWidth.value
-
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { stripViewportWidth = it.width }
-                    .horizontalScroll(stripScroll),
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(PmdDimen.radius0xl))
+                    .background(p.base01)
+                    .padding(PmdDimen.space0md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
             ) {
-                SettingsPane.entries.forEach { pane ->
-                    val paneWidth = SettingsNav.resolvePaneWidth(pane, stripMaxWidthDp).dp
-                    val vScroll = paneScrolls.getValue(pane)
-                    Column(
-                        modifier = Modifier
-                            .width(paneWidth)
-                            .fillMaxHeight()
-                            .onGloballyPositioned { coords ->
-                                paneOffsets[pane] = coords.positionInParent().x.toInt()
-                                paneWidths[pane] = coords.size.width
-                            },
-                        verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                    ) {
-                        val paneCards = SettingsNav.cardsInPane(pane, visibleCards)
-                        val paneTotal = paneCards.size
-                        val paneCurrent = if (selectedCard.pane == pane) {
-                            (paneCards.indexOf(selectedCard).coerceAtLeast(0)) + 1
-                        } else {
-                            1
-                        }
+                Text("ThorUtil", style = MaterialTheme.typography.titleMedium)
+                PmdBadge(
+                    text = when (backend) {
+                        Priv.Backend.SHIZUKU -> "SHIZUKU"
+                        Priv.Backend.ROOT -> "ROOT"
+                        Priv.Backend.NONE -> "NO PRIV"
+                    },
+                    critical = backend == Priv.Backend.NONE,
+                    surface = false,
+                )
+                if (pending.isNotEmpty()) {
+                    PmdButton(
+                        text = "${pending.size} new",
+                        style = PmdButtonStyle.CTA,
+                        modifier = Modifier.focusProperties { canFocus = false },
+                        onClick = {
+                            showAllChangelog = false
+                            showChangelog = true
+                        },
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .onSizeChanged { navViewportW = it.width }
+                        .horizontalScroll(navScroll),
+                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsPane.entries.forEach { pane ->
+                        PmdButton(
+                            text = pane.title,
+                            selected = selectedCard.pane == pane,
+                            modifier = Modifier
+                                .focusProperties { canFocus = false }
+                                .onGloballyPositioned { coords ->
+                                    navTabOffsets[pane] = coords.positionInParent().x.toInt()
+                                    navTabWidths[pane] = coords.size.width
+                                },
+                            onClick = { onSelectPane(pane) },
+                        )
+                    }
+                }
+                PmdBadge(text = "${p.hue}°", surface = false)
+            }
+
+            CompositionLocalProvider(LocalBringIntoViewSpec provides noOpBringIntoViewSpec) {
+                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    val workspaceWidth = maxWidth
+                    val stripWidth = if (splitDetail) minOf(workspaceWidth * 0.38f, 360.dp) else workspaceWidth
+                    val stripMaxWidthDp = stripWidth.value
+                    Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = PmdDimen.space0sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                                .width(stripWidth)
+                                .fillMaxHeight()
+                                .onSizeChanged { stripViewportWidth = it.width }
+                                .horizontalScroll(stripScroll),
+                            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
                         ) {
-                            Text(
-                                pane.title.uppercase(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selectedCard.pane == pane) p.base06 else p.base04,
-                                modifier = Modifier.weight(1f),
-                            )
-                            PmdBadge("$paneCurrent/$paneTotal")
-                        }
-
-                        CompositionLocalProvider(LocalBringIntoViewSpec provides lookaheadBringIntoViewSpec) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .onSizeChanged { paneViewportHeights[pane] = it.height }
-                                .verticalScroll(vScroll),
-                            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                        ) {
-                            paneCards.forEach { cardId ->
-                                val isSelected = selectedCard == cardId
-                                val cardFocus = when {
-                                    isSelected && navLevel == SettingsNavLevel.INSIDE -> PmdCardFocus.CARD_ACTIVE
-                                    isSelected -> PmdCardFocus.CARD_SELECTED
-                                    else -> PmdCardFocus.NONE
-                                }
-                                val allowInnerFocus = navLevel == SettingsNavLevel.INSIDE && isSelected
-                                val dimSibling = navLevel == SettingsNavLevel.INSIDE && !isSelected
-                                val requester = cardRequesters.getValue(cardId)
-
-                                Box(
+                            panes.forEach { pane ->
+                                val paneWidth = if (splitDetail) stripWidth else SettingsNav.resolvePaneWidth(pane, stripMaxWidthDp).dp
+                                val vScroll = paneScrolls.getValue(pane)
+                                Column(
                                     modifier = Modifier
-                                        .fillMaxWidth()
+                                        .width(paneWidth)
+                                        .fillMaxHeight()
                                         .onGloballyPositioned { coords ->
-                                            cardOffsets[cardId] = coords.positionInParent().y.toInt()
-                                            cardHeights[cardId] = coords.size.height
-                                        }
-                                        .focusRequester(requester)
-                                        .onFocusChanged { state ->
-                                            if (allowInnerFocus) cardHasFocus = state.hasFocus
-                                        }
-                                        .focusProperties {
-                                            enter = { if (allowInnerFocus) FocusRequester.Default else FocusRequester.Cancel }
-                                            exit = { if (allowInnerFocus) FocusRequester.Cancel else FocusRequester.Default }
-                                        }
-                                        .focusGroup(),
+                                            paneOffsets[pane] = coords.positionInParent().x.toInt()
+                                            paneWidths[pane] = coords.size.width
+                                        },
+                                    verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                                 ) {
-                                    CompositionLocalProvider(
-                                        LocalPmdAllowFocus provides allowInnerFocus,
-                                        LocalPmdCardRefocus provides { cardRefocusSignal++ },
+                                    val paneCards = SettingsNav.cardsInPane(pane, visibleCards)
+                                    val paneTotal = paneCards.size
+                                    val paneCurrent = if (selectedCard.pane == pane) {
+                                        (paneCards.indexOf(selectedCard).coerceAtLeast(0)) + 1
+                                    } else {
+                                        1
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = PmdDimen.space0sm),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                                     ) {
-                                        PmdBentoCard(
-                                            focusState = cardFocus,
-                                            dimmed = dimSibling,
-                                            onSelectCard = {
-                                                if (isSelected && navLevel == SettingsNavLevel.INSIDE) {
-                                                    onExitToCards()
-                                                } else {
-                                                    onSelectCard(cardId, true)
-                                                }
-                                            },
+                                        Text(
+                                            pane.title.uppercase(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selectedCard.pane == pane) p.base06 else p.base04,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        PmdBadge("$paneCurrent/$paneTotal")
+                                    }
+
+                                    CompositionLocalProvider(LocalBringIntoViewSpec provides lookaheadBringIntoViewSpec) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth()
+                                                .onSizeChanged { paneViewportHeights[pane] = it.height }
+                                                .verticalScroll(vScroll),
+                                            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                                         ) {
-                                            if (navLevel == SettingsNavLevel.INSIDE && isSelected) {
-                                                CardSlot(
-                                                    cardId = cardId,
-                                                    backend = backend,
-                                                    pendingCount = pending.size,
-                                                    prefsEpoch = prefsEpoch,
-                                                    uiActive = uiActive,
-                                                    inheritM3 = inheritM3,
-                                                    m3SeedHue = m3SeedHue,
-                                                    manualHue = manualHue,
-                                                    dark = dark,
-                                                    experimentalShell = experimentalShell,
-                                                    exportPicked = exportPicked,
-                                                    onRequestShizuku = summaryDeps.onRequestShizuku,
-                                                    onRecheckPriv = summaryDeps.onRecheckPriv,
-                                                    onOpenChangelog = summaryDeps.onOpenChangelog,
-                                                    onDismissPending = summaryDeps.onDismissPending,
-                                                    onExperimentalShellChange = onExperimentalShellChange,
-                                                    onImported = {
-                                                        prefsEpoch++
-                                                        onSyncExperimentalShell()
-                                                        onReloadTheme()
-                                                    },
-                                                    onBumpPrefs = { prefsEpoch++ },
-                                                    onInheritM3Change = onInheritM3Change,
-                                                    onManualHueChange = onManualHueChange,
-                                                    onDarkChange = onDarkChange,
-                                                )
-                                            } else {
-                                                PmdCollapsedCardBody(
-                                                    summary = remember(cardId, summaryDeps, prefsEpoch) {
-                                                        SettingsCardSummaries.summary(ctx, cardId, summaryDeps)
-                                                    },
-                                                )
+                                            paneCards.forEach { cardId ->
+                                                val isSelected = selectedCard == cardId
+                                                val cardFocus = when {
+                                                    isSelected && navLevel == SettingsNavLevel.INSIDE -> PmdCardFocus.CARD_ACTIVE
+                                                    isSelected -> PmdCardFocus.CARD_SELECTED
+                                                    else -> PmdCardFocus.NONE
+                                                }
+                                                val allowInnerFocus = navLevel == SettingsNavLevel.INSIDE && isSelected && !splitDetail
+                                                val dimSibling = navLevel == SettingsNavLevel.INSIDE && !isSelected
+
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .onGloballyPositioned { coords ->
+                                                            cardOffsets[cardId] = coords.positionInParent().y.toInt()
+                                                            cardHeights[cardId] = coords.size.height
+                                                        }
+                                                        .then(
+                                                            if (splitDetail) Modifier else Modifier.settingsCardFocus(cardId, allowInnerFocus),
+                                                        ),
+                                                ) {
+                                                    CompositionLocalProvider(
+                                                        LocalPmdAllowFocus provides allowInnerFocus,
+                                                        LocalPmdCardRefocus provides { cardRefocusSignal++ },
+                                                    ) {
+                                                        PmdBentoCard(
+                                                            focusState = cardFocus,
+                                                            dimmed = dimSibling,
+                                                            onSelectCard = {
+                                                                if (isSelected && navLevel == SettingsNavLevel.INSIDE) {
+                                                                    preservePointerClosePane()
+                                                                    onExitToCards()
+                                                                } else {
+                                                                    onSelectCard(cardId, true)
+                                                                }
+                                                            },
+                                                        ) {
+                                                            if (allowInnerFocus) {
+                                                                liveCard(renderLiveCard)
+                                                            } else {
+                                                                PmdCollapsedCardBody(
+                                                                    wrapBadges = splitDetail,
+                                                                    summary = remember(cardId, summaryDeps, prefsEpoch) {
+                                                                        SettingsCardSummaries.summary(ctx, cardId, summaryDeps)
+                                                                    },
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                        if (splitDetail) {
+                            CompositionLocalProvider(LocalBringIntoViewSpec provides lookaheadBringIntoViewSpec) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(PmdDimen.radius0xl))
+                                        .background(p.base01)
+                                        .verticalScroll(detailScroll)
+                                        .settingsCardFocus(selectedCard, active = true),
+                                ) {
+                                    CompositionLocalProvider(
+                                        LocalPmdAllowFocus provides true,
+                                        LocalPmdCardRefocus provides { cardRefocusSignal++ },
+                                    ) {
+                                        PmdBentoCard(focusState = PmdCardFocus.CARD_ACTIVE) {
+                                            liveCard(renderLiveCard)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
-        }
 
-        // Unified bottom glyph bar: focused card title + nav/quick actions + right-aligned global navigation.
-        PmdPromptBar(
-            focusTitle = selectedCard.title,
-            focusedNav = {
-                if (navLevel == SettingsNavLevel.CARDS) {
-                    PmdPromptChip(
-                        glyph = PromptGlyph.A,
-                        label = "Enter",
-                        onClick = { onSelectCard(selectedCard, true) },
-                    )
-                } else {
-                    PmdPromptChip(
-                        glyph = PromptGlyph.A,
-                        label = if (subBackActive) "Confirm" else "Select",
-                    )
-                    PmdPromptChip(
-                        glyph = PromptGlyph.B,
-                        label = if (subBackActive) "Done" else "Cards",
-                        onClick = onBackAction,
-                    )
+            val primary = SettingsNav.primaryDockAction(navLevel, subBackActive)
+            val primaryAction = PmdQuickAction(primary.glyph, primary.label, style = PmdButtonStyle.CTA) {
+                when (primary) {
+                    SettingsDockAction.ENTER -> onSelectCard(selectedCard, true)
+                    SettingsDockAction.CLOSE -> {
+                        preservePointerClosePane()
+                        onBackAction()
+                    }
+                    SettingsDockAction.DONE -> onBackAction()
                 }
-            },
-            focusedActions = focusedQuickActions,
-            global = {
-                PmdPromptChip(
-                    glyph = PromptGlyph.L1R1,
-                    label = "Pane",
-                    onClick = { onStepPane(1) },
-                )
-                PmdPromptChip(
-                    glyph = PromptGlyph.SELECT,
-                    label = if (pending.isNotEmpty()) "${pending.size} new" else "Changes",
-                    onClick = {
-                        showAllChangelog = pending.isEmpty()
-                        showChangelog = true
-                    },
-                )
-            },
-        )
-    }
+            }
+            PmdPromptBar(
+                focusTitle = selectedCard.title,
+                compact = compactDock,
+                pageLabel = "${panes.indexOf(visiblePane) + 1}/${panes.size}",
+                focusedActions = listOf(primaryAction) + focusedQuickActions.map { action ->
+                    if (action.style == PmdButtonStyle.CTA) action.copy(style = PmdButtonStyle.STANDARD) else action
+                },
+                globalAction = PmdQuickAction(PromptGlyph.SELECT, if (pending.isNotEmpty()) "${pending.size} new" else "Changes") {
+                    showAllChangelog = pending.isEmpty()
+                    showChangelog = true
+                },
+                columnAction = PmdQuickAction(PromptGlyph.L1R1, "Pane") { onStepPane(1) },
+                passiveAction = if (navLevel == SettingsNavLevel.INSIDE) {
+                    { PmdPromptChip(glyph = PromptGlyph.A, label = if (subBackActive) "Confirm" else "Select") }
+                } else {
+                    null
+                },
+            )
+        }
 
-    if (showChangelog) {
-        val items = if (showAllChangelog || pending.isEmpty()) Changelog.changes else pending
-        ChangelogDialog(
-            ctx = ctx,
-            items = items,
-            title = if (showAllChangelog || pending.isEmpty()) "Preference changelog" else "New preference options",
-            onDismiss = {
-                showChangelog = false
-                prefsEpoch++
-            },
-            onApplied = {
-                showChangelog = false
-                prefsEpoch++
-            },
-        )
+        if (showChangelog) {
+            val items = if (showAllChangelog || pending.isEmpty()) Changelog.changes else pending
+            ChangelogDialog(
+                ctx = ctx,
+                items = items,
+                title = if (showAllChangelog || pending.isEmpty()) "Preference changelog" else "New preference options",
+                onDismiss = {
+                    showChangelog = false
+                    prefsEpoch++
+                },
+                onApplied = {
+                    showChangelog = false
+                    prefsEpoch++
+                },
+            )
+        }
     }
 }
 

@@ -79,6 +79,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -106,11 +107,29 @@ object PmdDimen {
     val space0md: Dp = 8.dp
     val space0lg: Dp = 12.dp
     val space0xl: Dp = 16.dp
-    val controlMinH: Dp = 28.dp
+    // PMD v0.15 painted control height. Coarse-pointer wrappers may add hit area around this shell.
+    val controlMinH: Dp = 24.dp
     val radius0md: Dp = 8.dp
     val radius0lg: Dp = 12.dp
     val radius0xl: Dp = 16.dp
     val radiusPill: Dp = 40.dp
+}
+
+internal fun pmdControlTargetSize(widthDp: Float, coarsePointer: Boolean): Int = when {
+    !coarsePointer -> 24
+    widthDp <= 768f -> 32
+    else -> 44
+}
+
+internal val LocalPmdControlTarget = compositionLocalOf { PmdDimen.controlMinH }
+
+internal fun Modifier.pmdControlTarget(target: Dp): Modifier = layout { measurable, constraints ->
+    val shell = measurable.measure(constraints)
+    val width = maxOf(shell.width, constraints.minWidth, target.roundToPx()).coerceAtMost(constraints.maxWidth)
+    val height = maxOf(shell.height, constraints.minHeight, target.roundToPx()).coerceAtMost(constraints.maxHeight)
+    layout(width, height) {
+        shell.placeRelative((width - shell.width) / 2, (height - shell.height) / 2)
+    }
 }
 
 val LocalPmdPalette = compositionLocalOf { PmdColor.generate(PmdColor.DEFAULT_HUE, dark = true) }
@@ -501,10 +520,6 @@ fun PmdButton(
 
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = PmdDimen.controlMinH)
-            .clip(shape)
-            .background(bg, shape)
-            .then(if (border != null) Modifier.border(PmdDimen.stroke0xs, border, shape) else Modifier)
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
@@ -514,6 +529,11 @@ fun PmdButton(
                 indication = null,
                 onClick = onClick,
             )
+            .pmdControlTarget(LocalPmdControlTarget.current)
+            .defaultMinSize(minHeight = PmdDimen.controlMinH)
+            .clip(shape)
+            .background(bg, shape)
+            .then(if (border != null) Modifier.border(PmdDimen.stroke0xs, border, shape) else Modifier)
             .padding(PaddingValues(horizontal = PmdDimen.space0lg, vertical = PmdDimen.space0sm)),
         contentAlignment = Alignment.Center,
     ) {
@@ -555,10 +575,6 @@ fun PmdIconButton(
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = PmdDimen.controlMinH, minHeight = PmdDimen.controlMinH)
-            .clip(shape)
-            .background(bg, shape)
-            .then(if (border != null) Modifier.border(PmdDimen.stroke0xs, border, shape) else Modifier)
             .focusProperties { canFocus = focusable && allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
@@ -568,6 +584,11 @@ fun PmdIconButton(
                 indication = null,
                 onClick = onClick,
             )
+            .pmdControlTarget(LocalPmdControlTarget.current)
+            .defaultMinSize(minWidth = PmdDimen.controlMinH, minHeight = PmdDimen.controlMinH)
+            .clip(shape)
+            .background(bg, shape)
+            .then(if (border != null) Modifier.border(PmdDimen.stroke0xs, border, shape) else Modifier)
             .padding(PaddingValues(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm)),
         contentAlignment = Alignment.Center,
     ) {
