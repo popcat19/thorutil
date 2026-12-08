@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -191,23 +192,25 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
         } else {
             snapshots.forEachIndexed { idx, snap ->
                 if (idx > 0) PmdDivider()
-                AppVolumeRow(
-                    snap = snap,
-                    enabled = appVolEnabled,
-                    onPercentChange = { pct ->
-                        val next = AppVolumeController.setPercent(ctx, snap.pkg, pct)
-                        snapshots = snapshots.map { if (it.pkg == snap.pkg) it.copy(entry = next) else it }
-                    },
-                    onToggleMute = {
-                        val next = AppVolumeController.toggleMute(ctx, snap.pkg)
-                        snapshots = snapshots.map { if (it.pkg == snap.pkg) it.copy(entry = next) else it }
-                    },
-                    onReset = {
-                        AppVolumeController.resetPackage(ctx, snap.pkg)
-                        audioTick++
-                        cardRefocus?.invoke()
-                    },
-                )
+                key(snap.pkg) {
+                    AppVolumeRow(
+                        snap = snap,
+                        enabled = appVolEnabled,
+                        onPercentChange = { pct ->
+                            val next = AppVolumeController.setPercent(ctx, snap.pkg, pct)
+                            snapshots = snapshots.map { if (it.pkg == snap.pkg) it.copy(entry = next) else it }
+                        },
+                        onToggleMute = {
+                            val next = AppVolumeController.toggleMute(ctx, snap.pkg)
+                            snapshots = snapshots.map { if (it.pkg == snap.pkg) it.copy(entry = next) else it }
+                        },
+                        onReset = {
+                            AppVolumeController.resetPackage(ctx, snap.pkg)
+                            audioTick++
+                            cardRefocus?.invoke()
+                        },
+                    )
+                }
             }
         }
 

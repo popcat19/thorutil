@@ -74,7 +74,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -99,6 +98,7 @@ import dev.popcat19.thorutil.launcher.LauncherCard
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdControlTarget
+import dev.popcat19.thorutil.pmd.LocalPmdFocusedControl
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.LocalPmdSubBack
@@ -111,9 +111,12 @@ import dev.popcat19.thorutil.pmd.PmdCardFocus
 import dev.popcat19.thorutil.pmd.PmdCollapsedCardBody
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdControlAction
+import dev.popcat19.thorutil.pmd.PmdControlActivation
+import dev.popcat19.thorutil.pmd.PmdDockEntry
 import dev.popcat19.thorutil.pmd.PmdDisplayScale
+import dev.popcat19.thorutil.pmd.PmdFocusedControl
 import dev.popcat19.thorutil.pmd.PmdPromptBar
-import dev.popcat19.thorutil.pmd.PmdPromptChip
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdQuickActionRegistry
 import dev.popcat19.thorutil.pmd.PmdScroll
@@ -150,6 +153,7 @@ class MainActivity : ComponentActivity() {
     private val exitCardSignal = mutableIntStateOf(0)
     private val subBackRegistry = PmdSubBackRegistry()
     private val quickActionRegistry = PmdQuickActionRegistry()
+    private val focusedControl = PmdFocusedControl()
     private var quickActionDispatch: ((PromptGlyph) -> Boolean)? = null
     private var globalSelectDispatch: (() -> Boolean)? = null
     private var rStickScrollDispatch: ((Float, Float) -> Unit)? = null
@@ -186,6 +190,7 @@ class MainActivity : ComponentActivity() {
             mapOf("hasFocus" to hasFocus, "nav" to navLevel.value.name, "card" to selectedCard.value.name),
         )
         if (!hasFocus) {
+            focusedControl.resetPress()
             stopKeyRepeat()
             stopStickRepeat()
             stopRStickScroll()
@@ -197,6 +202,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         uiActive.value = false
+        focusedControl.resetPress()
         stopKeyRepeat()
         stopStickRepeat()
         stopRStickScroll()
@@ -257,6 +263,7 @@ class MainActivity : ComponentActivity() {
                     LocalPmdQuickActions provides quickActionRegistry,
                 ) {
                     BackHandler(enabled = navLevel.value == SettingsNavLevel.INSIDE) {
+                        focusedControl.cancelPress()
                         if (!subBackRegistry.consume()) {
                             navLevel.value = SettingsNavLevel.CARDS
                             exitCardSignal.intValue++
@@ -274,6 +281,8 @@ class MainActivity : ComponentActivity() {
                     subBackActive = subBackRegistry.hasActive,
                     inDialog = subBackRegistry.inDialog,
                     quickActionRegistry = quickActionRegistry,
+                    focusedControl = focusedControl,
+                    onActivateControl = ::activateSettingsControl,
                     inheritM3 = inheritM3,
                     m3SeedHue = m3SeedHue,
                     manualHue = manualHue,
@@ -340,6 +349,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onBackAction = {
                         if (navLevel.value == SettingsNavLevel.INSIDE) {
+                            focusedControl.cancelPress()
                             if (!subBackRegistry.consume()) {
                                 navLevel.value = SettingsNavLevel.CARDS
                                 exitCardSignal.intValue++
@@ -442,6 +452,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun drainSubBack() {
+        focusedControl.cancelPress()
         var count = 0
         while (subBackRegistry.consume()) {
             count++
@@ -486,6 +497,12 @@ class MainActivity : ComponentActivity() {
         stickRepeatTask = null
     }
 
+    private fun activateSettingsControl(target: PmdControlActivation) {
+        if (navLevel.value == SettingsNavLevel.INSIDE && !subBackRegistry.inDialog && hasWindowFocus()) {
+            focusedControl.activate(target)
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         val isDown = event.action == KeyEvent.ACTION_DOWN
@@ -495,6 +512,16 @@ class MainActivity : ComponentActivity() {
         if (isUp && code == swallowedUpKeyCode && swallowedUpKeyCode != 0) {
             swallowedUpKeyCode = 0
             return true
+        }
+
+        if (code == KeyEvent.KEYCODE_BUTTON_A) {
+            val inside = navLevel.value == SettingsNavLevel.INSIDE && !subBackRegistry.inDialog
+            val deviceId = event.deviceId
+            if (isDown && inside && event.repeatCount == 0) focusedControl.press(deviceId)
+            if (inside || (focusedControl.capturesKeyFrom(deviceId) && (isUp || event.repeatCount > 0))) {
+                if (isUp) focusedControl.release(deviceId, event.isCanceled)?.let(::activateSettingsControl)
+                return true
+            }
         }
 
         // Let modal dialogs (ChangelogDialog, AutoLaunch picker) handle keys unobstructed.
@@ -533,6 +560,7 @@ class MainActivity : ComponentActivity() {
                 if (isDown && event.repeatCount == 0) {
                     stopKeyRepeat()
                     stopStickRepeat()
+                    focusedControl.cancelPress()
                     val consumedSub = subBackRegistry.consume()
                     if (!consumedSub) {
                         navLevel.value = SettingsNavLevel.CARDS
@@ -627,7 +655,11 @@ class MainActivity : ComponentActivity() {
                     stopStickRepeat()
                     navLevel.value = SettingsNavLevel.INSIDE
                     enterCardSignal.intValue++
-                    swallowedUpKeyCode = code
+                    if (code == KeyEvent.KEYCODE_BUTTON_A) {
+                        focusedControl.press(event.deviceId, canActivate = false)
+                    } else {
+                        swallowedUpKeyCode = code
+                    }
                     DiagLog.log(
                         "settings",
                         DiagDomain.INPUT,
@@ -705,6 +737,8 @@ private fun SettingsBentoScreen(
     subBackActive: Boolean,
     inDialog: Boolean,
     quickActionRegistry: PmdQuickActionRegistry,
+    focusedControl: PmdFocusedControl,
+    onActivateControl: (PmdControlActivation) -> Unit,
     inheritM3: Boolean,
     m3SeedHue: Int?,
     manualHue: Int,
@@ -1098,10 +1132,8 @@ private fun SettingsBentoScreen(
         if (!cardHasFocus || enterCardSignal > 0 || cardRefocusSignal > 0) {
             withFrameNanos {}
             if (navLevel == SettingsNavLevel.INSIDE && !cardHasFocus && !subBackActive && !inDialog) {
-                runCatching {
-                    cardRequesters[selectedCard]?.requestFocus()
-                    focusManager.moveFocus(FocusDirection.Enter)
-                }
+                // The non-focusable card group delegates this request to a descendant.
+                runCatching { cardRequesters[selectedCard]?.requestFocus() }
             }
         }
     }
@@ -1120,34 +1152,36 @@ private fun SettingsBentoScreen(
         movableContentOf<@Composable () -> Unit> { content -> content() }
     }
     val renderLiveCard: @Composable () -> Unit = {
-        key(selectedCard) {
-            CardSlot(
-                cardId = selectedCard,
-                backend = backend,
-                pendingCount = pending.size,
-                prefsEpoch = prefsEpoch,
-                uiActive = uiActive,
-                inheritM3 = inheritM3,
-                m3SeedHue = m3SeedHue,
-                manualHue = manualHue,
-                dark = dark,
-                experimentalShell = experimentalShell,
-                exportPicked = exportPicked,
-                onRequestShizuku = summaryDeps.onRequestShizuku,
-                onRecheckPriv = summaryDeps.onRecheckPriv,
-                onOpenChangelog = summaryDeps.onOpenChangelog,
-                onDismissPending = summaryDeps.onDismissPending,
-                onExperimentalShellChange = onExperimentalShellChange,
-                onImported = {
-                    prefsEpoch++
-                    onSyncExperimentalShell()
-                    onReloadTheme()
-                },
-                onBumpPrefs = { prefsEpoch++ },
-                onInheritM3Change = onInheritM3Change,
-                onManualHueChange = onManualHueChange,
-                onDarkChange = onDarkChange,
-            )
+        CompositionLocalProvider(LocalPmdFocusedControl provides focusedControl) {
+            key(selectedCard) {
+                CardSlot(
+                    cardId = selectedCard,
+                    backend = backend,
+                    pendingCount = pending.size,
+                    prefsEpoch = prefsEpoch,
+                    uiActive = uiActive,
+                    inheritM3 = inheritM3,
+                    m3SeedHue = m3SeedHue,
+                    manualHue = manualHue,
+                    dark = dark,
+                    experimentalShell = experimentalShell,
+                    exportPicked = exportPicked,
+                    onRequestShizuku = summaryDeps.onRequestShizuku,
+                    onRecheckPriv = summaryDeps.onRecheckPriv,
+                    onOpenChangelog = summaryDeps.onOpenChangelog,
+                    onDismissPending = summaryDeps.onDismissPending,
+                    onExperimentalShellChange = onExperimentalShellChange,
+                    onImported = {
+                        prefsEpoch++
+                        onSyncExperimentalShell()
+                        onReloadTheme()
+                    },
+                    onBumpPrefs = { prefsEpoch++ },
+                    onInheritM3Change = onInheritM3Change,
+                    onManualHueChange = onManualHueChange,
+                    onDarkChange = onDarkChange,
+                )
+            }
         }
     }
     fun Modifier.settingsCardFocus(cardId: SettingsCardId, active: Boolean): Modifier = this
@@ -1423,40 +1457,50 @@ private fun SettingsBentoScreen(
             }
 
             val exitAction = SettingsNav.primaryDockAction(navLevel, subBackActive)
-            val cardCtaIndex = SettingsNav.dockCardCtaIndex(exitAction, focusedQuickActions)
-            val navigationAction = PmdQuickAction(
-                exitAction.glyph,
-                exitAction.label,
-                style = if (cardCtaIndex == null) PmdButtonStyle.CTA else PmdButtonStyle.STANDARD,
-            ) {
-                when (exitAction) {
-                    SettingsDockAction.ENTER -> onSelectCard(selectedCard, true)
-                    SettingsDockAction.CLOSE -> closeCardFromPointer(onBackAction)
-                    SettingsDockAction.DONE -> onBackAction()
-                }
+            val activation = focusedControl.currentActivation()?.takeIf { navLevel == SettingsNavLevel.INSIDE && !inDialog }
+            val activateAction = activation?.let { target ->
+                PmdDockEntry(target, PmdQuickAction(PromptGlyph.A, target.action.label, style = PmdButtonStyle.CTA) {
+                    onActivateControl(target)
+                })
             }
+            val cardCtaIndex = if (activateAction == null) SettingsNav.dockCardCtaIndex(exitAction, focusedQuickActions) else null
+            val railBack = activation?.action == PmdControlAction.EDIT_VALUE
+            val navigationAction = if (activation?.action == PmdControlAction.DONE) null else PmdDockEntry(
+                Triple(selectedCard, exitAction, railBack),
+                PmdQuickAction(
+                    exitAction.glyph,
+                    if (railBack) "Back" else exitAction.label,
+                    style = if (activateAction == null && exitAction != SettingsDockAction.CLOSE) {
+                        PmdButtonStyle.CTA
+                    } else {
+                        PmdButtonStyle.STANDARD
+                    },
+                ) {
+                    when (exitAction) {
+                        SettingsDockAction.ENTER -> onSelectCard(selectedCard, true)
+                        SettingsDockAction.CLOSE -> closeCardFromPointer(onBackAction)
+                        SettingsDockAction.DONE -> onBackAction()
+                    }
+                },
+            )
             PmdPromptBar(
                 focusTitle = selectedCard.title,
                 compact = compactDock,
                 pageLabel = "${panes.indexOf(visiblePane) + 1}/${panes.size}",
                 wrapActions = SettingsNav.wrapDockActions(viewportHeightDp),
-                focusedActions = listOf(navigationAction) + focusedQuickActions.mapIndexed { index, action ->
-                    if (action.style == PmdButtonStyle.CTA && index != cardCtaIndex) {
+                focusedActions = listOfNotNull(activateAction, navigationAction) + focusedQuickActions.mapIndexed { index, action ->
+                    val styled = if (action.style == PmdButtonStyle.CTA && index != cardCtaIndex) {
                         action.copy(style = PmdButtonStyle.STANDARD)
                     } else {
                         action
                     }
+                    PmdDockEntry(Triple(selectedCard, liveCardActions.isNotEmpty(), action.glyph to action.label), styled)
                 },
                 globalAction = PmdQuickAction(PromptGlyph.SELECT, if (pending.isNotEmpty()) "${pending.size} new" else "Changes") {
                     showAllChangelog = pending.isEmpty()
                     showChangelog = true
                 },
                 columnAction = PmdQuickAction(PromptGlyph.L1R1, "Pane") { onStepPane(1) },
-                passiveAction = if (navLevel == SettingsNavLevel.INSIDE) {
-                    { PmdPromptChip(glyph = PromptGlyph.A, label = if (subBackActive) "Confirm" else "Select") }
-                } else {
-                    null
-                },
             )
         }
 

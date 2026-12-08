@@ -15,7 +15,6 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -443,22 +443,24 @@ fun PmdPillToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     externalInteraction: MutableInteractionSource? = null,
+    rowFocused: Boolean = false,
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
     val interaction = externalInteraction ?: remember { MutableInteractionSource() }
-    val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus
+    val control = rememberPmdControlFocus(externalInteraction == null && allowFocus && enabled, onActivate = { onCheckedChange(!checked) })
+    val focused = control.focused && allowFocus
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radiusPill)
 
-    val toggleColors = resolvePmdToggleArgb(p, checked, enabled, hovered, focused, pressed)
+    val toggleColors = resolvePmdToggleArgb(p, checked, enabled, hovered, focused || rowFocused, pressed)
     val fill = Color(toggleColors.fill)
     val ring: Color? = toggleColors.ring?.let(::Color)
 
     val interactiveMod = if (externalInteraction == null) {
         Modifier
+            .then(control.modifier)
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
@@ -511,8 +513,8 @@ fun PmdButton(
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
     val interaction = remember { MutableInteractionSource() }
-    val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus
+    val control = rememberPmdControlFocus(allowFocus && enabled, onActivate = onClick)
+    val focused = control.focused && allowFocus
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radiusPill)
@@ -520,6 +522,7 @@ fun PmdButton(
 
     Box(
         modifier = modifier
+            .then(control.modifier)
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
@@ -567,14 +570,15 @@ fun PmdIconButton(
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
     val interaction = remember { MutableInteractionSource() }
-    val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus && focusable
+    val control = rememberPmdControlFocus(focusable && allowFocus && enabled, onActivate = onClick)
+    val focused = control.focused && allowFocus && focusable
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val (bg, fg, border) = resolvePmdButtonColors(p, style, enabled, selected, hovered, focused, pressed)
 
     Box(
         modifier = modifier
+            .then(control.modifier)
             .focusProperties { canFocus = focusable && allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
@@ -656,8 +660,8 @@ fun PmdInlineChoice(
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
     val interaction = remember { MutableInteractionSource() }
-    val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus
+    val control = rememberPmdControlFocus(allowFocus && enabled, onActivate = { onCheckedChange(!checked) })
+    val focused = control.focused && allowFocus
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radius0md)
     val ring = if (enabled && focused && !pressed) p.base06 else null
@@ -667,6 +671,7 @@ fun PmdInlineChoice(
             .defaultMinSize(minHeight = 24.dp)
             .clip(shape)
             .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier)
+            .then(control.modifier)
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
@@ -689,6 +694,7 @@ fun PmdInlineChoice(
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             externalInteraction = interaction,
+            rowFocused = focused,
         )
     }
 }
@@ -705,8 +711,8 @@ fun PmdListRow(
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
     val interaction = remember { MutableInteractionSource() }
-    val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus
+    val control = rememberPmdControlFocus(allowFocus && enabled, onActivate = onClick)
+    val focused = control.focused && allowFocus
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radius0md)
@@ -725,6 +731,7 @@ fun PmdListRow(
             .clip(shape)
             .background(bg, shape)
             .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier)
+            .then(control.modifier)
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
@@ -760,7 +767,7 @@ fun PmdTextField(
     compact: Boolean = false,
     centered: Boolean = false,
     focusableShell: Boolean = true,
-    editSignal: Int = 0,
+    editRequest: ((canEdit: Boolean) -> Boolean)? = null,
     onEditingChange: ((editing: Boolean, restoreParentFocus: Boolean) -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
@@ -780,7 +787,6 @@ fun PmdTextField(
     val inputRequester = remember { FocusRequester() }
     val shellInteraction = remember { MutableInteractionSource() }
     val inputInteraction = remember { MutableInteractionSource() }
-    val shellFocused = shellInteraction.collectIsFocusedAsState().value && allowFocus && focusableShell && !editing
     val hovered = shellInteraction.collectIsHoveredAsState().value || inputInteraction.collectIsHoveredAsState().value
     val pressed = shellInteraction.collectIsPressedAsState().value
     val imeVisible = WindowInsets.isImeVisible
@@ -797,22 +803,12 @@ fun PmdTextField(
         )
     }
 
-    fun startEditing() {
-        if (!allowFocus || !enabled || editing) return
-        imeWasVisible = false
-        imeOpenedAtMs = SystemClock.uptimeMillis()
-        editing = true
-        DiagLog.log(
-            "settings",
-            DiagDomain.IME,
-            "textfield_start_edit",
-            mapOf("placeholder" to placeholder, "pin" to PinMode.current(ctx.applicationContext).label),
-        )
-        onEditingChange?.invoke(true, false)
-    }
+    var editorBackHandler by remember(subBack) { mutableStateOf<(() -> Boolean)?>(null) }
 
     fun finishEditing(restoreShell: Boolean) {
         if (!editing) return
+        editorBackHandler?.let { subBack?.remove(it) }
+        editorBackHandler = null
         editing = false
         inputHadFocus = false
         imeWasVisible = false
@@ -829,8 +825,46 @@ fun PmdTextField(
         }
     }
 
-    LaunchedEffect(editSignal) {
-        if (editSignal > 0) startEditing()
+    val finishCurrentEdit by rememberUpdatedState(::finishEditing)
+
+    fun startEditing() {
+        if (!allowFocus || !enabled || editing) return
+        imeWasVisible = false
+        imeOpenedAtMs = SystemClock.uptimeMillis()
+        editing = true
+        // Claim Back before publishing the edit or handing focus to the input.
+        if (subBack != null) {
+            val handler: () -> Boolean = {
+                if (editing) {
+                    finishCurrentEdit(true)
+                    true
+                } else {
+                    false
+                }
+            }
+            editorBackHandler = handler
+            subBack.push(handler)
+        }
+        DiagLog.log(
+            "settings",
+            DiagDomain.IME,
+            "textfield_start_edit",
+            mapOf("placeholder" to placeholder, "pin" to PinMode.current(ctx.applicationContext).label),
+        )
+        onEditingChange?.invoke(true, false)
+    }
+
+    val control = rememberPmdControlFocus(
+        allowFocus && enabled && focusableShell && !editing,
+        { PmdControlAction.EDIT_FIELD },
+        ::startEditing,
+    )
+    val editorControl = rememberPmdControlFocus(allowFocus && enabled && editing, { PmdControlAction.DONE }) {
+        finishEditing(restoreShell = true)
+    }
+
+    LaunchedEffect(editRequest, allowFocus, enabled) {
+        if (editRequest?.invoke(allowFocus && enabled && !editing) == true) startEditing()
     }
 
     LaunchedEffect(imeVisible, editing) {
@@ -857,34 +891,14 @@ fun PmdTextField(
     }
 
     LaunchedEffect(allowFocus, enabled) {
-        if (!allowFocus || !enabled) {
-            if (editing) {
-                editing = false
-                inputHadFocus = false
-                imeWasVisible = false
-                hideIme()
-                onEditingChange?.invoke(false, false)
-            }
-        }
+        if (!allowFocus || !enabled) finishEditing(restoreShell = false)
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(subBack) {
         onDispose {
+            editorBackHandler?.let { subBack?.remove(it) }
             if (editing) hideIme()
         }
-    }
-
-    DisposableEffect(subBack, editing) {
-        val handler: () -> Boolean = {
-            if (editing) {
-                finishEditing(restoreShell = true)
-                true
-            } else {
-                false
-            }
-        }
-        if (editing) subBack?.push(handler)
-        onDispose { subBack?.remove(handler) }
     }
 
     LaunchedEffect(editing) {
@@ -942,7 +956,7 @@ fun PmdTextField(
     }
 
     val shape = RoundedCornerShape(PmdDimen.radius0md)
-    val inputColors = resolvePmdInputArgb(p, enabled, isError, editing, hovered, shellFocused, pressed)
+    val inputColors = resolvePmdInputArgb(p, enabled, isError, editing, hovered, control.focused, pressed)
     val borderColor = inputColors.border?.let(::Color) ?: Color.Transparent
     val textStyle = LocalTextStyle.current.copy(
         color = Color(inputColors.fg),
@@ -976,12 +990,13 @@ fun PmdTextField(
                 if (focusableShell) {
                     Modifier
                         .focusRequester(shellRequester)
+                        .then(control.modifier)
                         .focusProperties { canFocus = allowFocus && enabled }
                         .onPreviewKeyEvent { ev ->
                             if (!allowFocus || !enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (ev.key) {
                                 Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
-                                    startEditing()
+                                    if (ev.nativeKeyEvent.repeatCount == 0) startEditing()
                                     true
                                 }
                                 else -> false
@@ -1027,6 +1042,7 @@ fun PmdTextField(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(inputRequester)
+                        .then(editorControl.modifier)
                         .focusProperties { canFocus = allowFocus && enabled }
                         .onPreviewKeyEvent { ev ->
                             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -1036,6 +1052,7 @@ fun PmdTextField(
                                     finishEditing(restoreShell = true)
                                     true
                                 }
+                                Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> ev.nativeKeyEvent.repeatCount > 0
                                 else -> false
                             }
                         }
@@ -1094,8 +1111,8 @@ fun PmdSegmentedRow(
         items.forEachIndexed { idx, label ->
             val selected = idx == selectedIndex
             val interaction = remember { MutableInteractionSource() }
-            val rawFocused by interaction.collectIsFocusedAsState()
-            val focused = rawFocused && allowFocus
+            val control = rememberPmdControlFocus(allowFocus && enabled, onActivate = { onSelect(idx) })
+            val focused = control.focused && allowFocus
             val hovered by interaction.collectIsHoveredAsState()
             val pressed by interaction.collectIsPressedAsState()
             val shape = when {
@@ -1120,6 +1137,7 @@ fun PmdSegmentedRow(
                     .clip(shape)
                     .background(bg, shape)
                     .then(if (border != null) Modifier.border(PmdDimen.stroke0xs, border, shape) else Modifier)
+                    .then(control.modifier)
                     .focusProperties { canFocus = allowFocus && enabled }
                     .hoverable(interactionSource = interaction, enabled = enabled)
                     .clickable(
@@ -1163,8 +1181,8 @@ fun PmdHueSwatch(color: Color, selected: Boolean, onClick: () -> Unit, label: St
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
     val interaction = remember { MutableInteractionSource() }
-    val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus
+    val control = rememberPmdControlFocus(allowFocus, onActivate = onClick)
+    val focused = control.focused && allowFocus
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val shape = CircleShape
@@ -1181,6 +1199,7 @@ fun PmdHueSwatch(color: Color, selected: Boolean, onClick: () -> Unit, label: St
             .clip(shape)
             .background(color, shape)
             .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier)
+            .then(control.modifier)
             .focusProperties { canFocus = allowFocus }
             .hoverable(interactionSource = interaction)
             .clickable(enabled = allowFocus, interactionSource = interaction, indication = null, onClick = onClick),
@@ -1235,6 +1254,7 @@ fun PmdDialog(
     CompositionLocalProvider(
         LocalPmdAllowFocus provides true,
         LocalPmdSubBack provides dialogSubBack,
+        LocalPmdFocusedControl provides null,
     ) {
         Dialog(
             onDismissRequest = {

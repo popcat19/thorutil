@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -273,18 +274,19 @@ fun PmdPromptChip(
     }
 }
 
+internal data class PmdDockEntry(val identity: Any, val action: PmdQuickAction)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PmdPromptBar(
+internal fun PmdPromptBar(
     focusTitle: String,
     compact: Boolean,
     pageLabel: String,
     wrapActions: Boolean,
-    focusedActions: List<PmdQuickAction>,
+    focusedActions: List<PmdDockEntry>,
     globalAction: PmdQuickAction,
     columnAction: PmdQuickAction,
     modifier: Modifier = Modifier,
-    passiveAction: @Composable (() -> Unit)? = null,
 ) {
     val targetHeight = LocalPmdControlTarget.current
     Row(
@@ -301,8 +303,9 @@ fun PmdPromptBar(
                 .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
         )
         val actions: @Composable () -> Unit = {
-            passiveAction?.invoke()
-            focusedActions.forEach { PmdDockAction(it, targetHeight) }
+            focusedActions.forEach { entry ->
+                key(entry.identity) { PmdDockAction(entry.action, targetHeight) }
+            }
             PmdDockAction(globalAction, targetHeight)
         }
         val actionTrack = Modifier.weight(if (compact) 1f else 3f)

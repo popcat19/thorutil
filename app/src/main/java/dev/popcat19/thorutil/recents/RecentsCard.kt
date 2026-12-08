@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -136,27 +137,31 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
             PmdDivider()
             Text("Locked apps (protected from close / clear all)", style = MaterialTheme.typography.labelLarge)
             for (pkg in locked) {
-                val label = remember(pkg) { RecentsTasks.appLabel(ctx, pkg) }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (label != pkg) {
-                            Text(
-                                pkg,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                key(pkg) {
+                    val label = remember(pkg) { RecentsTasks.appLabel(ctx, pkg) }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (label != pkg) {
+                                Text(
+                                    pkg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
+                        PmdButton("Unlock", onClick = {
+                            val current = Prefs.recentsLockedPackages(ctx)
+                            val remaining = current - pkg
+                            if (pkg in current) Prefs.setRecentsLockedPackages(ctx, remaining)
+                            locked = remaining.sorted()
+                        })
                     }
-                    PmdButton("Unlock", onClick = {
-                        Prefs.toggleRecentsLockedPackage(ctx, pkg)
-                        locked = Prefs.recentsLockedPackages(ctx).sorted()
-                    })
                 }
             }
         }

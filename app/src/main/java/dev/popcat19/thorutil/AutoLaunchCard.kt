@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,43 +91,48 @@ fun AutoLaunchCard(epoch: Int = 0) {
         if (apps.isEmpty()) {
             Text("No managed apps yet.", style = MaterialTheme.typography.bodySmall)
         } else {
+            val appOccurrences = mutableMapOf<String, Int>()
             apps.forEachIndexed { idx, app ->
                 if (idx > 0) PmdDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(app.label, style = MaterialTheme.typography.bodyLarge)
-                            Text(app.pkg, style = MaterialTheme.typography.bodySmall)
+                val occurrence = appOccurrences.getOrDefault(app.pkg, 0)
+                appOccurrences[app.pkg] = occurrence + 1
+                key(app.pkg to occurrence) {
+                    Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(app.pkg, style = MaterialTheme.typography.bodySmall)
+                            }
+                            PmdButton("Remove", style = PmdButtonStyle.DANGER, onClick = {
+                                update(apps.filterNot { it.pkg == app.pkg })
+                            })
                         }
-                        PmdButton("Remove", style = PmdButtonStyle.DANGER, onClick = {
-                            update(apps.filterNot { it.pkg == app.pkg })
-                        })
-                    }
-                    PmdBentoGrid(gap = PmdDimen.space0md) {
-                        tile(PmdTileSpan.HALF) {
-                            PmdInlineChoice(
-                                label = "Boot",
-                                checked = app.onBoot,
-                                spaceBetween = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                onCheckedChange = { v ->
-                                    update(apps.map { if (it.pkg == app.pkg) it.copy(onBoot = v) else it })
-                                },
-                            )
-                        }
-                        tile(PmdTileSpan.HALF) {
-                            PmdInlineChoice(
-                                label = "Keep alive",
-                                checked = app.keepAlive,
-                                spaceBetween = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                onCheckedChange = { v ->
-                                    update(apps.map { if (it.pkg == app.pkg) it.copy(keepAlive = v) else it })
-                                },
-                            )
+                        PmdBentoGrid(gap = PmdDimen.space0md) {
+                            tile(PmdTileSpan.HALF) {
+                                PmdInlineChoice(
+                                    label = "Boot",
+                                    checked = app.onBoot,
+                                    spaceBetween = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onCheckedChange = { v ->
+                                        update(apps.map { if (it.pkg == app.pkg) it.copy(onBoot = v) else it })
+                                    },
+                                )
+                            }
+                            tile(PmdTileSpan.HALF) {
+                                PmdInlineChoice(
+                                    label = "Keep alive",
+                                    checked = app.keepAlive,
+                                    spaceBetween = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onCheckedChange = { v ->
+                                        update(apps.map { if (it.pkg == app.pkg) it.copy(keepAlive = v) else it })
+                                    },
+                                )
+                            }
                         }
                     }
                 }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -55,10 +55,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
+import dev.popcat19.thorutil.pmd.LocalPmdFocusedControl
 import dev.popcat19.thorutil.pmd.LocalPmdSubBack
+import dev.popcat19.thorutil.pmd.PmdControlAction
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdIconButton
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.rememberPmdControlFocus
 import dev.popcat19.thorutil.pmd.resolvePmdSliderArgb
 import kotlin.math.roundToInt
 
@@ -86,11 +89,35 @@ fun NumberSetting(
 
     val clusterRequester = remember { FocusRequester() }
     val clusterInteraction = remember { MutableInteractionSource() }
-    val clusterRawFocused by clusterInteraction.collectIsFocusedAsState()
+    val railRequester = remember { FocusRequester() }
     var fieldEditing by remember { mutableStateOf(false) }
-    var editSignal by remember { mutableIntStateOf(0) }
+    var editRequest by remember { mutableStateOf<((Boolean) -> Boolean)?>(null) }
     var restoreClusterSignal by remember { mutableIntStateOf(0) }
-    val clusterFocused = clusterRawFocused && allowFocus && enabled && !fieldEditing
+    var restoreRailSignal by remember { mutableIntStateOf(0) }
+    var editingFromRail by remember { mutableStateOf(false) }
+    fun requestNumberEdit(fromRail: Boolean, stillValid: () -> Boolean) {
+        editRequest = object : (Boolean) -> Boolean {
+            override fun invoke(canEdit: Boolean): Boolean {
+                if (editRequest !== this) return false
+                editRequest = null
+                if (!canEdit || !stillValid()) return false
+                editingFromRail = fromRail
+                return true
+            }
+        }
+    }
+    val editNumber: () -> Unit = { requestNumberEdit(fromRail = false) { true } }
+    val clusterFocus = rememberPmdControlFocus(allowFocus && enabled && !fieldEditing, { PmdControlAction.EDIT_NUMBER }, editNumber)
+
+    LaunchedEffect(restoreRailSignal) {
+        if (restoreRailSignal > 0 && editingFromRail && !fieldEditing) {
+            withFrameNanos {}
+            if (editingFromRail && !fieldEditing) {
+                if (allowFocus && enabled) runCatching { railRequester.requestFocus() }
+                editingFromRail = false
+            }
+        }
+    }
     val clusterShape = RoundedCornerShape(PmdDimen.radius0md)
 
     LaunchedEffect(restoreClusterSignal) {
@@ -105,6 +132,7 @@ fun NumberSetting(
     val clusterFocusMod = if (allowFocus && enabled && !fieldEditing) {
         Modifier
             .focusRequester(clusterRequester)
+            .then(clusterFocus.modifier)
             .focusProperties { canFocus = true }
             .onPreviewKeyEvent { ev ->
                 if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -118,7 +146,7 @@ fun NumberSetting(
                         true
                     }
                     Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
-                        editSignal++
+                        if (ev.nativeKeyEvent.repeatCount == 0) editNumber()
                         true
                     }
                     else -> false
@@ -147,7 +175,7 @@ fun NumberSetting(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(clusterShape)
-                .then(if (clusterFocused) Modifier.border(PmdDimen.stroke0xs, p.base06, clusterShape) else Modifier)
+                .then(if (clusterFocus.focused) Modifier.border(PmdDimen.stroke0xs, p.base06, clusterShape) else Modifier)
                 .then(clusterFocusMod)
                 .padding(PmdDimen.space0sm),
             verticalAlignment = Alignment.CenterVertically,
@@ -185,13 +213,17 @@ fun NumberSetting(
                     compact = true,
                     centered = true,
                     focusableShell = false,
-                    editSignal = editSignal,
+                    editRequest = editRequest,
                     onEditingChange = { nowEditing, restoreParentFocus ->
                         val wasEditing = fieldEditing
                         fieldEditing = nowEditing
                         if (wasEditing && !nowEditing) {
                             text = fmt(value)
-                            if (restoreParentFocus && allowFocus) {
+                            if (!restoreParentFocus || !allowFocus) {
+                                editingFromRail = false
+                            } else if (editingFromRail) {
+                                restoreRailSignal++
+                            } else {
                                 restoreClusterSignal++
                             }
                         }
@@ -215,6 +247,9 @@ fun NumberSetting(
                 range = range,
                 step = step,
                 enabled = enabled,
+                focusRequester = railRequester,
+                editingFromRail = editingFromRail,
+                onEditValue = { stillValid -> requestNumberEdit(fromRail = true, stillValid) },
                 onValueChange = { onChange(snap(it)) },
             )
         }
@@ -226,24 +261,37 @@ internal fun PmdFlatSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     step: Float,
-    enabled: Boolean = true,
+    enabled: Boolean,
+    focusRequester: FocusRequester,
+    editingFromRail: Boolean,
+    onEditValue: (() -> Boolean) -> Unit,
     onValueChange: (Float) -> Unit,
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
     val subBack = LocalPmdSubBack.current
+    val focusedControl = LocalPmdFocusedControl.current
     val density = LocalDensity.current
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestRange by rememberUpdatedState(range)
     val interaction = remember { MutableInteractionSource() }
-    val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus
     val hovered by interaction.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
-    var adjusting by remember { mutableStateOf(false) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     val span = (range.endInclusive - range.start).coerceAtLeast(1e-6f)
     val frac = ((value - range.start) / span).coerceIn(0f, 1f)
+    // Each adjustment has its own identity so a delayed edit cannot survive Back and re-entry.
+    var railSession by remember { mutableStateOf<Any?>(null) }
+    val adjusting = railSession != null
+    fun activateRail() {
+        focusedControl?.cancelPress()
+        val session = railSession
+        if (session == null) railSession = Any() else onEditValue { railSession === session }
+    }
+    val control = rememberPmdControlFocus(allowFocus && enabled, {
+        if (railSession != null) PmdControlAction.EDIT_VALUE else PmdControlAction.ADJUST_SLIDER
+    }, ::activateRail)
+    val focused = control.focused
     val sliderColors = resolvePmdSliderArgb(p, enabled, hovered, focused, adjusting, dragging)
     val activeColor = Color(sliderColors.active)
     val handleColor = activeColor
@@ -255,19 +303,23 @@ internal fun PmdFlatSlider(
     val usable = (trackWidthPx - handleW).coerceAtLeast(1f)
     val handleX = (frac * usable).roundToInt()
 
-    LaunchedEffect(focused, enabled) {
-        if (!focused || !enabled) adjusting = false
+    DisposableEffect(Unit) {
+        onDispose { railSession = null }
+    }
+
+    LaunchedEffect(focused, allowFocus, enabled, editingFromRail) {
+        if (!allowFocus || !enabled || (!focused && !editingFromRail)) railSession = null
+    }
+
+    fun finishRailAdjustment(): Boolean {
+        if (railSession == null) return false
+        focusedControl?.cancelPress()
+        railSession = null
+        return true
     }
 
     DisposableEffect(subBack, adjusting) {
-        val handler: () -> Boolean = {
-            if (adjusting) {
-                adjusting = false
-                true
-            } else {
-                false
-            }
-        }
+        val handler = ::finishRailAdjustment
         if (adjusting) subBack?.push(handler)
         onDispose { subBack?.remove(handler) }
     }
@@ -288,6 +340,9 @@ internal fun PmdFlatSlider(
             .then(if (frameOutline != null) Modifier.border(PmdDimen.stroke0xs, frameOutline, frameShape) else Modifier)
             .padding(horizontal = PmdDimen.space0sm)
             .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .focusRequester(focusRequester)
+            .then(control.modifier)
+            .onFocusChanged { if (!it.isFocused && !editingFromRail) railSession = null }
             .focusProperties { canFocus = allowFocus && enabled }
             .onPreviewKeyEvent { ev ->
                 if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -301,16 +356,16 @@ internal fun PmdFlatSlider(
                         true
                     }
                     Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
-                        adjusting = !adjusting
+                        if (ev.nativeKeyEvent.repeatCount == 0) activateRail()
                         true
                     }
                     Key.Escape, Key.Back, Key.ButtonB -> {
-                        if (adjusting) {
-                            adjusting = false
-                            true
-                        } else {
-                            false
+                        if (railSession == null) return@onPreviewKeyEvent false
+                        if (ev.nativeKeyEvent.repeatCount == 0) {
+                            focusedControl?.cancelPress()
+                            if (subBack?.consume() != true) finishRailAdjustment()
                         }
+                        true
                     }
                     else -> false
                 }

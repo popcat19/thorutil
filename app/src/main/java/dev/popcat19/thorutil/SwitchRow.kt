@@ -4,7 +4,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +26,7 @@ import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdPillToggle
+import dev.popcat19.thorutil.pmd.rememberPmdControlFocus
 
 @Composable
 fun SwitchRow(
@@ -39,14 +39,13 @@ fun SwitchRow(
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
     val interaction = remember { MutableInteractionSource() }
-    val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus
+    val control = rememberPmdControlFocus(allowFocus && enabled) { onCheckedChange(!checked) }
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radius0md)
     // PMD labeled choice row: transparent rest/hover, +2dp inset base06 focus ring (8dp radius); inner pill shows its focused state too.
     val rowOutline: Color? = when {
         !enabled || pressed -> null
-        focused -> p.base06
+        control.focused -> p.base06
         else -> null
     }
 
@@ -55,6 +54,7 @@ fun SwitchRow(
             .fillMaxWidth()
             .clip(shape)
             .then(if (rowOutline != null) Modifier.border(PmdDimen.stroke0xs, rowOutline, shape) else Modifier)
+            .then(control.modifier)
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
@@ -81,6 +81,7 @@ fun SwitchRow(
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             externalInteraction = interaction,
+            rowFocused = control.focused,
         )
     }
 }

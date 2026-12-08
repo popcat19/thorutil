@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,13 +37,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private class DensityPresetRow(val preset: Density.Preset)
+
 @Composable
 fun DensityCard(epoch: Int = 0) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val info = remember { mutableStateMapOf<Panel, Density.Info>() }
     val draft = remember { mutableStateMapOf<Panel, Float>() }
-    var presets by remember(epoch) { mutableStateOf(Density.presets(ctx)) }
+    var presets by remember(epoch) { mutableStateOf(Density.presets(ctx).map(::DensityPresetRow)) }
+    fun savePresets() = Density.savePresets(ctx, presets.map { it.preset })
     var name by remember { mutableStateOf("") }
 
     suspend fun refresh() {
@@ -107,30 +111,35 @@ fun DensityCard(epoch: Int = 0) {
         }
         Panel.entries.forEach { p ->
             val i = info[p] ?: return@forEach
-            NumberSetting(
-                "${p.label}: ${i.effective} dpi (phys ${i.physical})",
-                draft[p] ?: i.effective.toFloat(),
-                Density.MIN.toFloat()..Density.MAX.toFloat(), 10f, 0, slider = false,
-            ) { draft[p] = it }
+            key(p) {
+                NumberSetting(
+                    "${p.label}: ${i.effective} dpi (phys ${i.physical})",
+                    draft[p] ?: i.effective.toFloat(),
+                    Density.MIN.toFloat()..Density.MAX.toFloat(), 10f, 0, slider = false,
+                ) { draft[p] = it }
+            }
         }
 
         PmdDivider()
         Text("Presets", style = MaterialTheme.typography.titleSmall)
-        presets.forEach { pr ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-            ) {
-                Text("${pr.name}: ${pr.top} / ${pr.bottom}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                PmdButton("Apply", onClick = {
-                    act { Density.set(Panel.TOP, pr.top); Density.set(Panel.BOTTOM, pr.bottom) }
-                })
-                PmdButton("Delete", style = PmdButtonStyle.DANGER, onClick = {
-                    presets = presets - pr
-                    Density.savePresets(ctx, presets)
-                    cardRefocus?.invoke()
-                })
+        presets.forEach { row ->
+            val pr = row.preset
+            key(row) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                ) {
+                    Text("${pr.name}: ${pr.top} / ${pr.bottom}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    PmdButton("Apply", onClick = {
+                        act { Density.set(Panel.TOP, pr.top); Density.set(Panel.BOTTOM, pr.bottom) }
+                    })
+                    PmdButton("Delete", style = PmdButtonStyle.DANGER, onClick = {
+                        presets = presets - row
+                        savePresets()
+                        cardRefocus?.invoke()
+                    })
+                }
             }
         }
         Row(
@@ -147,8 +156,9 @@ fun DensityCard(epoch: Int = 0) {
             PmdButton("Save", enabled = name.isNotBlank(), onClick = {
                 val t = draft[Panel.TOP]?.toInt() ?: return@PmdButton
                 val b = draft[Panel.BOTTOM]?.toInt() ?: return@PmdButton
-                presets = presets.filter { it.name != name.trim() } + Density.Preset(name.trim(), t, b)
-                Density.savePresets(ctx, presets)
+                val presetName = name.trim()
+                presets = presets.filter { it.preset.name != presetName } + DensityPresetRow(Density.Preset(presetName, t, b))
+                savePresets()
                 name = ""
                 runCatching { presetNameRequester.requestFocus() }
             })
