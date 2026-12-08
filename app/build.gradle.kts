@@ -97,3 +97,5 @@ val buildPerf = daemonTask("buildPerf", "thor-perf.c", "libthorperf.so")
 android.sourceSets.getByName("main").jniLibs.srcDir(daemonOut)
 
 tasks.named("preBuild") { dependsOn(buildDaemon, buildFan, buildPerf) }
+
+apply(from = rootProject.file("gradle/pmd-controls.gradle"))

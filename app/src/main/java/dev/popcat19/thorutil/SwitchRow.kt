@@ -5,12 +5,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,9 +27,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
+import dev.popcat19.thorutil.pmd.LocalPmdMouseContract
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
+import dev.popcat19.thorutil.pmd.PmdControlInput
 import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdMouseTokens
 import dev.popcat19.thorutil.pmd.PmdPillToggle
 
 @Composable
@@ -36,6 +44,10 @@ fun SwitchRow(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    if (LocalPmdMouseContract.current) {
+        MouseChoiceRow(title, checked, subtitle, enabled, onCheckedChange)
+        return
+    }
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
     val interaction = remember { MutableInteractionSource() }
@@ -82,5 +94,57 @@ fun SwitchRow(
             onCheckedChange = onCheckedChange,
             externalInteraction = interaction,
         )
+    }
+}
+
+@Composable
+private fun MouseChoiceRow(
+    title: String,
+    checked: Boolean,
+    subtitle: String?,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val p = LocalPmdPalette.current
+    val allowFocus = LocalPmdAllowFocus.current
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = RoundedCornerShape(PmdMouseTokens.stencilRadius.dp)
+    val ring = PmdControlInput(enabled, hovered, focused && allowFocus, pressed).stencil()?.color(p)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .focusProperties { canFocus = allowFocus && enabled }
+            .hoverable(interactionSource = interaction, enabled = enabled)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                interactionSource = interaction,
+                indication = null,
+                onValueChange = onCheckedChange,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = PmdMouseTokens.stencilHeight.dp)
+                .then(if (ring != null) Modifier.border(PmdMouseTokens.stroke.dp, ring, shape) else Modifier)
+                .padding(PmdMouseTokens.stencilPadding.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmdMouseTokens.stencilGap.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = if (enabled) p.base05 else p.base03, style = MaterialTheme.typography.bodyLarge)
+                if (subtitle != null) {
+                    Text(subtitle, color = if (enabled) p.base04 else p.base03, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            PmdPillToggle(checked, onCheckedChange, enabled = enabled, externalInteraction = interaction)
+        }
     }
 }

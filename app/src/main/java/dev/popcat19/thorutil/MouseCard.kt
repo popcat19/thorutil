@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
+import dev.popcat19.thorutil.pmd.LocalPmdMouseContract
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
@@ -112,50 +114,52 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
                 )
             },
         )
-        SwitchRow("Keep daemon running", onBoot) {
-            onBoot = it
-            Prefs.setDaemonOnBoot(ctx, it)
-            KeeperService.sync(ctx.applicationContext)
+        CompositionLocalProvider(LocalPmdMouseContract provides true) {
+            SwitchRow("Keep daemon running", onBoot) {
+                onBoot = it
+                Prefs.setDaemonOnBoot(ctx, it)
+                KeeperService.sync(ctx.applicationContext)
+            }
+            SwitchRow("Off on lockscreen", lockOff) {
+                lockOff = it
+                Prefs.setLockSuspend(ctx, it)
+                KeeperService.sync(ctx.applicationContext)
+            }
+            SwitchRow(
+                title = "Rotate D-pad in portrait",
+                subtitle = "Mouse mode only; games outside mouse mode stay untouched",
+                checked = rotDpad,
+            ) {
+                rotDpad = it
+                Prefs.setMouseRotateDpad(ctx, it)
+                act { if (Daemon.state().running) Daemon.restart(ctx) }
+            }
+            SwitchRow(
+                title = "Ignore touch focus",
+                subtitle = "Start pointer on top; only L3 or AYN focus combos move it",
+                checked = ignoreTouch,
+            ) {
+                ignoreTouch = it
+                Prefs.setMouseIgnoreTouchFocus(ctx, it)
+                act { if (Daemon.state().running) Daemon.restart(ctx) }
+            }
+            SwitchRow(
+                title = "Hide cursor when idle",
+                subtitle = "Hides pointer after inactivity (useful during playback); returns on mouse input",
+                checked = idleHide,
+            ) {
+                idleHide = it
+                Prefs.setMouseIdleHide(ctx, it)
+                act { if (Daemon.state().running) Daemon.restart(ctx) }
+            }
+            if (idleHide) {
+                NumberSetting("Idle hide delay", idleSec, 1f..15f, 1f, 0, "s") { idleSec = it }
+            }
+            PmdDivider()
+            NumberSetting("Deadzone", dz, 0f..0.4f, 0.01f, 2) { dz = it }
+            NumberSetting("Pointer speed", ptr, 200f..4000f, 50f, 0, "px/s") { ptr = it }
+            NumberSetting("Scroll speed", scr, 1f..60f, 1f, 0, "detents/s") { scr = it }
         }
-        SwitchRow("Off on lockscreen", lockOff) {
-            lockOff = it
-            Prefs.setLockSuspend(ctx, it)
-            KeeperService.sync(ctx.applicationContext)
-        }
-        SwitchRow(
-            title = "Rotate D-pad in portrait",
-            subtitle = "Mouse mode only; games outside mouse mode stay untouched",
-            checked = rotDpad,
-        ) {
-            rotDpad = it
-            Prefs.setMouseRotateDpad(ctx, it)
-            act { if (Daemon.state().running) Daemon.restart(ctx) }
-        }
-        SwitchRow(
-            title = "Ignore touch focus",
-            subtitle = "Start pointer on top; only L3 or AYN focus combos move it",
-            checked = ignoreTouch,
-        ) {
-            ignoreTouch = it
-            Prefs.setMouseIgnoreTouchFocus(ctx, it)
-            act { if (Daemon.state().running) Daemon.restart(ctx) }
-        }
-        SwitchRow(
-            title = "Hide cursor when idle",
-            subtitle = "Hides pointer after inactivity (useful during playback); returns on mouse input",
-            checked = idleHide,
-        ) {
-            idleHide = it
-            Prefs.setMouseIdleHide(ctx, it)
-            act { if (Daemon.state().running) Daemon.restart(ctx) }
-        }
-        if (idleHide) {
-            NumberSetting("Idle hide delay", idleSec, 1f..15f, 1f, 0, "s") { idleSec = it }
-        }
-        PmdDivider()
-        NumberSetting("Deadzone", dz, 0f..0.4f, 0.01f, 2) { dz = it }
-        NumberSetting("Pointer speed", ptr, 200f..4000f, 50f, 0, "px/s") { ptr = it }
-        NumberSetting("Scroll speed", scr, 1f..60f, 1f, 0, "detents/s") { scr = it }
     }
 }
 

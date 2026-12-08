@@ -1,0 +1,549 @@
+{
+	"schemaVersion": 1,
+	"lengths": {
+		"stroke-px.0xs": 2,
+		"stroke-px.0sm": 4,
+		"sizing-px.min": 0,
+		"sizing-px.0xs": 2,
+		"sizing-px.0sm": 4,
+		"sizing-px.0md": 8,
+		"sizing-px.0lg": 12,
+		"sizing-px.0xl": 16,
+		"sizing-px.1xs": 24,
+		"sizing-px.1sm": 28,
+		"sizing-px.1md": 32,
+		"sizing-px.1lg": 40,
+		"sizing-px.1xl": 48,
+		"sizing-px.2xs": 64,
+		"sizing-px.2sm": 72,
+		"sizing-px.2md": 80,
+		"sizing-px.2lg": 88,
+		"sizing-px.2xl": 96,
+		"sizing-px.3xs": 104,
+		"sizing-px.3sm": 108,
+		"sizing-px.3md": 112,
+		"sizing-px.3lg": 120,
+		"sizing-px.3xl": 128,
+		"sizing-px.4xs": 160,
+		"sizing-px.4sm": 256,
+		"sizing-px.4md": 512,
+		"sizing-px.4lg": 768,
+		"sizing-px.4xl": 1024,
+		"sizing-px.max": 2048,
+		"spacing-px.min": 0,
+		"spacing-px.0xs": 2,
+		"spacing-px.0sm": 4,
+		"spacing-px.0md": 8,
+		"spacing-px.0lg": 12,
+		"spacing-px.0xl": 16,
+		"spacing-px.1xs": 24,
+		"spacing-px.1sm": 28,
+		"spacing-px.1md": 32,
+		"spacing-px.1lg": 40,
+		"spacing-px.1xl": 48,
+		"spacing-px.2xs": 64,
+		"spacing-px.2sm": 72,
+		"spacing-px.2md": 80,
+		"spacing-px.2lg": 88,
+		"spacing-px.2xl": 96,
+		"spacing-px.3xs": 104,
+		"spacing-px.3sm": 108,
+		"spacing-px.3md": 112,
+		"spacing-px.3lg": 120,
+		"spacing-px.3xl": 128,
+		"radius-px.min": 0,
+		"radius-px.0xs": 2,
+		"radius-px.0sm": 4,
+		"radius-px.0md": 8,
+		"radius-px.0lg": 12,
+		"radius-px.0xl": 16,
+		"radius-px.1xs": 24,
+		"radius-px.1sm": 28,
+		"radius-px.1md": 32,
+		"radius-px.1lg": 40,
+		"radius-px.1xl": 48,
+		"radius-px.2xs": 64,
+		"radius-px.2sm": 72,
+		"radius-px.2md": 80,
+		"radius-px.2lg": 88,
+		"radius-px.2xl": 96,
+		"radius-px.3xs": 104,
+		"radius-px.3sm": 108,
+		"radius-px.3md": 112,
+		"radius-px.3lg": 120,
+		"radius-px.3xl": 128,
+		"radius-px.max": 2048,
+		"font-px.0md": 8,
+		"font-px.0lg": 12,
+		"font-px.0xl": 16,
+		"font-px.1xs": 24,
+		"font-px.1sm": 28,
+		"font-px.1md": 32,
+		"font-px.1lg": 40,
+		"font-px.1xl": 48,
+		"font-px.2xs": 64,
+		"font-px.2sm": 72,
+		"font-px.2md": 80,
+		"font-px.2lg": 88,
+		"font-px.2xl": 96,
+		"font-px.3xs": 104,
+		"font-px.3sm": 108,
+		"font-px.3md": 112,
+		"font-px.3lg": 120,
+		"font-px.3xl": 128,
+		"font-px.4xs": 160,
+		"font-px.4sm": 256
+	},
+	"stroke": "stroke-px.0xs",
+	"typography": {
+		"display-1xl": {
+			"family": "Fredoka",
+			"size": "font-px.1xl",
+			"weight": 700,
+			"lineHeight": 1.25
+		},
+		"display-1lg": {
+			"family": "Fredoka",
+			"size": "font-px.1lg",
+			"weight": 700,
+			"lineHeight": 1.25
+		},
+		"display": {
+			"family": "Fredoka",
+			"size": "font-px.1xs",
+			"weight": 700,
+			"lineHeight": 1.25
+		},
+		"title": {
+			"family": "Fredoka",
+			"size": "font-px.0xl",
+			"weight": 600,
+			"lineHeight": 1.25
+		},
+		"heading": {
+			"family": "Fredoka",
+			"size": "font-px.0lg",
+			"weight": 600,
+			"lineHeight": 1.25
+		},
+		"body": {
+			"family": "Fredoka",
+			"size": "font-px.0lg",
+			"weight": 500,
+			"lineHeight": 1.25
+		},
+		"annotation": {
+			"family": "Fredoka",
+			"size": "font-px.0md",
+			"weight": 500,
+			"lineHeight": 1.25
+		},
+		"mono": {
+			"family": "Fira Code",
+			"size": "font-px.0lg",
+			"weight": 400,
+			"lineHeight": 1.25
+		},
+		"mono-1xs": {
+			"family": "Fira Code",
+			"size": "font-px.1xs",
+			"weight": 400,
+			"lineHeight": 1.25
+		},
+		"mono-annotation": {
+			"family": "Fira Code",
+			"size": "font-px.0md",
+			"weight": 600,
+			"lineHeight": 1.25
+		}
+	},
+	"palette": {
+		"hue": 20,
+		"dark": {
+			"base00": "#160909",
+			"base01": "#231010",
+			"base02": "#381F1F",
+			"base03": "#715252",
+			"base04": "#C76F70",
+			"base05": "#F8A4A3",
+			"base06": "#FBCAC8",
+			"base07": "#FFFFFF",
+			"base08": "#FBCAC8",
+			"base09": "#A178BE",
+			"base0A": "#F8A4A3",
+			"base0B": "#C76F70",
+			"base0C": "#82D2A8",
+			"base0D": "#F2AB83",
+			"base0E": "#BE6F96",
+			"base0F": "#AD6F6F"
+		},
+		"light": {
+			"base00": "#FFDAD9",
+			"base01": "#FBCAC8",
+			"base02": "#E6B8B7",
+			"base03": "#A78180",
+			"base04": "#633B3B",
+			"base05": "#584140",
+			"base06": "#372222",
+			"base07": "#000000",
+			"base08": "#932A33",
+			"base09": "#6D398E",
+			"base0A": "#932A33",
+			"base0B": "#932A33",
+			"base0C": "#006641",
+			"base0D": "#873D00",
+			"base0E": "#8A2B60",
+			"base0F": "#705554"
+		}
+	},
+	"stencil": {
+		"padding": "spacing-px.0sm",
+		"radius": "radius-px.0md",
+		"height": "sizing-px.1xs",
+		"gap": "spacing-px.0sm",
+		"outlines": {
+			"hover": "base05",
+			"focus": "base06",
+			"pressed": null
+		}
+	},
+	"action": {
+		"geometry": {
+			"height": "sizing-px.1xs",
+			"block": "spacing-px.0sm",
+			"inline": "spacing-px.0sm",
+			"label": "spacing-px.0md",
+			"radius": "radius-px.max"
+		},
+		"iconGeometry": {
+			"inline": "spacing-px.0md",
+			"label": "spacing-px.0sm",
+			"icon": "sizing-px.0lg",
+			"only": "sizing-px.1xs"
+		},
+		"joinedPositions": {
+			"left": [
+				"radius-px.0xl",
+				"radius-px.0md",
+				"radius-px.0md",
+				"radius-px.0xl"
+			],
+			"middle": [
+				"radius-px.0md",
+				"radius-px.0md",
+				"radius-px.0md",
+				"radius-px.0md"
+			],
+			"right": [
+				"radius-px.0md",
+				"radius-px.0xl",
+				"radius-px.0xl",
+				"radius-px.0md"
+			]
+		},
+		"states": {
+			"rest": {
+				"fill": "base02",
+				"text": "base05",
+				"typography": "body"
+			},
+			"hover": {
+				"fill": "base02",
+				"text": "base05",
+				"typography": "body",
+				"outline": "base05"
+			},
+			"focus": {
+				"fill": "base02",
+				"text": "base05",
+				"typography": "body",
+				"outline": "base06"
+			},
+			"nested": {
+				"fill": "base01",
+				"text": "base05",
+				"typography": "body"
+			},
+			"nested-hover": {
+				"fill": "base01",
+				"text": "base05",
+				"typography": "body",
+				"outline": "base05"
+			},
+			"nested-focus": {
+				"fill": "base01",
+				"text": "base05",
+				"typography": "body",
+				"outline": "base06"
+			},
+			"selected": {
+				"fill": "base06",
+				"text": "base00",
+				"typography": "heading"
+			},
+			"selected-hover": {
+				"fill": "base05",
+				"text": "base00",
+				"typography": "heading"
+			},
+			"selected-focus": {
+				"fill": "base07",
+				"text": "base00",
+				"typography": "heading"
+			},
+			"disabled": {
+				"fill": "base00",
+				"text": "base03",
+				"typography": "body",
+				"outline": "base03"
+			},
+			"disabled-selected": {
+				"fill": "base03",
+				"text": "base00",
+				"typography": "body"
+			},
+			"danger": {
+				"fill": "base01",
+				"text": "base06",
+				"typography": "body",
+				"outline": "base07"
+			},
+			"danger-hover": {
+				"fill": "base07",
+				"text": "base00",
+				"typography": "heading"
+			},
+			"danger-focus": {
+				"fill": "base07",
+				"text": "base00",
+				"typography": "heading"
+			},
+			"pressed": {
+				"fill": "base02",
+				"text": "base05",
+				"typography": "body"
+			},
+			"nested-pressed": {
+				"fill": "base01",
+				"text": "base05",
+				"typography": "body"
+			},
+			"selected-pressed": {
+				"fill": "base06",
+				"text": "base00",
+				"typography": "heading"
+			},
+			"danger-pressed": {
+				"fill": "base06",
+				"text": "base00",
+				"typography": "body"
+			}
+		}
+	},
+	"checkbox": {
+		"geometry": {
+			"width": "sizing-px.1sm",
+			"height": "sizing-px.0xl",
+			"radius": "radius-px.max",
+			"mark": {
+				"icon": "triangle",
+				"size": "sizing-px.0lg",
+				"color": "base00"
+			}
+		},
+		"states": {
+			"selected": {
+				"fill": "base06",
+				"ring": null,
+				"mark": null
+			},
+			"selected-hover": {
+				"fill": "base05",
+				"ring": null,
+				"mark": null
+			},
+			"selected-focus": {
+				"fill": "base07",
+				"ring": null,
+				"mark": null
+			},
+			"unselected": {
+				"fill": "base00",
+				"ring": "base05",
+				"mark": null
+			},
+			"unselected-hover": {
+				"fill": "base02",
+				"ring": "base06",
+				"mark": null
+			},
+			"unselected-focus": {
+				"fill": "base00",
+				"ring": "base07",
+				"mark": null
+			},
+			"mixed": {
+				"fill": "base06",
+				"ring": null,
+				"mark": "triangle"
+			},
+			"mixed-hover": {
+				"fill": "base05",
+				"ring": null,
+				"mark": "triangle"
+			},
+			"mixed-focus": {
+				"fill": "base07",
+				"ring": null,
+				"mark": "triangle"
+			},
+			"unavailable": {
+				"fill": "base00",
+				"ring": "base03",
+				"mark": null
+			},
+			"selected-unavailable": {
+				"fill": "base03",
+				"ring": null,
+				"mark": null
+			},
+			"mixed-unavailable": {
+				"fill": "base03",
+				"ring": null,
+				"mark": "triangle"
+			},
+			"unselected-pressed": {
+				"fill": "base02",
+				"ring": null,
+				"mark": null
+			},
+			"selected-pressed": {
+				"fill": "base06",
+				"ring": null,
+				"mark": null
+			},
+			"mixed-pressed": {
+				"fill": "base06",
+				"ring": null,
+				"mark": "triangle"
+			}
+		}
+	},
+	"field": {
+		"geometry": {
+			"height": "sizing-px.1xs",
+			"minWidth": "sizing-px.1lg",
+			"shell": "spacing-px.0sm",
+			"label": "spacing-px.0sm",
+			"innerMinWidth": "sizing-px.1md",
+			"spacerHeight": "sizing-px.0xs",
+			"radius": "radius-px.0md"
+		},
+		"states": {
+			"rest": {
+				"fill": "base00",
+				"text": "base05",
+				"typography": "body",
+				"outline": "base02"
+			},
+			"hover": {
+				"fill": "base00",
+				"text": "base05",
+				"typography": "body",
+				"outline": "base05"
+			},
+			"focus": {
+				"fill": "base00",
+				"text": "base05",
+				"typography": "body",
+				"outline": "base06"
+			},
+			"disabled": {
+				"fill": "base00",
+				"text": "base03",
+				"typography": "body",
+				"outline": "base03"
+			},
+			"error": {
+				"fill": "base00",
+				"text": "base05",
+				"typography": "body",
+				"outline": "base07"
+			},
+			"pressed": {
+				"fill": "base00",
+				"text": "base05",
+				"typography": "body"
+			},
+			"editing": {
+				"fill": "base00",
+				"text": "base05",
+				"typography": "body",
+				"outline": "base07"
+			}
+		}
+	},
+	"rail": {
+		"geometry": {
+			"bar": "sizing-px.0lg",
+			"height": "sizing-px.1xs",
+			"gap": "spacing-px.0sm",
+			"progressBar": "sizing-px.0lg",
+			"progressGap": "spacing-px.0xs",
+			"progressRadius": "radius-px.max",
+			"knob": "sizing-px.0sm",
+			"tick": "sizing-px.0xs",
+			"tickHeight": "sizing-px.1xs",
+			"inner": "radius-px.0sm",
+			"outer": "radius-px.max",
+			"sliderWidth": "sizing-px.3xl",
+			"progressWidth": [
+				"sizing-px.3xl",
+				"sizing-px.0xl"
+			]
+		},
+		"paint": {
+			"track": "base02",
+			"rest": "base06",
+			"hover": "base05",
+			"focus": "base07",
+			"disabled": "base03",
+			"neutral": "base09",
+			"pressed": "base06"
+		},
+		"radii": {
+			"progress": [
+				"radius-px.max",
+				"radius-px.max",
+				"radius-px.max",
+				"radius-px.max"
+			],
+			"leading": [
+				"radius-px.max",
+				"radius-px.0sm",
+				"radius-px.0sm",
+				"radius-px.max"
+			],
+			"trailing": [
+				"radius-px.0sm",
+				"radius-px.max",
+				"radius-px.max",
+				"radius-px.0sm"
+			]
+		}
+	},
+	"icons": {
+		"viewBox": "0 0 24 24",
+		"filled": {
+			"triangle": [
+				"M12 1.67a2.914 2.914 0 0 0 -2.492 1.403l-8.11 13.537a2.914 2.914 0 0 0 2.484 4.385h16.225a2.914 2.914 0 0 0 2.503 -4.371l-8.116 -13.546a2.917 2.917 0 0 0 -2.494 -1.408z"
+			],
+			"minus": [
+				"M5 11h14a1 1 0 0 1 0 2h-14a1 1 0 0 1 0 -2z"
+			],
+			"plus": [
+				"M12 4a1 1 0 0 1 1 1v6h6a1 1 0 0 1 0 2h-6v6a1 1 0 0 1 -2 0v-6h-6a1 1 0 0 1 0 -2h6v-6a1 1 0 0 1 1 -1"
+			]
+		}
+	}
+}

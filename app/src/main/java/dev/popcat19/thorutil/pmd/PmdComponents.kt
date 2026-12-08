@@ -434,9 +434,15 @@ fun PmdPillToggle(
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(PmdDimen.radiusPill)
 
-    val toggleColors = resolvePmdToggleArgb(p, checked, enabled, hovered, focused, pressed)
-    val fill = Color(toggleColors.fill)
-    val ring: Color? = toggleColors.ring?.let(::Color)
+    val useContract = LocalPmdMouseContract.current
+    val contractPaint = if (useContract) PmdControlInput(enabled, hovered, focused, pressed).toggle(checked) else null
+    val toggleColors = if (!useContract) resolvePmdToggleArgb(p, checked, enabled, hovered, focused, pressed) else null
+    val fill = contractPaint?.fill?.color(p) ?: Color(checkNotNull(toggleColors).fill)
+    val ring = if (contractPaint != null) contractPaint.outline?.color(p) else toggleColors?.ring?.let(::Color)
+    val toggleShape = if (useContract) RoundedCornerShape(PmdMouseTokens.toggleRadius.dp) else shape
+    val toggleWidth = if (useContract) PmdMouseTokens.toggleWidth.dp else 28.dp
+    val toggleHeight = if (useContract) PmdMouseTokens.toggleHeight.dp else 16.dp
+    val stroke = if (useContract) PmdMouseTokens.stroke.dp else PmdDimen.stroke0xs
 
     val interactiveMod = if (externalInteraction == null) {
         Modifier
@@ -455,10 +461,10 @@ fun PmdPillToggle(
     Box(
         modifier = modifier
             .then(interactiveMod)
-            .size(width = 28.dp, height = 16.dp)
-            .clip(shape)
-            .background(fill, shape)
-            .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier),
+            .size(width = toggleWidth, height = toggleHeight)
+            .clip(toggleShape)
+            .background(fill, toggleShape)
+            .then(if (ring != null) Modifier.border(stroke, ring, toggleShape) else Modifier),
     )
 }
 
@@ -763,6 +769,7 @@ fun PmdTextField(
     val hovered = shellInteraction.collectIsHoveredAsState().value || inputInteraction.collectIsHoveredAsState().value
     val pressed = shellInteraction.collectIsPressedAsState().value
     val imeVisible = WindowInsets.isImeVisible
+    val useContract = LocalPmdMouseContract.current
 
     fun hideIme() {
         keyboardController?.hide()
@@ -920,17 +927,37 @@ fun PmdTextField(
         }
     }
 
-    val shape = RoundedCornerShape(PmdDimen.radius0md)
+    val shape = RoundedCornerShape(if (useContract) PmdMouseTokens.fieldRadius.dp else PmdDimen.radius0md)
+    val contractPaint = if (useContract) {
+        PmdControlInput(enabled, hovered, shellFocused, pressed).field(isError, editing)
+    } else {
+        null
+    }
     val inputColors = resolvePmdInputArgb(p, enabled, isError, editing, hovered, shellFocused, pressed)
-    val borderColor = inputColors.border?.let(::Color) ?: Color.Transparent
+    val borderColor = if (contractPaint != null) contractPaint.outline?.color(p) else inputColors.border?.let(::Color)
     val textStyle = LocalTextStyle.current.copy(
-        color = Color(inputColors.fg),
-        fontSize = 12.sp,
-        fontWeight = if (monospace) FontWeight.Normal else FontWeight.Medium,
-        fontFamily = if (monospace) PmdFonts.firaCode else PmdFonts.fredoka,
+        color = contractPaint?.text?.color(p) ?: Color(inputColors.fg),
+        fontSize = if (useContract) PmdMouseTokens.fieldFontSize.sp else 12.sp,
+        fontWeight = when {
+            useContract -> FontWeight(PmdMouseTokens.fieldFontWeight)
+            monospace -> FontWeight.Normal
+            else -> FontWeight.Medium
+        },
+        fontFamily = if (monospace && !useContract) PmdFonts.firaCode else PmdFonts.fredoka,
         textAlign = if (centered) TextAlign.Center else TextAlign.Start,
-    )
-    val shellPad = if (compact) PmdDimen.space0sm else PmdDimen.space0md
+    ).let {
+        if (useContract) it.copy(lineHeight = (PmdMouseTokens.fieldFontSize * PmdMouseTokens.fieldLineHeight).sp) else it
+    }
+    val shellPad = when {
+        useContract -> PmdMouseTokens.fieldShell.dp
+        compact -> PmdDimen.space0sm
+        else -> PmdDimen.space0md
+    }
+    val labelPad = if (useContract) PmdMouseTokens.fieldLabel.dp else 0.dp
+    val shellHeight = if (useContract) PmdMouseTokens.fieldHeight.dp else PmdDimen.controlMinH
+    val shellFill = contractPaint?.fill?.color(p) ?: p.base00
+    val stroke = if (useContract) PmdMouseTokens.stroke.dp else PmdDimen.stroke0xs
+    val contentWidth = if (useContract) Modifier else Modifier.fillMaxWidth()
     val shellAlign = if (centered) Alignment.Center else Alignment.CenterStart
     val effectiveKeyboardOptions = if (keyboardOptions.imeAction == ImeAction.Default) {
         keyboardOptions.copy(imeAction = ImeAction.Done)
@@ -940,17 +967,17 @@ fun PmdTextField(
 
     val shellModifier = if (editing) {
         modifier
-            .defaultMinSize(minHeight = PmdDimen.controlMinH)
+            .defaultMinSize(minHeight = shellHeight)
             .clip(shape)
-            .background(p.base00, shape)
-            .border(PmdDimen.stroke0xs, borderColor, shape)
-            .padding(shellPad)
+            .background(shellFill, shape)
+            .then(if (borderColor != null) Modifier.border(stroke, borderColor, shape) else Modifier)
+            .padding(horizontal = shellPad + labelPad, vertical = shellPad)
     } else {
         modifier
-            .defaultMinSize(minHeight = PmdDimen.controlMinH)
+            .defaultMinSize(minHeight = shellHeight)
             .clip(shape)
-            .background(p.base00, shape)
-            .border(PmdDimen.stroke0xs, borderColor, shape)
+            .background(shellFill, shape)
+            .then(if (borderColor != null) Modifier.border(stroke, borderColor, shape) else Modifier)
             .then(
                 if (focusableShell) {
                     Modifier
@@ -976,7 +1003,7 @@ fun PmdTextField(
                 interactionSource = shellInteraction,
                 indication = null,
             ) { startEditing() }
-            .padding(shellPad)
+            .padding(horizontal = shellPad + labelPad, vertical = shellPad)
     }
 
     Box(
@@ -1003,8 +1030,7 @@ fun PmdTextField(
                         onSend = { finishEditing(restoreShell = true) },
                     ),
                     interactionSource = inputInteraction,
-                    modifier = Modifier
-                        .fillMaxWidth()
+                    modifier = contentWidth
                         .focusRequester(inputRequester)
                         .focusProperties { canFocus = allowFocus && enabled }
                         .onPreviewKeyEvent { ev ->
@@ -1042,13 +1068,13 @@ fun PmdTextField(
                     color = when {
                         !enabled -> p.base03
                         value.isEmpty() -> p.base04
-                        else -> p.base05
+                        else -> textStyle.color
                     },
                     fontFamily = if (value.isEmpty() && placeholder.isNotEmpty()) PmdFonts.fredoka else textStyle.fontFamily,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = contentWidth,
             )
         }
     }
