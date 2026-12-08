@@ -125,6 +125,55 @@ class PmdColorAndNavTest {
     }
 
     @Test
+    fun settingsNavSplitFlingKeepsTheCurrentOrAdjacentPage() {
+        val starts = listOf(0, 240, 480, 720)
+        assertEquals(1, SettingsNav.splitFlingPage(starts, origin = 1, scroll = 270, velocity = 0f))
+        assertEquals(2, SettingsNav.splitFlingPage(starts, origin = 1, scroll = 270, velocity = 1500f))
+        assertEquals(2, SettingsNav.splitFlingPage(starts, origin = 1, scroll = 700, velocity = 9000f))
+        assertEquals(0, SettingsNav.splitFlingPage(starts, origin = 0, scroll = 0, velocity = -9000f))
+        assertEquals(3, SettingsNav.splitFlingPage(starts, origin = 3, scroll = 720, velocity = 9000f))
+    }
+
+    @Test
+    fun settingsNavBrowsePanePreservesSelectionOnlyWithinThatPane() {
+        val cards = setOf(SettingsCardId.THEME, SettingsCardId.ROTATION, SettingsCardId.VOLUME)
+        assertEquals(SettingsCardId.THEME, SettingsNav.cardOnBrowsePane(SettingsCardId.THEME, SettingsPane.SYSTEM, cards))
+        assertEquals(SettingsCardId.ROTATION, SettingsNav.cardOnBrowsePane(SettingsCardId.THEME, SettingsPane.DISPLAY, cards))
+        assertEquals(SettingsCardId.VOLUME, SettingsNav.cardOnBrowsePane(SettingsCardId.VOLUME, SettingsPane.DISPLAY, cards))
+    }
+
+    @Test
+    fun settingsNavShortViewportUsesOneDockRow() {
+        assertFalse(SettingsNav.wrapDockActions(120f))
+        assertFalse(SettingsNav.wrapDockActions(239f))
+        assertTrue(SettingsNav.wrapDockActions(240f))
+    }
+
+    @Test
+    fun settingsNavReservesWorkspaceAndScrollsChromeWhenTheFixedLayoutWillNotFit() {
+        val wideTarget = pmdControlTargetSize(900f, coarsePointer = true)
+        val narrowTarget = pmdControlTargetSize(244f, coarsePointer = true)
+        assertEquals(96f, SettingsNav.scrollableWorkspaceHeight(120f, wideTarget))
+        assertEquals(96f, SettingsNav.scrollableWorkspaceHeight(120f, narrowTarget))
+        assertEquals(96f, SettingsNav.scrollableWorkspaceHeight(231f, wideTarget))
+        assertEquals(null, SettingsNav.scrollableWorkspaceHeight(232f, wideTarget))
+        assertEquals(null, SettingsNav.scrollableWorkspaceHeight(208f, narrowTarget))
+    }
+
+    @Test
+    fun settingsNavDockPreservesOneEnabledCardCtaWithoutReplacingEnterOrDone() {
+        val actions = listOf(
+            PmdQuickAction(PromptGlyph.X, "Disabled", enabled = false, style = PmdButtonStyle.CTA) {},
+            PmdQuickAction(PromptGlyph.Y, "Apply tuning", style = PmdButtonStyle.CTA) {},
+            PmdQuickAction(PromptGlyph.START, "Another", style = PmdButtonStyle.CTA) {},
+        )
+        assertEquals(1, SettingsNav.dockCardCtaIndex(SettingsDockAction.CLOSE, actions))
+        assertEquals(null, SettingsNav.dockCardCtaIndex(SettingsDockAction.CLOSE, actions.take(1)))
+        assertEquals(null, SettingsNav.dockCardCtaIndex(SettingsDockAction.ENTER, actions))
+        assertEquals(null, SettingsNav.dockCardCtaIndex(SettingsDockAction.DONE, actions))
+    }
+
+    @Test
     fun pmdControlTargetSizeUsesViewportNotDockLayout() {
         assertEquals(24, pmdControlTargetSize(900f, coarsePointer = false))
         assertEquals(32, pmdControlTargetSize(768f, coarsePointer = true))

@@ -3,6 +3,8 @@ package dev.popcat19.thorutil.pmd
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -277,6 +279,7 @@ fun PmdPromptBar(
     focusTitle: String,
     compact: Boolean,
     pageLabel: String,
+    wrapActions: Boolean,
     focusedActions: List<PmdQuickAction>,
     globalAction: PmdQuickAction,
     columnAction: PmdQuickAction,
@@ -297,14 +300,24 @@ fun PmdPromptBar(
                 .then(if (compact) Modifier else Modifier.weight(1f))
                 .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
         )
-        FlowRow(
-            modifier = Modifier.weight(if (compact) 1f else 3f),
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-        ) {
+        val actions: @Composable () -> Unit = {
             passiveAction?.invoke()
             focusedActions.forEach { PmdDockAction(it, targetHeight) }
             PmdDockAction(globalAction, targetHeight)
+        }
+        val actionTrack = Modifier.weight(if (compact) 1f else 3f)
+        if (wrapActions) {
+            FlowRow(
+                modifier = actionTrack,
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+            ) { actions() }
+        } else {
+            Row(
+                modifier = actionTrack.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { actions() }
         }
         if (!compact) PmdDockAction(columnAction, targetHeight)
     }

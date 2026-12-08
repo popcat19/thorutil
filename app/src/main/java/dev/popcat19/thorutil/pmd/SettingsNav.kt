@@ -79,6 +79,36 @@ object SettingsNav {
         else -> starts.indices.minBy { abs(starts[it].coerceIn(0, maxScroll) - scroll) }
     }
 
+    fun splitFlingPage(starts: List<Int>, origin: Int, scroll: Int, velocity: Float): Int {
+        val projected = scroll + velocity * 0.12f
+        val adjacent = (origin - 1).coerceAtLeast(0)..(origin + 1).coerceAtMost(starts.lastIndex)
+        return adjacent.minBy { abs(starts[it] - projected) }
+    }
+
+    fun cardOnBrowsePane(
+        selected: SettingsCardId,
+        pane: SettingsPane,
+        available: Set<SettingsCardId>,
+    ): SettingsCardId = if (selected.pane == pane) selected else cardsInPane(pane, available).firstOrNull() ?: selected
+
+    fun wrapDockActions(heightDp: Float): Boolean = heightDp >= 240f
+
+    fun scrollableWorkspaceHeight(heightDp: Float, controlTargetDp: Int): Float? {
+        val cardListMinHeight = 64f
+        val headingAndGap = 32f
+        val chromePaddingAndGaps = 48f
+        val workspaceMinHeight = cardListMinHeight + headingAndGap
+        val fixedChromeHeight = 2 * controlTargetDp + chromePaddingAndGaps
+        return workspaceMinHeight.takeIf { heightDp < fixedChromeHeight + it }
+    }
+
+    fun dockCardCtaIndex(navigation: SettingsDockAction, actions: List<PmdQuickAction>): Int? =
+        if (navigation == SettingsDockAction.CLOSE) {
+            actions.indexOfFirst { it.enabled && it.style == PmdButtonStyle.CTA }.takeIf { it >= 0 }
+        } else {
+            null
+        }
+
     fun primaryDockAction(level: SettingsNavLevel, subBackActive: Boolean): SettingsDockAction = when {
         level == SettingsNavLevel.CARDS -> SettingsDockAction.ENTER
         subBackActive -> SettingsDockAction.DONE

@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -22,22 +23,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,7 +66,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -124,6 +132,7 @@ import dev.popcat19.thorutil.pmd.SettingsSummaryDeps
 import dev.popcat19.thorutil.recents.RecentsCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
@@ -678,6 +687,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private data class SettingsStripDrag(val page: Int, val card: SettingsCardId, val level: SettingsNavLevel)
+
+private data class SettingsBrowseAnchor(val card: SettingsCardId, val offset: Int)
+
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsBentoScreen(
@@ -708,15 +721,18 @@ private fun SettingsBentoScreen(
     onManualHueChange: (Int) -> Unit,
     onDarkChange: (Boolean) -> Unit,
     onReloadTheme: () -> Unit,
-) = BoxWithConstraints(Modifier.fillMaxSize()) {
+) = BoxWithConstraints(
+    Modifier.fillMaxSize().background(LocalPmdPalette.current.base00).windowInsetsPadding(WindowInsets.safeDrawing),
+) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val p = LocalPmdPalette.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val viewportWidthDp = maxWidth.value
+    val viewportHeightDp = maxHeight.value
     val hasTouchscreen = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) }
-    val requestedSplitDetail = SettingsNav.usesDetailPane(viewportWidthDp, maxHeight.value, hasTouchscreen, navLevel)
+    val requestedSplitDetail = SettingsNav.usesDetailPane(viewportWidthDp, viewportHeightDp, hasTouchscreen, navLevel)
     var previousSplitDetail by remember(selectedCard) { mutableStateOf(requestedSplitDetail) }
     val splitDetail = SettingsNav.detailPlacement(
         requestedSplitDetail,
@@ -751,19 +767,40 @@ private fun SettingsBentoScreen(
     val pending = remember(prefsEpoch) { Changelog.pending(ctx) }
     val panes = remember(visibleCards) { SettingsNav.availablePanes(visibleCards) }
     val paneOffsets = remember { mutableStateMapOf<SettingsPane, Int>() }
-    val visiblePane by remember(panes, selectedCard.pane) {
+    var pointerBrowseAnchor by remember(viewportWidthDp) { mutableStateOf<SettingsBrowseAnchor?>(null) }
+    SideEffect {
+        if (navLevel != SettingsNavLevel.CARDS || pointerBrowseAnchor?.card != selectedCard) pointerBrowseAnchor = null
+    }
+    val visiblePane by remember(panes, selectedCard.pane, compactDock) {
         derivedStateOf {
+            val anchor = pointerBrowseAnchor
             val starts = panes.mapNotNull(paneOffsets::get)
-            if (starts.size == panes.size) panes.getOrNull(SettingsNav.visiblePage(starts, stripScroll.value, stripScroll.maxValue))
-            else selectedCard.pane
+            when {
+                compactDock && anchor?.offset == stripScroll.value && anchor.card.pane in panes -> anchor.card.pane
+                starts.size == panes.size -> panes.getOrNull(SettingsNav.visiblePage(starts, stripScroll.value, stripScroll.maxValue))
+                else -> selectedCard.pane
+            }
         }
     }
     var pointerClosePane by remember(selectedCard, enterCardSignal) { mutableStateOf<SettingsPane?>(null) }
-    fun preservePointerClosePane() {
-        if (splitDetail) pointerClosePane = visiblePane
-    }
+    var paneTabSignal by remember { mutableIntStateOf(0) }
     val paneWidths = remember { mutableMapOf<SettingsPane, Int>() }
     var stripViewportWidth by remember { mutableIntStateOf(0) }
+    val browseViewportWidth = with(density) {
+        maxWidth.roundToPx() - 2 * PmdDimen.space0md.roundToPx()
+    }
+    fun closeCardFromPointer(close: () -> Unit) {
+        val pane = visiblePane ?: selectedCard.pane
+        if (splitDetail) {
+            pointerClosePane = pane
+            close()
+        } else {
+            val target = if (compactDock) SettingsNav.cardOnBrowsePane(selectedCard, pane, visibleCards) else selectedCard
+            pointerBrowseAnchor = SettingsBrowseAnchor(target, stripScroll.value)
+            close()
+            if (target != selectedCard) onSelectCard(target, false)
+        }
+    }
     val paneScrolls = remember { SettingsPane.entries.associateWith { androidx.compose.foundation.ScrollState(0) } }
     val paneViewportHeights = remember { mutableMapOf<SettingsPane, Int>() }
     val cardOffsets = remember { mutableMapOf<SettingsCardId, Int>() }
@@ -903,14 +940,90 @@ private fun SettingsBentoScreen(
             Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    LaunchedEffect(selectedCard, enterCardSignal, splitDetail, stripScroll.maxValue, stripViewportWidth) {
+    val defaultFling = ScrollableDefaults.flingBehavior()
+    val currentCard by rememberUpdatedState(selectedCard)
+    val currentLevel by rememberUpdatedState(navLevel)
+    val onBrowsePaneSettled by rememberUpdatedState<(SettingsPane) -> Unit> { pane ->
+        val target = SettingsNav.cardOnBrowsePane(selectedCard, pane, visibleCards)
+        if (target != selectedCard) {
+            pointerBrowseAnchor = SettingsBrowseAnchor(target, stripScroll.value)
+            onSelectCard(target, false)
+        }
+    }
+    var dragStart by remember { mutableStateOf<SettingsStripDrag?>(null) }
+    LaunchedEffect(panes, splitDetail, compactDock) {
+        dragStart = null
+        stripScroll.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                pointerBrowseAnchor = null
+                val starts = panes.mapNotNull(paneOffsets::get)
+                dragStart = if (starts.isNotEmpty() && starts.size == panes.size) {
+                    SettingsStripDrag(
+                        SettingsNav.visiblePage(starts, stripScroll.value, stripScroll.maxValue),
+                        currentCard,
+                        currentLevel,
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+    }
+    val stripFling = remember(defaultFling, panes, splitDetail, compactDock, allowMotion) {
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                val start = dragStart
+                dragStart = null
+                val starts = panes.mapNotNull(paneOffsets::get)
+                if (starts.isEmpty() || starts.size != panes.size) {
+                    return with(defaultFling) { performFling(initialVelocity) }
+                }
+                if (start != null && (start.card != currentCard || start.level != currentLevel)) return initialVelocity
+                if (splitDetail) {
+                    val page = if (start != null) {
+                        SettingsNav.splitFlingPage(starts, start.page, stripScroll.value, initialVelocity)
+                    } else {
+                        SettingsNav.visiblePage(starts, stripScroll.value, stripScroll.maxValue)
+                    }
+                    val target = starts[page].coerceIn(0, stripScroll.maxValue)
+                    if (allowMotion && target != stripScroll.value) {
+                        animate(stripScroll.value.toFloat(), target.toFloat(), animationSpec = tween(180)) { value, _ ->
+                            scrollBy(value - stripScroll.value)
+                        }
+                    }
+                    scrollBy((target - stripScroll.value).toFloat())
+                    return 0f
+                }
+                val remaining = with(defaultFling) { performFling(initialVelocity) }
+                if (compactDock && start?.card == currentCard && currentLevel == SettingsNavLevel.CARDS) {
+                    val page = SettingsNav.visiblePage(starts, stripScroll.value, stripScroll.maxValue)
+                    onBrowsePaneSettled(panes[page])
+                }
+                return remaining
+            }
+        }
+    }
+    LaunchedEffect(selectedCard, enterCardSignal, paneTabSignal, splitDetail, stripScroll.maxValue, stripViewportWidth) {
         withFrameNanos {}
         val preservedPane = pointerClosePane.takeUnless { splitDetail }
-        val pane = preservedPane ?: selectedCard.pane
+        if (preservedPane != null) {
+            // A split offset is not a valid offset in the wider browse strip.
+            if (stripViewportWidth != browseViewportWidth) return@LaunchedEffect
+            val colX = paneOffsets[preservedPane] ?: return@LaunchedEffect
+            val targetX = colX.coerceIn(0, stripScroll.maxValue)
+            if (stripScroll.value != targetX) stripScroll.scrollTo(targetX)
+            val target = SettingsNav.cardOnBrowsePane(selectedCard, preservedPane, visibleCards)
+            pointerBrowseAnchor = SettingsBrowseAnchor(target, stripScroll.value)
+            pointerClosePane = null
+            if (target != selectedCard) onSelectCard(target, false)
+            return@LaunchedEffect
+        }
+        if (!splitDetail && pointerBrowseAnchor?.card == selectedCard) return@LaunchedEffect
+        val pane = selectedCard.pane
         val idx = panes.indexOf(pane).coerceAtLeast(0)
-        val colX = paneOffsets[pane] ?: 0
+        val colX = paneOffsets[pane] ?: return@LaunchedEffect
         val colW = paneWidths[pane] ?: 0
-        val targetX = if (preservedPane != null) {
+        val targetX = if (splitDetail) {
             colX.coerceIn(0, stripScroll.maxValue)
         } else PmdScroll.lookaheadTarget(
             index = idx,
@@ -935,12 +1048,13 @@ private fun SettingsBentoScreen(
                 "vp" to stripViewportWidth,
             ),
         )
-        if (allowMotion && preservedPane == null) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
+        if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
         else stripScroll.scrollTo(targetX)
     }
     LaunchedEffect(selectedCard, navLevel, exitCardSignal, visibleCards, splitDetail) {
         // Wait one frame after expand/collapse so cardOffsets, cardHeights, and paneScroll.maxValue settle.
         withFrameNanos {}
+        if (navLevel == SettingsNavLevel.CARDS && (pointerClosePane != null || pointerBrowseAnchor?.card == selectedCard)) return@LaunchedEffect
         val paneScroll = paneScrolls[selectedCard.pane] ?: return@LaunchedEffect
         val paneCards = SettingsNav.cardsInPane(selectedCard.pane, visibleCards)
         val idx = paneCards.indexOf(selectedCard).coerceAtLeast(0)
@@ -1045,24 +1159,31 @@ private fun SettingsBentoScreen(
         }
         .focusGroup()
 
-    CompositionLocalProvider(LocalPmdControlTarget provides pmdControlTargetSize(viewportWidthDp, hasTouchscreen).dp) {
+    val touchTargetDp = pmdControlTargetSize(viewportWidthDp, hasTouchscreen)
+    val scrollableWorkspaceHeight = SettingsNav.scrollableWorkspaceHeight(viewportHeightDp, touchTargetDp)
+    val scrollChrome = scrollableWorkspaceHeight != null
+    val chromeScroll = rememberScrollState()
+    var navbarHeight by remember { mutableIntStateOf(0) }
+    val topInset = with(density) { PmdDimen.space0md.roundToPx() }
+    LaunchedEffect(scrollChrome) {
+        if (scrollChrome) {
+            val headerHeight = snapshotFlow { navbarHeight }.first { it > 0 }
+            chromeScroll.scrollTo(headerHeight + 2 * topInset)
+        }
+    }
+    CompositionLocalProvider(LocalPmdControlTarget provides touchTargetDp.dp) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(p.base00)
                 .focusRequester(rootFocusRequester)
                 .focusable()
                 .clickable(
                     enabled = navLevel == SettingsNavLevel.INSIDE,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {
-                    preservePointerClosePane()
-                    onExitToCards()
-                },
+                    onClick = { closeCardFromPointer(onExitToCards) },
                 )
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .then(if (scrollChrome) Modifier.verticalScroll(chromeScroll) else Modifier)
                 .padding(PmdDimen.space0md),
             verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
         ) {
@@ -1071,11 +1192,12 @@ private fun SettingsBentoScreen(
             val navTabOffsets = remember { mutableMapOf<SettingsPane, Int>() }
             val navTabWidths = remember { mutableMapOf<SettingsPane, Int>() }
             var navViewportW by remember { mutableIntStateOf(0) }
-            LaunchedEffect(selectedCard.pane, navScroll.maxValue, navViewportW) {
+            var navTabsX by remember { mutableIntStateOf(0) }
+            LaunchedEffect(selectedCard.pane, navScroll.maxValue, navViewportW, navTabsX, scrollChrome) {
                 withFrameNanos {}
                 val panes = SettingsPane.entries
                 val idx = panes.indexOf(selectedCard.pane).coerceAtLeast(0)
-                val tabX = navTabOffsets[selectedCard.pane] ?: 0
+                val tabX = (navTabOffsets[selectedCard.pane] ?: 0) + if (scrollChrome) navTabsX else 0
                 val tabW = navTabWidths[selectedCard.pane] ?: 0
                 val target = PmdScroll.lookaheadTarget(
                     index = idx,
@@ -1095,9 +1217,11 @@ private fun SettingsBentoScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { navbarHeight = it.height }
                     .clip(RoundedCornerShape(PmdDimen.radius0xl))
                     .background(p.base01)
-                    .padding(PmdDimen.space0md),
+                    .padding(PmdDimen.space0md)
+                    .then(if (scrollChrome) Modifier.onSizeChanged { navViewportW = it.width }.horizontalScroll(navScroll) else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
             ) {
@@ -1123,10 +1247,11 @@ private fun SettingsBentoScreen(
                     )
                 }
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .onSizeChanged { navViewportW = it.width }
-                        .horizontalScroll(navScroll),
+                    modifier = if (scrollChrome) {
+                        Modifier.onGloballyPositioned { navTabsX = it.positionInParent().x.toInt() }
+                    } else {
+                        Modifier.weight(1f).onSizeChanged { navViewportW = it.width }.horizontalScroll(navScroll)
+                    },
                     horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1140,7 +1265,12 @@ private fun SettingsBentoScreen(
                                     navTabOffsets[pane] = coords.positionInParent().x.toInt()
                                     navTabWidths[pane] = coords.size.width
                                 },
-                            onClick = { onSelectPane(pane) },
+                            onClick = {
+                                pointerBrowseAnchor = null
+                                pointerClosePane = null
+                                paneTabSignal++
+                                onSelectPane(pane)
+                            },
                         )
                     }
                 }
@@ -1148,7 +1278,12 @@ private fun SettingsBentoScreen(
             }
 
             CompositionLocalProvider(LocalBringIntoViewSpec provides noOpBringIntoViewSpec) {
-                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val workspaceHeight = if (scrollableWorkspaceHeight != null) {
+                    Modifier.height(scrollableWorkspaceHeight.dp)
+                } else {
+                    Modifier.weight(1f)
+                }
+                BoxWithConstraints(modifier = workspaceHeight.fillMaxWidth()) {
                     val workspaceWidth = maxWidth
                     val stripWidth = if (splitDetail) minOf(workspaceWidth * 0.38f, 360.dp) else workspaceWidth
                     val stripMaxWidthDp = stripWidth.value
@@ -1158,7 +1293,7 @@ private fun SettingsBentoScreen(
                                 .width(stripWidth)
                                 .fillMaxHeight()
                                 .onSizeChanged { stripViewportWidth = it.width }
-                                .horizontalScroll(stripScroll),
+                                .horizontalScroll(stripScroll, flingBehavior = stripFling),
                             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0lg),
                         ) {
                             panes.forEach { pane ->
@@ -1236,8 +1371,7 @@ private fun SettingsBentoScreen(
                                                             dimmed = dimSibling,
                                                             onSelectCard = {
                                                                 if (isSelected && navLevel == SettingsNavLevel.INSIDE) {
-                                                                    preservePointerClosePane()
-                                                                    onExitToCards()
+                                                                    closeCardFromPointer(onExitToCards)
                                                                 } else {
                                                                     onSelectCard(cardId, true)
                                                                 }
@@ -1288,14 +1422,16 @@ private fun SettingsBentoScreen(
                 }
             }
 
-            val primary = SettingsNav.primaryDockAction(navLevel, subBackActive)
-            val primaryAction = PmdQuickAction(primary.glyph, primary.label, style = PmdButtonStyle.CTA) {
-                when (primary) {
+            val exitAction = SettingsNav.primaryDockAction(navLevel, subBackActive)
+            val cardCtaIndex = SettingsNav.dockCardCtaIndex(exitAction, focusedQuickActions)
+            val navigationAction = PmdQuickAction(
+                exitAction.glyph,
+                exitAction.label,
+                style = if (cardCtaIndex == null) PmdButtonStyle.CTA else PmdButtonStyle.STANDARD,
+            ) {
+                when (exitAction) {
                     SettingsDockAction.ENTER -> onSelectCard(selectedCard, true)
-                    SettingsDockAction.CLOSE -> {
-                        preservePointerClosePane()
-                        onBackAction()
-                    }
+                    SettingsDockAction.CLOSE -> closeCardFromPointer(onBackAction)
                     SettingsDockAction.DONE -> onBackAction()
                 }
             }
@@ -1303,8 +1439,13 @@ private fun SettingsBentoScreen(
                 focusTitle = selectedCard.title,
                 compact = compactDock,
                 pageLabel = "${panes.indexOf(visiblePane) + 1}/${panes.size}",
-                focusedActions = listOf(primaryAction) + focusedQuickActions.map { action ->
-                    if (action.style == PmdButtonStyle.CTA) action.copy(style = PmdButtonStyle.STANDARD) else action
+                wrapActions = SettingsNav.wrapDockActions(viewportHeightDp),
+                focusedActions = listOf(navigationAction) + focusedQuickActions.mapIndexed { index, action ->
+                    if (action.style == PmdButtonStyle.CTA && index != cardCtaIndex) {
+                        action.copy(style = PmdButtonStyle.STANDARD)
+                    } else {
+                        action
+                    }
                 },
                 globalAction = PmdQuickAction(PromptGlyph.SELECT, if (pending.isNotEmpty()) "${pending.size} new" else "Changes") {
                     showAllChangelog = pending.isEmpty()
