@@ -16,7 +16,8 @@ flowchart TD
     trackpad --> dsa["Deferred: review DSA replacement"]
     chrome["Trace gesture pill and green outline owners"] --> hide["Test reversible display chrome controls"]
     hide --> dsa
-    volume["Prove 4-point rocker steps at stock 100%"] --> boost["Optional: test 150% boost with limiter"]
+    volume["Verified: 4-point speaker rocker steps"] --> volume_routes["Verify rollback, slider range, and other routes"]
+    volume_routes --> boost["Optional: test 150% boost with limiter"]
     dsp["Prove JamesDSP takeover and preset routing"] --> boost
     dsp --> packs["Ship local data pack import and rollback"]
     packs --> updates["Later: check for pack updates"]
@@ -40,8 +41,8 @@ Swap → RGB → Trackpad is the planned order. Display chrome, audio, and fan c
 
 Keep AYN Dual Screen Assistant replacement undecided until the individual display and input features establish what ThorUtil needs to own. Do not require a new third-party app for the volume or DSP plan. Reuse the existing Auto Launch feature for app startup only; process liveness does not prove audio processing is active.
 
-Current: verify the staged one-boot 25-step volume probe after reboot. Check that AudioService and audio policy agree before testing the rocker.
+Volume probe: native 4-point speaker steps and stock panel visibility verified. On the next reboot, confirm the stock 15-step range returns. Slider range, route checks, and saved-level migration remain open.
 
-Queued next: identify who draws the gesture pill and green outline, then test reversible controls separately. Preserve navigation, IME placement, and display focus.
+Next: identify who draws the gesture pill and green outline, then test reversible controls separately. Preserve navigation, IME placement, and display focus.
 
 Standard-pointer clicks and stock RGB tile refresh still need device checks. Keep implementation commits and release notes on the app branch; keep this branch for concepts, decisions, and acceptance criteria.
