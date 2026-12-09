@@ -18,9 +18,11 @@ Next add two-finger scroll. Left/middle/right click and modifier latches follow.
 
 ### Flat pointer motion
 
-Target: default to flat motion for Trackpad only. Leave Mouse Emu and external mouse settings unchanged. Android 13 applies acceleration to the current relative `uinput` path after ThorUtil sends deltas. The firmware acceleration control is per display and does not isolate one mouse.
+Trackpad defaults to flat motion with ThorUtil accessibility enabled. Start standard pointer retains the relative `uinput` path for apps that need a physical-style mouse. Mouse Emu and external mice keep their existing settings. Android's acceleration control is per display and cannot isolate one mouse.
 
-A root-only probe sent three absolute mouse hover positions to the top display. Android accepted all three, but the system cursor sprite stayed in place. An absolute backend needs a separate visible cursor or another device-specific route. Before making it the default, verify hover, button events, focus, rotation, and equal travel for slow and fast swipes. The installed Trackpad still uses Android acceleration.
+The flat backend sends absolute mouse events to the top display through the bundled root helper. An accessibility overlay draws the arrow because injected hover does not move Android's cursor sprite. Equal travel for slow and fast swipes, click alignment, and Exit were verified on the Thor with `5086975`. Pointer capture in Winlator and Moonlight still needs verification. A top-display rotation ends the session so the cursor does not keep stale bounds.
+
+### Keyboard and modifiers
 
 A `KB` button and controller shortcut switch between full trackpad and the selected IME, Unexpected Keyboard in the target setup. Reuse ThorUtil's IME pin path. The important check is whether the keyboard can show on the bottom without taking input focus away from the top app. Some clients need to request the IME themselves. Do not claim universal summon until that works on-device.
 

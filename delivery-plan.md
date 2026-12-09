@@ -8,7 +8,7 @@ Purpose: Sequence independent ThorUtil changes and define the proof needed befor
 flowchart TD
     swap["Verified: Home-safe Swap"] --> rgb["Verified: Odin RGB hardware writes"]
     rgb --> rgb_ui["Installed: ThorUtil RGB controls"]
-    rgb_ui --> trackpad["Verified: pointer, tap, exit, and 0% opacity"]
+    rgb_ui --> trackpad["Verified: flat pointer, tap, exit, and 0% opacity"]
     trackpad --> trackpad_next["Next: two-finger scroll and keyboard toggle"]
     trackpad_next --> analog["Prototype Analog mode"]
     trackpad --> dsa["Deferred: review DSA replacement"]
@@ -29,7 +29,7 @@ Swap → RGB → Trackpad is the planned order. Display chrome, audio, and fan c
 | --- | --- | --- |
 | Home-safe Swap | Select visible apps only and leave the source on Home when moving one app. | Verified both App/Home directions on the Thor with [CI build `8d73a76`](https://github.com/popcat19/thorutil/actions/runs/48233173457). App/App and Home/Home covered by unit tests. |
 | Stick RGB | ThorUtil controls use Odin's settings. | Controls installed. Hardware writes and reading saved values verified. Master-toggle round-trip and stock tile refresh still need a retest. |
-| Trackpad | Route bottom touch to the top pointer. Add scroll, a bottom IME toggle, and modifier latches in separate steps. | Pointer, tap, exit, and transparent input verified on the Thor. Figma scrolling and typing still need testing. |
+| Trackpad | Route bottom touch to the top pointer. Add scroll, a bottom IME toggle, and modifier latches in separate steps. | Flat motion, tap, exit, and transparent input verified on the Thor. Pointer capture, Figma scrolling, and typing still need testing. |
 | Analog mode | Add a separate bottom touch mode after the pointer prototype. | A game receives stick axes without breaking physical controller input. |
 | Display chrome | Trace the gesture pill and green outline independently. | Each can be hidden and restored without breaking navigation or IME placement. |
 | Volume | Prove fine media steps with the stock maximum before adding any DSP boost. | Rocker, media slider, and route changes agree without increasing max loudness. |
