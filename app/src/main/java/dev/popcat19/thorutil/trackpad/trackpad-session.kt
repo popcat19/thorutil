@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.trackpad
 
+import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -32,6 +33,7 @@ import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
@@ -62,7 +64,7 @@ internal object TrackpadSession {
     var error by mutableStateOf<String?>(null)
         private set
 
-    fun start(context: Context, palette: PmdPalette) {
+    fun start(context: Context, palette: PmdPalette, flat: Boolean = false) {
         if (job != null) return
         val ctx = context.applicationContext
         error = null
@@ -70,10 +72,15 @@ internal object TrackpadSession {
             error = "Allow ThorUtil to display over other apps first."
             return
         }
+        if (flat && Feedback.a11y == null) {
+            error = "Enable ThorUtil accessibility to use the flat cursor."
+            return
+        }
         starting = true
         job = scope.launch {
             var process: Process? = null
             var surface: TrackpadSurface? = null
+            var cursor: FlatTrackpadCursor? = null
             var monitor: Job? = null
             val commands = Channel<String>(capacity = 32)
             try {
@@ -90,9 +97,18 @@ internal object TrackpadSession {
                     error = status
                     return@launch
                 }
+                val flatCursor = if (flat) {
+                    val top = ctx.getSystemService(DisplayManager::class.java).getDisplay(AynActions.TOP)
+                    if (top?.state != Display.STATE_ON) {
+                        error = "The top display is unavailable."
+                        return@launch
+                    }
+                    FlatTrackpadCursor(top).also { cursor = it }
+                } else null
+                val args = flatCursor?.processArgs(ctx.applicationInfo.sourceDir)
+                    ?: listOf("su", "-c", "exec '${Daemon.binary(ctx)}' -P")
                 val ready = withContext(Dispatchers.IO) {
-                    val proc = ProcessBuilder("su", "-c", "exec '${Daemon.binary(ctx)}' -P")
-                        .redirectErrorStream(true).start()
+                    val proc = ProcessBuilder(args).redirectErrorStream(true).start()
                     process = proc
                     val reply = proc.inputStream.bufferedReader()
                     withTimeoutOrNull(4000L) {
@@ -101,21 +117,26 @@ internal object TrackpadSession {
                     } == true
                 }
                 if (!ready) {
-                    error = "Could not start the virtual mouse."
+                    error = if (flat) "Could not start the flat cursor. Try the standard Trackpad." else "Could not start the virtual mouse."
                     return@launch
                 }
                 val proc = checkNotNull(process)
-                val pad = TrackpadSurface(ctx, palette, onExit = ::stop) { commands.trySend(it) }
+                val pad = TrackpadSurface(ctx, palette, onExit = ::stop, move = { dx, dy ->
+                    commands.trySend(flatCursor?.move(dx, dy) ?: "move $dx $dy")
+                }, click = {
+                    commands.trySend(flatCursor?.click() ?: "click")
+                })
                 surface = pad
                 if (!pad.show()) {
                     error = "The bottom display is unavailable."
                     return@launch
                 }
+                flatCursor?.show()
                 active = true
                 starting = false
                 monitor = launch {
-                    while (proc.isAlive) delay(500L)
-                    error = "Trackpad disconnected."
+                    while (proc.isAlive && (flatCursor == null || flatCursor.current())) delay(250L)
+                    error = if (proc.isAlive) "Top display changed. Restart Trackpad." else "Trackpad disconnected."
                     stop()
                 }
                 withContext(Dispatchers.IO) {
@@ -133,6 +154,7 @@ internal object TrackpadSession {
             } finally {
                 monitor?.cancel()
                 surface?.close()
+                runCatching { cursor?.close() }
                 commands.cancel()
                 active = false
                 starting = false
@@ -157,7 +179,8 @@ private class TrackpadSurface(
     private val ctx: Context,
     private val palette: PmdPalette,
     private val onExit: () -> Unit,
-    private val send: (String) -> Unit,
+    private val move: (Int, Int) -> Unit,
+    private val click: () -> Unit,
 ) {
     private val displays = ctx.getSystemService(DisplayManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -186,10 +209,7 @@ private class TrackpadSurface(
         if (display.state != Display.STATE_ON || ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val wc = ctx.createDisplayContext(display).createWindowContext(type, null)
-        val touch = TrackpadTouchView(wc).apply {
-            sendCommand = send
-            setBackgroundColor(palette.base00Argb)
-        }
+        val touch = TrackpadTouchView(wc, move, click).apply { setBackgroundColor(palette.base00Argb) }
         val content = LinearLayout(wc).apply {
             orientation = LinearLayout.VERTICAL
             val header = LinearLayout(wc).apply {
@@ -280,8 +300,12 @@ private class TrackpadSurface(
     }
 }
 
-private class TrackpadTouchView(ctx: Context) : View(ctx) {
-    var sendCommand: ((String) -> Unit)? = null
+@SuppressLint("ViewConstructor") // Created with session callbacks, never inflated.
+private class TrackpadTouchView(
+    ctx: Context,
+    private val move: (Int, Int) -> Unit,
+    private val click: () -> Unit,
+) : View(ctx) {
     private val gesture = TrackpadGesture(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
 
     init {
@@ -294,9 +318,12 @@ private class TrackpadTouchView(ctx: Context) : View(ctx) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> gesture.down(event.x, event.y, event.eventTime)
             MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) {
-                gesture.move(event.x, event.y)?.let { sendCommand?.invoke("move ${it.x} ${it.y}") }
+                gesture.move(event.x, event.y)?.let { move(it.x, it.y) }
             }
-            MotionEvent.ACTION_UP -> if (gesture.up(event.x, event.y, event.eventTime)) performClick()
+            MotionEvent.ACTION_UP -> {
+                gesture.move(event.x, event.y)?.let { move(it.x, it.y) }
+                if (gesture.up(event.x, event.y, event.eventTime)) performClick()
+            }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> gesture.cancel()
         }
         return true
@@ -304,7 +331,7 @@ private class TrackpadTouchView(ctx: Context) : View(ctx) {
 
     override fun performClick(): Boolean {
         super.performClick()
-        sendCommand?.invoke("click")
+        click()
         return true
     }
 }

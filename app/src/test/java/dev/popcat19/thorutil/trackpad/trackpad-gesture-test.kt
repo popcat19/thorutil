@@ -37,6 +37,30 @@ class TrackpadGestureTest {
     }
 
     @Test
+    fun slowAndFastSwipesCoverTheSameDistanceAcrossTouchSlop() {
+        fun travel(samples: List<Float>): Int {
+            val gesture = TrackpadGesture(8f)
+            gesture.down(0f, 0f, 0L)
+            return samples.sumOf { gesture.move(it, 0f)?.x ?: 0 }
+        }
+        assertEquals(20, travel(listOf(20f)))
+        assertEquals(20, travel(listOf(3f, 7f, 10f, 15f, 20f)))
+    }
+
+    @Test
+    fun flatCursorClampsToDisplayAndImmediatelyMovesAwayFromEdges() {
+        val cursor = FlatCursorPosition(1920, 1080)
+        assertEquals(960, cursor.x)
+        assertEquals(540, cursor.y)
+        cursor.move(Int.MAX_VALUE, Int.MIN_VALUE)
+        assertEquals(1919, cursor.x)
+        assertEquals(0, cursor.y)
+        cursor.move(-10, 20)
+        assertEquals(1909, cursor.x)
+        assertEquals(20, cursor.y)
+    }
+
+    @Test
     fun longPressOutsideSlopAndCancelledTouchesDoNotClick() {
         val gesture = TrackpadGesture(6f)
         gesture.down(10f, 10f, 0L)

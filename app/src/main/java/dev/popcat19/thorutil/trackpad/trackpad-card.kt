@@ -43,5 +43,8 @@ internal fun TrackpadCard() {
             enabled = !starting,
             onClick = { if (active) TrackpadSession.stop() else TrackpadSession.start(ctx, palette) },
         )
+        if (!active && !starting) {
+            PmdButton(text = "Try flat pointer", onClick = { TrackpadSession.start(ctx, palette, flat = true) })
+        }
     }
 }

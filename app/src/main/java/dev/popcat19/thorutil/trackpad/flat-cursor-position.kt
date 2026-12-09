@@ -1,0 +1,13 @@
+package dev.popcat19.thorutil.trackpad
+
+internal class FlatCursorPosition(val width: Int, val height: Int) {
+    var x = width / 2
+        private set
+    var y = height / 2
+        private set
+
+    fun move(dx: Int, dy: Int) {
+        x = (x.toLong() + dx).coerceIn(0L, width - 1L).toInt()
+        y = (y.toLong() + dy).coerceIn(0L, height - 1L).toInt()
+    }
+}

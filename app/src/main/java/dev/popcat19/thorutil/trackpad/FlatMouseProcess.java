@@ -1,0 +1,82 @@
+package dev.popcat19.thorutil.trackpad;
+
+import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.MotionEvent;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.lang.reflect.Method;
+
+public final class FlatMouseProcess {
+    private static final int TOP_DISPLAY = 0;
+    private static final int WAIT_FOR_RESULT = 1;
+
+    private final Object manager;
+    private final Method inject;
+    private final Method setDisplayId;
+    private final Method setActionButton;
+    private final MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+    private final MotionEvent.PointerCoords[] points = {coords};
+    private final MotionEvent.PointerProperties[] properties = {new MotionEvent.PointerProperties()};
+
+    private FlatMouseProcess() throws Exception {
+        Class<?> inputManager = Class.forName("android.hardware.input.InputManager");
+        manager = inputManager.getMethod("getInstance").invoke(null);
+        inject = inputManager.getMethod("injectInputEvent", InputEvent.class, int.class);
+        setDisplayId = MotionEvent.class.getMethod("setDisplayId", int.class);
+        setActionButton = MotionEvent.class.getMethod("setActionButton", int.class);
+        properties[0].id = 0;
+        properties[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
+    }
+
+    public static void main(String[] args) throws Exception {
+        FlatMouseProcess mouse = new FlatMouseProcess();
+        int width = Integer.parseInt(args[0]);
+        int height = Integer.parseInt(args[1]);
+        try (BufferedReader commands = new BufferedReader(new InputStreamReader(System.in))) {
+            System.out.println("ready");
+            for (String line; (line = commands.readLine()) != null; ) {
+                String[] parts = line.split(" ");
+                if (parts.length != 3) continue;
+                int x = Integer.parseInt(parts[1]);
+                int y = Integer.parseInt(parts[2]);
+                if (x < 0 || x >= width || y < 0 || y >= height) continue;
+                mouse.coords.x = x;
+                mouse.coords.y = y;
+                if (parts[0].equals("click")) mouse.click();
+                else if (parts[0].equals("hover")) mouse.hover();
+            }
+        }
+    }
+
+    private void hover() throws Exception {
+        send(MotionEvent.ACTION_HOVER_MOVE, 0, 0, SystemClock.uptimeMillis());
+    }
+
+    private void click() throws Exception {
+        long downTime = SystemClock.uptimeMillis();
+        int primary = MotionEvent.BUTTON_PRIMARY;
+        if (!send(MotionEvent.ACTION_DOWN, primary, 0, downTime)) return;
+        try {
+            send(MotionEvent.ACTION_BUTTON_PRESS, primary, primary, downTime);
+            send(MotionEvent.ACTION_BUTTON_RELEASE, 0, primary, downTime);
+        } finally {
+            send(MotionEvent.ACTION_UP, 0, 0, downTime);
+        }
+        hover();
+    }
+
+    private boolean send(int action, int buttons, int actionButton, long downTime) throws Exception {
+        coords.pressure = buttons != 0 ? 1f : 0f;
+        MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1,
+                properties, points, 0, buttons, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
+        try {
+            setDisplayId.invoke(event, TOP_DISPLAY);
+            if (actionButton != 0) setActionButton.invoke(event, actionButton);
+            return Boolean.TRUE.equals(inject.invoke(manager, event, WAIT_FOR_RESULT));
+        } finally {
+            event.recycle();
+        }
+    }
+}

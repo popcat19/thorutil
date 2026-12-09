@@ -29,11 +29,11 @@ internal class TrackpadGesture(private val slop: Float, private val tapMs: Long 
 
     fun move(x: Float, y: Float): Move? {
         if (!active) return null
+        if (!moved && abs(x - startX) <= slop && abs(y - startY) <= slop) return null
         val dx = x - lastX
         val dy = y - lastY
         lastX = x
         lastY = y
-        if (!moved && abs(x - startX) <= slop && abs(y - startY) <= slop) return null
         moved = true
         remainderX += dx
         remainderY += dy
