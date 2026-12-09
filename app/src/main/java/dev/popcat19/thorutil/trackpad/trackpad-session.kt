@@ -358,7 +358,7 @@ private class TrackpadTouchView(
     private val scroll: (Float, Float) -> Unit,
 ) : View(ctx) {
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
-    private val gesture = TrackpadGesture(slop)
+    private val gesture = TrackpadGesture(trackpadPointerSlop(slop))
     private val taps = TrackpadTap(slop)
     private val wheel = TrackpadScroll(PmdPrompts.dp(ctx, 48).coerceAtLeast(1).toFloat(), wholeScrollSteps, slop)
 

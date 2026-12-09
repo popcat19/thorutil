@@ -2,6 +2,8 @@ package dev.popcat19.thorutil.trackpad
 
 import kotlin.math.abs
 
+internal fun trackpadPointerSlop(touchSlop: Float): Float = touchSlop * 0.25f
+
 internal class TrackpadGesture(private val slop: Float, private val tapMs: Long = 220L) {
     data class Move(val x: Int, val y: Int)
 

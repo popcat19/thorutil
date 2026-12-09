@@ -37,6 +37,17 @@ class TrackpadGestureTest {
     }
 
     @Test
+    fun pointerNudgeMovesBelowScrollSlopAndDoesNotClick() {
+        val gesture = TrackpadGesture(trackpadPointerSlop(8f))
+        gesture.down(100f, 100f, 10L)
+        assertNull(gesture.move(101f, 101f))
+        assertTrue(gesture.up(101f, 101f, 60L))
+        gesture.down(100f, 100f, 100L)
+        assertEquals(TrackpadGesture.Move(3, 0), gesture.move(103f, 100f))
+        assertFalse(gesture.up(103f, 100f, 150L))
+    }
+
+    @Test
     fun slowAndFastSwipesCoverTheSameDistanceAcrossTouchSlop() {
         fun travel(samples: List<Float>): Int {
             val gesture = TrackpadGesture(8f)
