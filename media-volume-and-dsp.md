@@ -4,9 +4,9 @@ Purpose: Separate fine volume control from DSP gain and define a two-layer EQ st
 
 ## Volume contract
 
-Default maximum: 100% at stock media gain. Use a proposed 200-tick internal scale where 200 means 100%, and a rocker delta of ±8 ticks (±4 percentage points) to match the Hyprland `wpctl` bindings. Clamp at mute and max. Finer positions must produce real gain differences and keep the stock panel honest; the Thor reports a 0–15 music stream and the secondary speaker has its own 0–15 vendor control.
+Default maximum: 100% at stock media gain. Each rocker step should move ±4 percentage points to match the Hyprland `wpctl` bindings. The Thor reports a 0–15 music stream, and the secondary speaker has its own 0–15 vendor control.
 
-Firmware `AudioService` reads `ro.config.media_vol_steps` during init. A raised limit alone does not implement the rocker delta, boost, or finer control on every route. Check stock panel behavior, safe media volume, and output gain on speaker, wired, and Bluetooth before choosing the mechanism. A separate boost indicator is needed if gain exceeds what the stock slider represents.
+Firmware `AudioService` reads `ro.config.media_vol_steps` during init. A one-boot Magisk probe sets it to 25, so a native one-index rocker step should represent 4 percentage points if AudioService and audio policy agree on the range. Check both before measuring gain and testing the stock panel. The probe leaves saved volume indices and hearing protection untouched. Existing indices map to lower percentages at 25 steps. The wired safe-media limit is read as a fixed index, so do not treat the probe as a route-ready implementation. Check speaker, wired, and Bluetooth separately before shipping. A separate boost indicator is needed if gain exceeds what the stock slider represents.
 
 Boost is a separate opt-in, off by default and disabled for headphones by default. Start by validating a 150% ceiling (about +3.5 dB), then consider 200% (about +6 dB) only if the limiter and hardware headroom are verified. Clear boost on route changes. Never change preset preamp when the rocker changes.
 
