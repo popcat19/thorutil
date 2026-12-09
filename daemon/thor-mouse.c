@@ -257,6 +257,11 @@ static int trackpad_stream(void) {
             if (dx) emit(fd, EV_REL, REL_X, dx);
             if (dy) emit(fd, EV_REL, REL_Y, dy);
             if (dx || dy) emit(fd, EV_SYN, SYN_REPORT, 0);
+        } else if (sscanf(line, "scroll %5d %5d %c", &dx, &dy, &extra) == 2 &&
+                   dx >= -32 && dx <= 32 && dy >= -32 && dy <= 32) {
+            if (dx) emit(fd, EV_REL, REL_HWHEEL, dx);
+            if (dy) emit(fd, EV_REL, REL_WHEEL, dy);
+            if (dx || dy) emit(fd, EV_SYN, SYN_REPORT, 0);
         }
     }
     ioctl(fd, UI_DEV_DESTROY);

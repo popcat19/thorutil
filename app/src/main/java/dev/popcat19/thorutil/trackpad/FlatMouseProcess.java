@@ -38,20 +38,42 @@ public final class FlatMouseProcess {
             System.out.println("ready");
             for (String line; (line = commands.readLine()) != null; ) {
                 String[] parts = line.split(" ");
-                if (parts.length != 3) continue;
-                int x = Integer.parseInt(parts[1]);
-                int y = Integer.parseInt(parts[2]);
-                if (x < 0 || x >= width || y < 0 || y >= height) continue;
-                mouse.coords.x = x;
-                mouse.coords.y = y;
-                if (parts[0].equals("click")) mouse.click();
-                else if (parts[0].equals("hover")) mouse.hover();
+                if (parts.length != 3 && parts.length != 5) continue;
+                try {
+                    int x = Integer.parseInt(parts[1]);
+                    int y = Integer.parseInt(parts[2]);
+                    if (x < 0 || x >= width || y < 0 || y >= height) continue;
+                    mouse.coords.x = x;
+                    mouse.coords.y = y;
+                    if (parts.length == 3 && parts[0].equals("click")) mouse.click();
+                    else if (parts.length == 3 && parts[0].equals("hover")) mouse.hover();
+                    else if (parts.length == 5 && parts[0].equals("scroll")) {
+                        int horizontal = Integer.parseInt(parts[3]);
+                        int vertical = Integer.parseInt(parts[4]);
+                        if (horizontal >= -32 && horizontal <= 32 && vertical >= -32 && vertical <= 32) {
+                            mouse.scroll(horizontal, vertical);
+                        }
+                    }
+                } catch (NumberFormatException ignored) {
+                }
             }
         }
     }
 
     private void hover() throws Exception {
         send(MotionEvent.ACTION_HOVER_MOVE, 0, 0, SystemClock.uptimeMillis());
+    }
+
+    private void scroll(int horizontal, int vertical) throws Exception {
+        if (horizontal == 0 && vertical == 0) return;
+        coords.setAxisValue(MotionEvent.AXIS_HSCROLL, horizontal);
+        coords.setAxisValue(MotionEvent.AXIS_VSCROLL, vertical);
+        try {
+            send(MotionEvent.ACTION_SCROLL, 0, 0, SystemClock.uptimeMillis());
+        } finally {
+            coords.setAxisValue(MotionEvent.AXIS_HSCROLL, 0);
+            coords.setAxisValue(MotionEvent.AXIS_VSCROLL, 0);
+        }
     }
 
     private void click() throws Exception {

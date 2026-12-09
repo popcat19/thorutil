@@ -74,6 +74,35 @@ class TrackpadGestureTest {
     }
 
     @Test
+    fun wheelStepsFollowFingerTravelOnBothAxes() {
+        val scroll = TrackpadScroll(32f)
+        scroll.start(100f, 100f)
+        assertNull(scroll.move(116f, 116f))
+        assertEquals(TrackpadScroll.Wheel(-1, 1), scroll.move(132f, 132f))
+        assertEquals(TrackpadScroll.Wheel(2, -2), scroll.move(68f, 68f))
+    }
+
+    @Test
+    fun scrollRemainderDoesNotCarryAcrossGestures() {
+        val scroll = TrackpadScroll(32f)
+        scroll.start(0f, 0f)
+        assertNull(scroll.move(0f, 24f))
+        scroll.cancel()
+        assertNull(scroll.move(0f, 64f))
+        scroll.start(0f, 64f)
+        assertNull(scroll.move(0f, 88f))
+        assertEquals(TrackpadScroll.Wheel(0, 1), scroll.move(0f, 96f))
+    }
+
+    @Test
+    fun wheelCommandsClampOversizedDeltas() {
+        val scroll = TrackpadScroll(32f)
+        scroll.start(0f, 0f)
+        assertEquals(TrackpadScroll.Wheel(32, -32), scroll.move(-4096f, -4096f))
+        assertNull(scroll.move(-4096f, -4096f))
+    }
+
+    @Test
     fun seededMotionStaysWithinTheNativeCommandRange() {
         val random = Random(31)
         val gesture = TrackpadGesture(0f)

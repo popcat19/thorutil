@@ -125,6 +125,8 @@ internal object TrackpadSession {
                     commands.trySend(flatCursor?.move(dx, dy) ?: "move $dx $dy")
                 }, click = {
                     commands.trySend(flatCursor?.click() ?: "click")
+                }, scroll = { horizontal, vertical ->
+                    commands.trySend(flatCursor?.scroll(horizontal, vertical) ?: "scroll $horizontal $vertical")
                 })
                 surface = pad
                 if (!pad.show()) {
@@ -181,6 +183,7 @@ private class TrackpadSurface(
     private val onExit: () -> Unit,
     private val move: (Int, Int) -> Unit,
     private val click: () -> Unit,
+    private val scroll: (Int, Int) -> Unit,
 ) {
     private val displays = ctx.getSystemService(DisplayManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -209,7 +212,7 @@ private class TrackpadSurface(
         if (display.state != Display.STATE_ON || ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val wc = ctx.createDisplayContext(display).createWindowContext(type, null)
-        val touch = TrackpadTouchView(wc, move, click).apply { setBackgroundColor(palette.base00Argb) }
+        val touch = TrackpadTouchView(wc, move, click, scroll).apply { setBackgroundColor(palette.base00Argb) }
         val content = LinearLayout(wc).apply {
             orientation = LinearLayout.VERTICAL
             val header = LinearLayout(wc).apply {
@@ -305,8 +308,10 @@ private class TrackpadTouchView(
     ctx: Context,
     private val move: (Int, Int) -> Unit,
     private val click: () -> Unit,
+    private val scroll: (Int, Int) -> Unit,
 ) : View(ctx) {
     private val gesture = TrackpadGesture(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
+    private val wheel = TrackpadScroll(PmdPrompts.dp(ctx, 48).toFloat())
 
     init {
         contentDescription = ctx.getString(R.string.trackpad_surface_hint)
@@ -316,17 +321,42 @@ private class TrackpadTouchView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return false
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> gesture.down(event.x, event.y, event.eventTime)
-            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) {
-                gesture.move(event.x, event.y)?.let { move(it.x, it.y) }
+            MotionEvent.ACTION_DOWN -> {
+                wheel.cancel()
+                gesture.down(event.x, event.y, event.eventTime)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                gesture.cancel()
+                wheel.cancel()
+                if (event.pointerCount == 2) wheel.start(centerX(event), centerY(event))
+            }
+            MotionEvent.ACTION_MOVE -> when (event.pointerCount) {
+                1 -> gesture.move(event.x, event.y)?.let { move(it.x, it.y) }
+                2 -> scrollToCenter(event)
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (event.pointerCount == 2) scrollToCenter(event)
+                wheel.cancel()
             }
             MotionEvent.ACTION_UP -> {
+                wheel.cancel()
                 gesture.move(event.x, event.y)?.let { move(it.x, it.y) }
                 if (gesture.up(event.x, event.y, event.eventTime)) performClick()
             }
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> gesture.cancel()
+            MotionEvent.ACTION_CANCEL -> {
+                wheel.cancel()
+                gesture.cancel()
+            }
         }
         return true
+    }
+
+    private fun centerX(event: MotionEvent) = (event.getX(0) + event.getX(1)) / 2f
+
+    private fun centerY(event: MotionEvent) = (event.getY(0) + event.getY(1)) / 2f
+
+    private fun scrollToCenter(event: MotionEvent) {
+        wheel.move(centerX(event), centerY(event))?.let { scroll(it.horizontal, it.vertical) }
     }
 
     override fun performClick(): Boolean {
