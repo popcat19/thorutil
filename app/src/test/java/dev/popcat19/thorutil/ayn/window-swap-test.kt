@@ -61,6 +61,16 @@ class WindowSwapTest {
     }
 
     @Test
+    fun ignoresClosingTasksWithoutACompleteTopActivity() {
+        assertSwap(
+            listOf("move 1 to 4", "home 0"),
+            stack(31, 0).substringBefore(" topActivity="),
+            stack(32, 0).removeSuffix("}"),
+            stack(1, 0), stack(22, 4, type = "home"),
+        )
+    }
+
+    @Test
     fun repeatsFromTheNewForegroundTasks() {
         assertSwap(listOf("move 1 to 4", "home 0"), stack(1, 0), stack(22, 4, type = "home"))
         assertSwap(listOf("move 1 to 0", "home 4"), stack(21, 0, type = "home"), stack(1, 4))

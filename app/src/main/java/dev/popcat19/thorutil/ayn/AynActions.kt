@@ -28,7 +28,7 @@ object AynActions {
     private val ACT_STANDARD = Regex("""\bmActivityType=standard\b""")
     private val ROOT_TASK = Regex("""^RootTask id=(\d+) .*displayId=(\d+)""")
     private val CHILD_TASK = Regex("""^\s+taskId=\d+: (\S+/\S+) """)
-    private val TOP_ACTIVITY = Regex("""\btopActivity=ComponentInfo\{([^}]+)}""")
+    private const val TOP_ACTIVITY_PREFIX = " topActivity=ComponentInfo{"
     private val TASK_VISIBLE = Regex("""\bvisible=true\b""")
 
     @Volatile
@@ -445,7 +445,8 @@ object AynActions {
             }
             if (root < 0 || pinned) continue
             val comp = CHILD_TASK.find(line)?.groupValues?.get(1) ?: continue
-            val top = TOP_ACTIVITY.find(line)?.groupValues?.get(1) ?: continue
+            val top = line.substringAfter(TOP_ACTIVITY_PREFIX, "").substringBefore('}', "")
+            if (top.isEmpty()) continue
             val visible = TASK_VISIBLE.containsMatchIn(line)
             // Home can be a standard root on display 4 and must still occlude apps behind it.
             if (foregroundOnly && (!visible || !foregroundDisplays.add(display))) continue
