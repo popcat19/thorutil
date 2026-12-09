@@ -39,6 +39,7 @@ internal fun TrackpadCard() {
             }
         }
         Text("0% hides the touch surface. The header and Exit stay visible.", style = MaterialTheme.typography.bodySmall)
+        Text("With IME pin set to Bottom, tap KB to uncover the keyboard requested by the top app.", style = MaterialTheme.typography.bodySmall)
         PmdButton(
             text = if (active) "Stop trackpad" else if (starting) "Starting" else "Start trackpad",
             enabled = !starting,

@@ -5,4 +5,9 @@
     <string name="trackpad_surface_exit">Exit trackpad</string>
     <string name="trackpad_surface_opacity">%1$d%% opacity</string>
     <string name="trackpad_surface_hint">Slide to move the pointer, tap to click, or slide with two fingers to scroll.</string>
+    <string name="trackpad_surface_keyboard">KB</string>
+    <string name="trackpad_surface_show_keyboard">Uncover bottom keyboard</string>
+    <string name="trackpad_surface_resume">Resume trackpad</string>
+    <string name="trackpad_surface_keyboard_hint">Tap a text field on the top screen</string>
+    <string name="trackpad_surface_pin_hint">Pin the keyboard to Bottom first</string>
 </resources>

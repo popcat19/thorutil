@@ -5,4 +5,4 @@
 - `FlatMouseProcess.java` Purpose: Run the root input helper for top-display mouse events.
 - `trackpad-card.kt` Purpose: Toggle Trackpad and edit its alternate opacity.
 - `trackpad-gesture.kt` Purpose: Interpret finger movement, taps, and two-finger wheel motion.
-- `trackpad-session.kt` Purpose: Own the bottom overlay and pointer process lifecycle.
+- `trackpad-session.kt` Purpose: Own the bottom overlay, keyboard handoff, and pointer process lifecycle.

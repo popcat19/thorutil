@@ -30,10 +30,13 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import dev.popcat19.thorutil.Daemon
+import dev.popcat19.thorutil.PinMode
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.diag.DiagDomain
+import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdFonts
@@ -219,8 +222,16 @@ private class TrackpadSurface(
         if (display.state != Display.STATE_ON || ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val wc = ctx.createDisplayContext(display).createWindowContext(type, null)
+        val wm = wc.getSystemService(WindowManager::class.java)
+        val full = WindowManager.LayoutParams.MATCH_PARENT
+        val params = WindowManager.LayoutParams(
+            full, full, type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
+        ).apply {
+            title = "ThorUtil Trackpad"
+            gravity = Gravity.TOP
+        }
         val touch = TrackpadTouchView(wc, move, click, wholeScrollSteps, scroll).apply { setBackgroundColor(palette.base00Argb) }
-        val content = LinearLayout(wc).apply {
+        val content = LinearLayout(wc).apply content@{
             orientation = LinearLayout.VERTICAL
             val header = LinearLayout(wc).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -234,7 +245,7 @@ private class TrackpadSurface(
                     ellipsize = TextUtils.TruncateAt.END
                 }
                 addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addAction(overlayButton(wc, PmdButtonStyle.STANDARD).apply {
+                val opacity = overlayButton(wc, PmdButtonStyle.STANDARD).apply {
                     var alternate = false
                     fun updateLabel() {
                         val percent = if (alternate) 100 else Prefs.trackpadAltOpacity(ctx)
@@ -246,6 +257,41 @@ private class TrackpadSurface(
                         val percent = if (alternate) Prefs.trackpadAltOpacity(ctx) else 100
                         touch.setBackgroundColor(ColorUtils.setAlphaComponent(palette.base00Argb, (percent * 255 + 50) / 100))
                         updateLabel()
+                    }
+                }
+                addAction(opacity)
+                addAction(overlayButton(wc, PmdButtonStyle.STANDARD).apply {
+                    var keyboard = false
+                    setText(R.string.trackpad_surface_keyboard)
+                    contentDescription = wc.getString(R.string.trackpad_surface_show_keyboard)
+                    setOnClickListener {
+                        val next = !keyboard
+                        if (next && PinMode.current(ctx) != PinMode.BOTTOM) {
+                            label.setText(R.string.trackpad_surface_pin_hint)
+                            return@setOnClickListener
+                        }
+                        // Shrink the window itself so touches reach the IME without giving this overlay focus.
+                        val previousHeight = params.height
+                        params.height = if (next) WindowManager.LayoutParams.WRAP_CONTENT else full
+                        try {
+                            wm.updateViewLayout(this@content, params)
+                        } catch (e: IllegalArgumentException) {
+                            params.height = previousHeight
+                            Log.w(TAG, "Could not switch trackpad keyboard view", e)
+                            return@setOnClickListener
+                        }
+                        keyboard = next
+                        touch.cancelGesture()
+                        touch.visibility = if (keyboard) View.GONE else View.VISIBLE
+                        opacity.visibility = if (keyboard) View.GONE else View.VISIBLE
+                        label.setText(if (keyboard) R.string.trackpad_surface_keyboard_hint else R.string.trackpad_surface_title)
+                        setText(if (keyboard) R.string.trackpad_surface_resume else R.string.trackpad_surface_keyboard)
+                        contentDescription = wc.getString(
+                            if (keyboard) R.string.trackpad_surface_resume else R.string.trackpad_surface_show_keyboard,
+                        )
+                        if (DiagLog.isEnabled()) {
+                            DiagLog.log("trackpad", DiagDomain.IME, "keyboard_access", mapOf("enabled" to keyboard))
+                        }
                     }
                 })
                 addAction(overlayButton(wc, PmdButtonStyle.DANGER).apply {
@@ -259,14 +305,7 @@ private class TrackpadSurface(
             addView(header)
             addView(touch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT,
-        ).apply { title = "ThorUtil Trackpad" }
-        wc.getSystemService(WindowManager::class.java).addView(content, params)
+        wm.addView(content, params)
         layout = content
         ContextCompat.registerReceiver(ctx, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         registered = true
@@ -351,12 +390,14 @@ private class TrackpadTouchView(
                 gesture.move(event.x, event.y)?.let { move(it.x, it.y) }
                 if (gesture.up(event.x, event.y, event.eventTime)) performClick()
             }
-            MotionEvent.ACTION_CANCEL -> {
-                wheel.cancel()
-                gesture.cancel()
-            }
+            MotionEvent.ACTION_CANCEL -> cancelGesture()
         }
         return true
+    }
+
+    fun cancelGesture() {
+        wheel.cancel()
+        gesture.cancel()
     }
 
     private fun centerX(event: MotionEvent) = (event.getX(0) + event.getX(1)) / 2f
