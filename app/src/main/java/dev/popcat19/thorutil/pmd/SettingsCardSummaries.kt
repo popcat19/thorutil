@@ -192,6 +192,10 @@ object SettingsCardSummaries {
             title = "Mouse mapping",
             peek = "L-stick pointer · R-stick scroll · Select 2x toggle",
         )
+        SettingsCardId.STICK_RGB -> PmdCardSummary(
+            title = "Stick RGB",
+            peek = "Left and right colors · Shared brightness",
+        )
         SettingsCardId.FAN -> {
             val managed = Prefs.fanManaged(ctx)
             val zeroBat = Prefs.fanZeroBattery(ctx)
@@ -416,7 +420,7 @@ object SettingsCardSummaries {
                 Bg.post { Daemon.stop() }
             },
         )
-        SettingsCardId.MOUSE_MAP -> emptyList()
+        SettingsCardId.MOUSE_MAP, SettingsCardId.STICK_RGB -> emptyList()
         SettingsCardId.FAN -> {
             val managed = Prefs.fanManaged(ctx)
             listOf(

@@ -43,6 +43,7 @@ enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: Strin
     AYN(SettingsPane.CONTROLS, 0, "AYN Combos"),
     MOUSE(SettingsPane.CONTROLS, 1, "Mouse Emu"),
     MOUSE_MAP(SettingsPane.CONTROLS, 2, "Mouse Map"),
+    STICK_RGB(SettingsPane.CONTROLS, 3, "Stick RGB"),
 
     FAN(SettingsPane.THERMAL, 0, "Fan Curve"),
     PERF(SettingsPane.THERMAL, 1, "Perf Profile"),

@@ -115,6 +115,7 @@ import dev.popcat19.thorutil.pmd.SettingsNavLevel
 import dev.popcat19.thorutil.pmd.SettingsPane
 import dev.popcat19.thorutil.pmd.SettingsSummaryDeps
 import dev.popcat19.thorutil.recents.RecentsCard
+import dev.popcat19.thorutil.stick_rgb.StickRgbCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1380,6 +1381,7 @@ private fun CardSlot(
                 OdinShortcutRow()
             }
         }
+        SettingsCardId.STICK_RGB -> StickRgbCard(canWrite = backend != Priv.Backend.NONE, uiActive = uiActive)
         SettingsCardId.FAN -> FanCard(prefsEpoch, uiActive)
         SettingsCardId.PERF -> PerfCard(prefsEpoch, uiActive)
         SettingsCardId.EXPERIMENTAL -> {
