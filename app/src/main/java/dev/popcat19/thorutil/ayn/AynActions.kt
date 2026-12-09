@@ -26,6 +26,10 @@ object AynActions {
     private const val FOCUS_LOCK = "screen_focus_lock"
     private const val TOUCH = "/data/local/tmp/thorutil-touch"
     private val ACT_STANDARD = Regex("""\bmActivityType=standard\b""")
+    private val ROOT_TASK = Regex("""^RootTask id=(\d+) .*displayId=(\d+)""")
+    private val CHILD_TASK = Regex("""^\s+taskId=\d+: (\S+/\S+) """)
+    private val TOP_ACTIVITY = Regex("""\btopActivity=ComponentInfo\{([^}]+)}""")
+    private val TASK_VISIBLE = Regex("""\bvisible=true\b""")
 
     @Volatile
     private var focusAt = 0L
@@ -223,8 +227,11 @@ object AynActions {
             }
             AynAction.SWAP_WINDOWS -> {
                 dismissRecentsForAction(ctx)
-                swapWindows()
-                Feedback.show(ctx, FeedbackType.WINDOWS, "Windows swapped", false, padDisplay(ctx))
+                val moved = swapWindows(ctx)
+                if (moved > 0) {
+                    val label = if (moved == 2) "Windows swapped" else "Window moved"
+                    Feedback.show(ctx, FeedbackType.WINDOWS, label, false, padDisplay(ctx))
+                }
             }
             AynAction.PREV_APP -> {
                 dismissRecentsForAction(ctx)
@@ -296,6 +303,11 @@ object AynActions {
             Prefs.aynHomeSkipBdsa(ctx) && bdsaVisible() -> TOP
             else -> targetDisplay(ctx)
         }
+        showHome(ctx, d)
+        if (display != null) Feedback.show(ctx, FeedbackType.HOME, "Home: ${name(d)}", d == TOP, d)
+    }
+
+    private fun showHome(ctx: Context, d: Int) {
         val cat = if (d == BOTTOM) "android.intent.category.SECONDARY_HOME" else "android.intent.category.HOME"
         Log.i(TAG, "home -> $d ($cat)")
         val comp = resolveHomeComponent(ctx, cat)
@@ -316,7 +328,6 @@ object AynActions {
             if (r2.code != 0 || r2.out.contains("Error:")) Priv.sh("input -d $d keyevent HOME")
         }
         PipFix.nudge()
-        if (display != null) Feedback.show(ctx, FeedbackType.HOME, "Home: ${name(d)}", d == TOP, d)
     }
 
     // Replaces stock Quickstep SecondaryDisplayLauncher on display 4 when ThorUtil Home is active.
@@ -409,44 +420,64 @@ object AynActions {
     data class Task(val rootId: Int, val display: Int, val component: String, val visible: Boolean = false)
 
     // Standard (non-home) root tasks in z-order, top first, per `am stack list`.
-    fun tasks(): List<Task> {
-        val out = Priv.sh("am stack list").out
+    fun tasks(): List<Task> = parseTasks(Priv.sh("am stack list").out)
+
+    internal fun parseTasks(out: String, foregroundOnly: Boolean = false): List<Task> {
         val res = ArrayList<Task>()
+        val foregroundDisplays = mutableSetOf<Int>()
         var root = -1
         var display = -1
         var standard = false
-        val head = Regex("^RootTask id=(\\d+) .*displayId=(\\d+)")
-        val task = Regex("^\\s+taskId=\\d+: (\\S+/\\S+) ")
-        for (line in out.lines()) {
-            head.find(line)?.let {
-                root = it.groupValues[1].toInt()
-                display = it.groupValues[2].toInt()
+        var pinned = false
+        for (line in out.lineSequence()) {
+            val head = ROOT_TASK.find(line)
+            if (head != null) {
+                root = head.groupValues[1].toInt()
+                display = head.groupValues[2].toInt()
                 standard = false
-                return@let
+                pinned = false
+                continue
             }
             if (line.contains("mActivityType=")) {
-                standard = ACT_STANDARD.containsMatchIn(line) && !line.contains("mWindowingMode=pinned")
+                standard = ACT_STANDARD.containsMatchIn(line)
+                pinned = line.contains("mWindowingMode=pinned")
+                continue
             }
-            val t = task.find(line) ?: continue
-            if (!line.contains("topActivity=")) continue
-            val comp = t.groupValues[1]
-            if (RecentsTasks.isHomeComponent(comp)) continue
-            if (standard && root >= 0 && res.none { it.rootId == root }) {
-                res.add(Task(root, display, comp, visible = line.contains("visible=true")))
-            }
+            if (root < 0 || pinned) continue
+            val comp = CHILD_TASK.find(line)?.groupValues?.get(1) ?: continue
+            val top = TOP_ACTIVITY.find(line)?.groupValues?.get(1) ?: continue
+            val visible = TASK_VISIBLE.containsMatchIn(line)
+            // Home can be a standard root on display 4 and must still occlude apps behind it.
+            if (foregroundOnly && (!visible || !foregroundDisplays.add(display))) continue
+            if (!standard || RecentsTasks.isHomeComponent(comp) || RecentsTasks.isHomeComponent(top)) continue
+            if (res.none { it.rootId == root }) res.add(Task(root, display, comp, visible))
         }
         return res
     }
 
-    fun swapWindows() {
-        val all = tasks()
-        val top = all.firstOrNull { it.display == TOP }
-        val bottom = all.firstOrNull { it.display == BOTTOM }
-        val cmds = buildList {
-            if (top != null) add("am display move-stack ${top.rootId} $BOTTOM")
-            if (bottom != null) add("am display move-stack ${bottom.rootId} $TOP")
+    internal fun executeWindowSwap(out: String, move: (Int, Int) -> Boolean, showHome: (Int) -> Unit): Int {
+        val foreground = parseTasks(out, foregroundOnly = true)
+        val top = foreground.firstOrNull { it.display == TOP }
+        val bottom = foreground.firstOrNull { it.display == BOTTOM }
+        val tasks = listOfNotNull(top, bottom)
+        var moved = 0
+        for (task in tasks) {
+            if (!move(task.rootId, other(task.display))) break
+            moved++
+            if (tasks.size == 1) showHome(task.display)
         }
-        if (cmds.isNotEmpty()) Priv.sh(cmds.joinToString("; "))
+        return moved
+    }
+
+    private fun swapWindows(ctx: Context): Int {
+        val snapshot = Priv.sh("am stack list")
+        if (snapshot.code != 0) return 0
+        return executeWindowSwap(snapshot.out, move = { root, target ->
+            val result = Priv.sh("am display move-stack $root $target")
+            val ok = result.code == 0 && !result.out.contains("Error:") && !result.out.contains("Exception")
+            if (!ok) Log.w(TAG, "swap could not move root $root to $target: $result")
+            ok
+        }, showHome = { showHome(ctx, it) })
     }
 
     private fun recentsShown(): Boolean {
