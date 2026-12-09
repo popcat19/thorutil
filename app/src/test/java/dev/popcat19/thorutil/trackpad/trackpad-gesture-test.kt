@@ -92,6 +92,16 @@ class TrackpadGestureTest {
     }
 
     @Test
+    fun flatScrollIgnoresTapJitterUntilItCrossesTouchSlop() {
+        val scroll = TrackpadScroll(32f, wholeSteps = false, slop = 8f)
+        scroll.start(100f, 100f)
+        assertNull(scroll.move(102f, 104f))
+        assertNull(scroll.move(108f, 108f))
+        assertEquals(TrackpadScroll.Wheel(-0.375f, 0.5f), scroll.move(112f, 116f))
+        assertEquals(TrackpadScroll.Wheel(0f, 0.125f), scroll.move(112f, 120f))
+    }
+
+    @Test
     fun scrollRemainderDoesNotCarryAcrossGestures() {
         val scroll = TrackpadScroll(32f, wholeSteps = true)
         scroll.start(0f, 0f)

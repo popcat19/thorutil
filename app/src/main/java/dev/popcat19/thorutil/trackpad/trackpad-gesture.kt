@@ -56,10 +56,15 @@ internal class TrackpadGesture(private val slop: Float, private val tapMs: Long 
     }
 }
 
-internal class TrackpadScroll(private val pixelsPerStep: Float, private val wholeSteps: Boolean) {
+internal class TrackpadScroll(
+    private val pixelsPerStep: Float,
+    private val wholeSteps: Boolean,
+    private val slop: Float = 0f,
+) {
     data class Wheel(val horizontal: Float, val vertical: Float)
 
     private var tracking = false
+    private var moved = false
     private var lastX = 0f
     private var lastY = 0f
     private var remainderX = 0f
@@ -67,6 +72,7 @@ internal class TrackpadScroll(private val pixelsPerStep: Float, private val whol
 
     fun start(x: Float, y: Float) {
         tracking = true
+        moved = false
         lastX = x
         lastY = y
         remainderX = 0f
@@ -78,6 +84,8 @@ internal class TrackpadScroll(private val pixelsPerStep: Float, private val whol
         // Android adds HSCROLL and subtracts VSCROLL from the content offset.
         val dx = lastX - x
         val dy = y - lastY
+        if (!moved && abs(dx) <= slop && abs(dy) <= slop) return null
+        moved = true
         lastX = x
         lastY = y
         val horizontal: Float

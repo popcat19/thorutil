@@ -51,7 +51,7 @@ internal class FlatTrackpadCursor(private val display: Display) {
         return "hover ${position.x} ${position.y}"
     }
 
-    fun click(): String = "click ${position.x} ${position.y}"
+    fun click(button: TrackpadButton): String = "${button.command} ${position.x} ${position.y}"
 
     fun scroll(horizontal: Float, vertical: Float): String = "scroll ${position.x} ${position.y} $horizontal $vertical"
 

@@ -128,8 +128,8 @@ internal object TrackpadSession {
                 val proc = checkNotNull(process)
                 val pad = TrackpadSurface(ctx, palette, onExit = ::stop, move = { dx, dy ->
                     commands.trySend(flatCursor?.move(dx, dy) ?: "move $dx $dy")
-                }, click = {
-                    commands.trySend(flatCursor?.click() ?: "click")
+                }, click = { button ->
+                    commands.trySend(flatCursor?.click(button) ?: button.command)
                 }, wholeScrollSteps = flatCursor == null, scroll = { horizontal, vertical ->
                     commands.trySend(flatCursor?.scroll(horizontal, vertical) ?: "scroll ${horizontal.toInt()} ${vertical.toInt()}")
                 })
@@ -191,7 +191,7 @@ private class TrackpadSurface(
     private val palette: PmdPalette,
     private val onExit: () -> Unit,
     private val move: (Int, Int) -> Unit,
-    private val click: () -> Unit,
+    private val click: (TrackpadButton) -> Unit,
     private val wholeScrollSteps: Boolean,
     private val scroll: (Float, Float) -> Unit,
 ) {
@@ -353,12 +353,14 @@ private class TrackpadSurface(
 private class TrackpadTouchView(
     ctx: Context,
     private val move: (Int, Int) -> Unit,
-    private val click: () -> Unit,
+    private val click: (TrackpadButton) -> Unit,
     wholeScrollSteps: Boolean,
     private val scroll: (Float, Float) -> Unit,
 ) : View(ctx) {
-    private val gesture = TrackpadGesture(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
-    private val wheel = TrackpadScroll(PmdPrompts.dp(ctx, 48).coerceAtLeast(1).toFloat(), wholeScrollSteps)
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+    private val gesture = TrackpadGesture(slop)
+    private val taps = TrackpadTap(slop)
+    private val wheel = TrackpadScroll(PmdPrompts.dp(ctx, 48).coerceAtLeast(1).toFloat(), wholeScrollSteps, slop)
 
     init {
         contentDescription = ctx.getString(R.string.trackpad_surface_hint)
@@ -367,13 +369,23 @@ private class TrackpadTouchView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return false
+        for (i in 0 until event.pointerCount) {
+            val id = event.getPointerId(i)
+            for (h in 0 until event.historySize) {
+                taps.move(id, event.getHistoricalX(i, h), event.getHistoricalY(i, h))
+            }
+            taps.move(id, event.getX(i), event.getY(i))
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 wheel.cancel()
+                taps.start(event.getPointerId(0), event.x, event.y, event.eventTime)
                 gesture.down(event.x, event.y, event.eventTime)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 gesture.cancel()
+                val i = event.actionIndex
+                taps.add(event.getPointerId(i), event.getX(i), event.getY(i))
                 wheel.cancel()
                 if (event.pointerCount == 2) wheel.start(centerX(event), centerY(event))
             }
@@ -383,12 +395,14 @@ private class TrackpadTouchView(
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 if (event.pointerCount == 2) scrollToCenter(event)
+                taps.lift()
                 wheel.cancel()
             }
             MotionEvent.ACTION_UP -> {
                 wheel.cancel()
                 gesture.move(event.x, event.y)?.let { move(it.x, it.y) }
                 if (gesture.up(event.x, event.y, event.eventTime)) performClick()
+                taps.finish(event.eventTime)?.let(click)
             }
             MotionEvent.ACTION_CANCEL -> cancelGesture()
         }
@@ -398,6 +412,7 @@ private class TrackpadTouchView(
     fun cancelGesture() {
         wheel.cancel()
         gesture.cancel()
+        taps.cancel()
     }
 
     private fun centerX(event: MotionEvent) = (event.getX(0) + event.getX(1)) / 2f
@@ -405,12 +420,15 @@ private class TrackpadTouchView(
     private fun centerY(event: MotionEvent) = (event.getY(0) + event.getY(1)) / 2f
 
     private fun scrollToCenter(event: MotionEvent) {
-        wheel.move(centerX(event), centerY(event))?.let { scroll(it.horizontal, it.vertical) }
+        wheel.move(centerX(event), centerY(event))?.let {
+            taps.cancel()
+            scroll(it.horizontal, it.vertical)
+        }
     }
 
     override fun performClick(): Boolean {
         super.performClick()
-        click()
+        click(TrackpadButton.PRIMARY)
         return true
     }
 }

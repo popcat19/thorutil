@@ -45,9 +45,14 @@ public final class FlatMouseProcess {
                     if (x < 0 || x >= width || y < 0 || y >= height) continue;
                     mouse.coords.x = x;
                     mouse.coords.y = y;
-                    if (parts.length == 3 && parts[0].equals("click")) mouse.click();
-                    else if (parts.length == 3 && parts[0].equals("hover")) mouse.hover();
-                    else if (parts.length == 5 && parts[0].equals("scroll")) {
+                    if (parts.length == 3) {
+                        switch (parts[0]) {
+                            case "click" -> mouse.click(MotionEvent.BUTTON_PRIMARY);
+                            case "right" -> mouse.click(MotionEvent.BUTTON_SECONDARY);
+                            case "middle" -> mouse.click(MotionEvent.BUTTON_TERTIARY);
+                            case "hover" -> mouse.hover();
+                        }
+                    } else if (parts[0].equals("scroll")) {
                         float horizontal = Float.parseFloat(parts[3]);
                         float vertical = Float.parseFloat(parts[4]);
                         if (Math.abs(horizontal) <= 32f && Math.abs(vertical) <= 32f) {
@@ -76,13 +81,12 @@ public final class FlatMouseProcess {
         }
     }
 
-    private void click() throws Exception {
+    private void click(int button) throws Exception {
         long downTime = SystemClock.uptimeMillis();
-        int primary = MotionEvent.BUTTON_PRIMARY;
-        if (!send(MotionEvent.ACTION_DOWN, primary, 0, downTime)) return;
+        if (!send(MotionEvent.ACTION_DOWN, button, 0, downTime)) return;
         try {
-            send(MotionEvent.ACTION_BUTTON_PRESS, primary, primary, downTime);
-            send(MotionEvent.ACTION_BUTTON_RELEASE, 0, primary, downTime);
+            send(MotionEvent.ACTION_BUTTON_PRESS, button, button, downTime);
+            send(MotionEvent.ACTION_BUTTON_RELEASE, 0, button, downTime);
         } finally {
             send(MotionEvent.ACTION_UP, 0, 0, downTime);
         }

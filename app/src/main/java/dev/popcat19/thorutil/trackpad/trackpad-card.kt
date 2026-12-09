@@ -27,7 +27,7 @@ internal fun TrackpadCard() {
     var opacity by remember(ctx) { mutableIntStateOf(Prefs.trackpadAltOpacity(ctx)) }
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader("Trackpad prototype")
-        Text("Slide to move the top pointer, tap to click, or slide with two fingers to scroll.", style = MaterialTheme.typography.bodySmall)
+        Text("Slide to move the top pointer. Tap with one finger for left-click, two for right-click, or three for middle-click. Slide with two fingers to scroll.", style = MaterialTheme.typography.bodySmall)
         Text("Flat motion is used when ThorUtil accessibility is on. Use the standard pointer for apps that need a physical-style mouse.", style = MaterialTheme.typography.bodySmall)
         Text("Requires root and overlay permission. Turn off Mouse Emu first.", style = MaterialTheme.typography.bodySmall)
         TrackpadSession.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
