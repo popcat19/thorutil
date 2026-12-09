@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import android.view.Display
 import android.view.Gravity
 import android.view.InputDevice
@@ -51,6 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+private const val TAG = "ThorUtil/Trackpad"
 private const val DESKTOP_MODE = "force_desktop_mode_on_external_displays"
 
 internal object TrackpadSession {
@@ -151,23 +153,27 @@ internal object TrackpadSession {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "Trackpad session failed (flat=$flat)", e)
                 error = "Trackpad disconnected."
             } finally {
-                monitor?.cancel()
-                surface?.close()
-                runCatching { cursor?.close() }
-                commands.cancel()
-                active = false
-                starting = false
-                withContext(NonCancellable + Dispatchers.IO) {
-                    val proc = process
-                    if (proc != null) {
-                        runCatching { proc.outputStream.close() }
-                        proc.destroy()
+                try {
+                    monitor?.cancel()
+                    commands.cancel()
+                    runCatching { surface?.close() }.onFailure { Log.w(TAG, "Could not close touch overlay", it) }
+                    runCatching { cursor?.close() }.onFailure { Log.w(TAG, "Could not close cursor overlay", it) }
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        process?.let { proc ->
+                            runCatching { proc.outputStream.close() }
+                            proc.destroy()
+                        }
                     }
+                } finally {
+                    // Returning from the IO dispatcher can throw on cancellation even after cleanup ran.
+                    job = null
+                    active = false
+                    starting = false
                 }
-                job = null
             }
         }
     }
