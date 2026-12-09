@@ -43,6 +43,6 @@ Keep AYN Dual Screen Assistant replacement undecided until the individual displa
 
 Volume probe: native 4-point speaker steps and stock panel visibility verified. On the next reboot, confirm the stock 15-step range returns. Slider range, route checks, and saved-level migration remain open.
 
-Display chrome: SystemUI pill owner verified. Test a reversible visual-only override without changing the secondary Back gesture setting. The ES-DE/SDL green border has a documented trigger; confirm whether it matches the outline on this device.
+Display chrome: the SystemUI radius overlay removed the pill while Back and swipe-up still worked in the device test. Verify IME, both displays, and sleep/reboot behavior before bundling. The ES-DE/SDL green border has a documented trigger; confirm whether it matches the outline on this device.
 
 Standard-pointer clicks and stock RGB tile refresh still need device checks. Keep implementation commits and release notes on the app branch; keep this branch for concepts, decisions, and acceptance criteria.

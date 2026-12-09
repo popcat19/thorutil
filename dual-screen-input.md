@@ -46,7 +46,7 @@ In Analog mode, map bottom touch to joystick axes and test whether apps combine 
 
 Hide only the gesture pill and keep swipe gestures and IME insets. Verify Home, Back, Recents, and keyboard behavior on both displays.
 
-On Thor firmware `1.0.0.377`, SystemUI draws the pill with `NavigationHandle` and `QuickswitchOrientedNavHandle`. Both use `navigation_handle_radius` (2 dp) to size the drawn shape. A reversible resource override to 0 dp is a candidate for a visual-only probe. Resource override support and gesture behavior are unverified.
+On Thor firmware `1.0.0.377`, SystemUI draws the pill with `NavigationHandle` and `QuickswitchOrientedNavHandle`. Both use `navigation_handle_radius` (2 dp) to size the drawn shape. A fabricated overlay named `com.android.shell:ThorUtilPillProbe` changes that resource to 0 dp. The user verified the pill disappeared and Back and swipe-up still worked. Gesture settings and the sampled bottom navigation inset stayed unchanged. IME, both-display coverage, and sleep/reboot behavior still need checks. Restore stock drawing with `su -c 'cmd overlay disable --user 0 com.android.shell:ThorUtilPillProbe'`.
 
 The stock **Home bar settings at the bottom of gesture navigation** writes global `hide_nav_bar`. It was already `1` during diagnosis. Its live observer changes the visibility of the navigation bar root on SystemUI's context display. The separately observed `NavigationBar4` belongs to the bottom display. The stock **Disable the navigation bar on the secondary screen** option uses global `second_disable_back_gesture`; firmware `EdgeBackGestureHandler` uses it to reject bottom-display edge Back gestures, so it does not satisfy the visual-only requirement.
 
