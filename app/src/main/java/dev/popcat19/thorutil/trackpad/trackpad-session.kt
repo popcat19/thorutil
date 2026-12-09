@@ -64,7 +64,7 @@ internal object TrackpadSession {
     var error by mutableStateOf<String?>(null)
         private set
 
-    fun start(context: Context, palette: PmdPalette, flat: Boolean = false) {
+    fun start(context: Context, palette: PmdPalette, flat: Boolean = Feedback.a11y != null) {
         if (job != null) return
         val ctx = context.applicationContext
         error = null

@@ -28,6 +28,7 @@ internal fun TrackpadCard() {
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader("Trackpad prototype")
         Text("Use the bottom screen to move the top pointer. Tap to click.", style = MaterialTheme.typography.bodySmall)
+        Text("Flat motion is used when ThorUtil accessibility is on. Use the standard pointer for apps that need a physical-style mouse.", style = MaterialTheme.typography.bodySmall)
         Text("Requires root and overlay permission. Turn off Mouse Emu first.", style = MaterialTheme.typography.bodySmall)
         TrackpadSession.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         NumberSetting("Alternate opacity", opacity.toFloat(), 0f..100f, 1f, 0, "%") {
@@ -44,7 +45,7 @@ internal fun TrackpadCard() {
             onClick = { if (active) TrackpadSession.stop() else TrackpadSession.start(ctx, palette) },
         )
         if (!active && !starting) {
-            PmdButton(text = "Try flat pointer", onClick = { TrackpadSession.start(ctx, palette, flat = true) })
+            PmdButton(text = "Start standard pointer", onClick = { TrackpadSession.start(ctx, palette, flat = false) })
         }
     }
 }
