@@ -4,7 +4,17 @@ Purpose: Define stick lighting and screen-off fan behavior while preserving Odin
 
 ## Stick RGB
 
-Use the existing Odin settings before considering direct LED control: `joystick_light_enabled`, `joystick_led_light_picker_color`, and `led_light_brightness_percent`. Check the firmware observers and round-trip semantics before building the UI. A quick toggle must preserve saved colors and per-stick enable selections. Config covers color and brightness. Verify live hardware response and agreement with the stock LED tile and Odin Settings after edits, sleep, and boot.
+Odin Settings observes three `Settings.System` keys and writes to the stick LED driver. ThorUtil only needs to write those settings. Do not write LED driver nodes directly.
+
+| Key | Value |
+| --- | --- |
+| `joystick_light_enabled` | Left,right pair of `0` or `1`. |
+| `joystick_led_light_picker_color` | Left,right pair of hex colors. Odin accepts `#RRGGBB` and `#AARRGGBB`. |
+| `led_light_brightness_percent` | Shared fraction, e.g. `0.02` for 2%. |
+
+Verified on the Thor: left purple → left green → right purple, then right dimmed from 2% to 1%. All three original settings were restored. SystemUI's cached tile still reported Off during external writes with Quick Settings closed. The tile reads the same settings when refreshed; live refresh with Quick Settings open is unverified.
+
+A quick toggle must preserve saved colors and per-stick enable selections. Config covers color and brightness. Verify agreement with the stock LED tile and Odin Settings after edits, sleep, and boot.
 
 ## Standby fan
 

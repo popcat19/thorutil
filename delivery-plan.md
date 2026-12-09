@@ -6,8 +6,8 @@ Purpose: Sequence independent ThorUtil changes and define the proof needed befor
 
 ```mermaid
 flowchart TD
-    swap["Verified: Home-safe Swap"] --> rgb["Next: verify Odin stick RGB controls"]
-    rgb --> rgb_ui["Add ThorUtil RGB controls"]
+    swap["Verified: Home-safe Swap"] --> rgb["Verified: Odin RGB hardware writes"]
+    rgb --> rgb_ui["Next: add ThorUtil RGB controls"]
     rgb_ui --> trackpad["Prototype trackpad and keyboard toggle"]
     trackpad --> analog["Prototype Analog mode"]
     trackpad --> dsa["Deferred: review DSA replacement"]
@@ -27,7 +27,7 @@ Swap → RGB → Trackpad is the planned order. Display chrome, audio, and fan c
 | Slice | Change | Proof |
 | --- | --- | --- |
 | Home-safe Swap | Select visible apps only and leave the source on Home when moving one app. | Verified both App/Home directions on the Thor with [CI build `8d73a76`](https://github.com/popcat19/thorutil/actions/runs/48233173457). App/App and Home/Home covered by unit tests. |
-| Stick RGB | Use Odin controls before adding ThorUtil settings UI. | Toggle and per-stick config stay in sync with the stock tile and settings. |
+| Stick RGB | Build ThorUtil controls over Odin's settings. | Left/right enable, color, and brightness writes verified on hardware. Still check stock tile refresh and settings round-trip. |
 | Trackpad | Prototype mouse events, bottom IME toggle, and modifier latches. | Figma pointer and typing workflows work without losing top-app focus. |
 | Analog mode | Add a separate bottom touch mode after the pointer prototype. | A game receives stick axes without breaking physical controller input. |
 | Display chrome | Trace the gesture pill and green outline independently. | Each can be hidden and restored without breaking navigation or IME placement. |
@@ -37,4 +37,4 @@ Swap → RGB → Trackpad is the planned order. Display chrome, audio, and fan c
 
 Keep AYN Dual Screen Assistant replacement undecided until the individual display and input features establish what ThorUtil needs to own. Do not require a new third-party app for the volume or DSP plan. Reuse the existing Auto Launch feature for app startup only; process liveness does not prove audio processing is active.
 
-Next: verify that writing the Odin stick RGB keys updates the hardware and agrees with the stock LED tile before building UI. Keep implementation commits and release notes on the app branch; keep this branch for concepts, decisions, and acceptance criteria.
+Next: add ThorUtil stick RGB controls over the verified Odin settings. Check stock tile refresh with Quick Settings open. Keep implementation commits and release notes on the app branch; keep this branch for concepts, decisions, and acceptance criteria.
