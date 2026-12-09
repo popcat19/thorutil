@@ -22,4 +22,4 @@ If a local `concepts` branch already exists and has no worktree, use `git worktr
 
 ## Device builds
 
-For ThorUtil updates on this Thor, build the tested app commit in a detached worktree on `nixos0` over LAN with its existing release signing config. Verify the transferred APK checksum and match its signer to the installed APK before updating in place with `su` and `pm install -r`. Keep GitHub CI as a build check.
+For ThorUtil updates on this Thor, build the tested app commit in a detached worktree on `nixos0` over LAN with its existing release signing config. If `nixos0` is unreachable, use the GitHub CI artifact for the same commit. Either way, verify the APK checksum and match its signer to the installed APK before updating in place with `su` and `pm install -r`.
