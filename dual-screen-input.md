@@ -12,9 +12,15 @@ Test App/App, App/Home, Home/App, Home/Home, and repeated swaps. Verify the move
 
 Bottom-screen modes: Off, Trackpad, Analog. Start in Off. While Trackpad is active, reserve the bottom surface for relative pointer movement on the top screen.
 
-The installed prototype supports relative motion, tap-to-click, and Exit. The header toggles the touch surface between 100% and a saved alternate opacity, default 80%. At 0%, the bottom app is visible but touches still route to the trackpad. The header and Exit remain visible. Pointer, tap, exit, and 0% input were verified on the Thor with the signed builds through `1bd6633`.
+The installed prototype supports relative motion, tap-to-click, and Exit. The header toggles the touch surface between 100% and a saved alternate opacity, default 80%. At 0%, the bottom app is visible but touches still route to the trackpad. The header and Exit remain visible. Pointer, tap, exit, and 0% input were verified on the Thor. The header, buttons, and touch surface use the active ThorUtil PMD palette at launch; the themed overlay was verified in `aec8670`.
 
 Next add two-finger scroll. Left/middle/right click and modifier latches follow.
+
+### Flat pointer motion
+
+Target: default to flat motion for Trackpad only. Leave Mouse Emu and external mouse settings unchanged. Android 13 applies acceleration to the current relative `uinput` path after ThorUtil sends deltas. The firmware acceleration control is per display and does not isolate one mouse.
+
+A root-only probe sent three absolute mouse hover positions to the top display. Android accepted all three, but the system cursor sprite stayed in place. An absolute backend needs a separate visible cursor or another device-specific route. Before making it the default, verify hover, button events, focus, rotation, and equal travel for slow and fast swipes. The installed Trackpad still uses Android acceleration.
 
 A `KB` button and controller shortcut switch between full trackpad and the selected IME, Unexpected Keyboard in the target setup. Reuse ThorUtil's IME pin path. The important check is whether the keyboard can show on the bottom without taking input focus away from the top app. Some clients need to request the IME themselves. Do not claim universal summon until that works on-device.
 

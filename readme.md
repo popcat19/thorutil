@@ -19,3 +19,7 @@ git worktree add --track -b concepts ../thorutil-concepts origin/concepts
 ```
 
 If a local `concepts` branch already exists and has no worktree, use `git worktree add ../thorutil-concepts concepts` instead. After setup, commit and push from `../thorutil-concepts`. Only Markdown belongs in this tree. Keep private presets, captures, and scratch notes in Syncthing; track references at the format level here.
+
+## Device builds
+
+For ThorUtil updates on this Thor, build the tested app commit in a detached worktree on `nixos0` over LAN with its existing release signing config. Verify the transferred APK checksum and match its signer to the installed APK before updating in place with `su` and `pm install -r`. Keep GitHub CI as a build check.
