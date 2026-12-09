@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ayn_keys_desc">Reads AYN button combos for focus, window swap, previous app and mouse mode. A lone AYN tap still opens the AYN menu.</string>
+    <string name="trackpad_surface_title">Trackpad prototype · Top screen</string>
+    <string name="trackpad_surface_exit">Exit trackpad</string>
+    <string name="trackpad_surface_hint">Slide to move the pointer. Tap to click.</string>
 </resources>

@@ -116,6 +116,7 @@ import dev.popcat19.thorutil.pmd.SettingsPane
 import dev.popcat19.thorutil.pmd.SettingsSummaryDeps
 import dev.popcat19.thorutil.recents.RecentsCard
 import dev.popcat19.thorutil.stick_rgb.StickRgbCard
+import dev.popcat19.thorutil.trackpad.TrackpadCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1382,6 +1383,7 @@ private fun CardSlot(
             }
         }
         SettingsCardId.STICK_RGB -> StickRgbCard(canWrite = backend != Priv.Backend.NONE, uiActive = uiActive)
+        SettingsCardId.TRACKPAD -> TrackpadCard()
         SettingsCardId.FAN -> FanCard(prefsEpoch, uiActive)
         SettingsCardId.PERF -> PerfCard(prefsEpoch, uiActive)
         SettingsCardId.EXPERIMENTAL -> {

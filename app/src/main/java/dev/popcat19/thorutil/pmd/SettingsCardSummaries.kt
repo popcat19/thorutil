@@ -196,6 +196,10 @@ object SettingsCardSummaries {
             title = "Stick RGB",
             peek = "Left and right colors · Shared brightness",
         )
+        SettingsCardId.TRACKPAD -> PmdCardSummary(
+            title = "Trackpad prototype",
+            peek = "Bottom touch · Top pointer and tap-to-click",
+        )
         SettingsCardId.FAN -> {
             val managed = Prefs.fanManaged(ctx)
             val zeroBat = Prefs.fanZeroBattery(ctx)
@@ -420,7 +424,7 @@ object SettingsCardSummaries {
                 Bg.post { Daemon.stop() }
             },
         )
-        SettingsCardId.MOUSE_MAP, SettingsCardId.STICK_RGB -> emptyList()
+        SettingsCardId.MOUSE_MAP, SettingsCardId.STICK_RGB, SettingsCardId.TRACKPAD -> emptyList()
         SettingsCardId.FAN -> {
             val managed = Prefs.fanManaged(ctx)
             listOf(

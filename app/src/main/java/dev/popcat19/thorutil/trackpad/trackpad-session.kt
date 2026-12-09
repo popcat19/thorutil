@@ -1,0 +1,260 @@
+package dev.popcat19.thorutil.trackpad
+
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Display
+import android.view.Gravity
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import dev.popcat19.thorutil.Daemon
+import dev.popcat19.thorutil.Priv
+import dev.popcat19.thorutil.R
+import dev.popcat19.thorutil.ayn.AynActions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val DESKTOP_MODE = "force_desktop_mode_on_external_displays"
+
+internal object TrackpadSession {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var job: Job? = null
+
+    var active by mutableStateOf(false)
+        private set
+    var starting by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    fun start(context: Context) {
+        if (job != null) return
+        val ctx = context.applicationContext
+        error = null
+        if (!Settings.canDrawOverlays(ctx)) {
+            error = "Allow ThorUtil to display over other apps first."
+            return
+        }
+        starting = true
+        job = scope.launch {
+            var process: Process? = null
+            var surface: TrackpadSurface? = null
+            var monitor: Job? = null
+            val commands = Channel<String>(capacity = 32)
+            try {
+                val status = withContext(Dispatchers.IO) {
+                    when {
+                        !Priv.rootReady() -> "Trackpad prototype requires root."
+                        Daemon.state().active -> "Turn off Mouse Emu before starting Trackpad."
+                        Settings.Global.getInt(ctx.contentResolver, DESKTOP_MODE, 0) != 0 ->
+                            "Turn off external display desktop mode before starting Trackpad."
+                        else -> null
+                    }
+                }
+                if (status != null) {
+                    error = status
+                    return@launch
+                }
+                val ready = withContext(Dispatchers.IO) {
+                    val proc = ProcessBuilder("su", "-c", "exec '${Daemon.binary(ctx)}' -P")
+                        .redirectErrorStream(true).start()
+                    process = proc
+                    val reply = proc.inputStream.bufferedReader()
+                    withTimeoutOrNull(4000L) {
+                        while (proc.isAlive && !reply.ready()) delay(20L)
+                        if (reply.ready()) reply.readLine() == "ready" else false
+                    } == true
+                }
+                if (!ready) {
+                    error = "Could not start the virtual mouse."
+                    return@launch
+                }
+                val proc = checkNotNull(process)
+                val pad = TrackpadSurface(ctx, onExit = ::stop) { commands.trySend(it) }
+                surface = pad
+                if (!pad.show()) {
+                    error = "The bottom display is unavailable."
+                    return@launch
+                }
+                active = true
+                starting = false
+                monitor = launch {
+                    while (proc.isAlive) delay(500L)
+                    error = "Trackpad disconnected."
+                    stop()
+                }
+                withContext(Dispatchers.IO) {
+                    val writer = proc.outputStream.bufferedWriter()
+                    for (command in commands) {
+                        writer.write(command)
+                        writer.newLine()
+                        writer.flush()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "Trackpad disconnected."
+            } finally {
+                monitor?.cancel()
+                surface?.close()
+                commands.cancel()
+                active = false
+                starting = false
+                withContext(NonCancellable + Dispatchers.IO) {
+                    val proc = process
+                    if (proc != null) {
+                        runCatching { proc.outputStream.close() }
+                        proc.destroy()
+                    }
+                }
+                job = null
+            }
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+    }
+}
+
+private class TrackpadSurface(
+    private val ctx: Context,
+    private val onExit: () -> Unit,
+    private val send: (String) -> Unit,
+) {
+    private val displays = ctx.getSystemService(DisplayManager::class.java)
+    private val main = Handler(Looper.getMainLooper())
+    private var layout: View? = null
+    private var registered = false
+    private val pointerRouting = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            if (Settings.Global.getInt(ctx.contentResolver, DESKTOP_MODE, 0) != 0) onExit()
+        }
+    }
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = onExit()
+    }
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == AynActions.BOTTOM && displays.getDisplay(displayId)?.state != Display.STATE_ON) onExit()
+        }
+        override fun onDisplayRemoved(displayId: Int) {
+            if (displayId == AynActions.BOTTOM) onExit()
+        }
+    }
+
+    fun show(): Boolean {
+        val display = displays.getDisplay(AynActions.BOTTOM) ?: return false
+        if (display.state != Display.STATE_ON || ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+        val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        val wc = ctx.createDisplayContext(display).createWindowContext(type, null)
+        val content = LinearLayout(wc).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(18, 18, 22))
+            val header = LinearLayout(wc).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                val label = TextView(wc).apply {
+                    setText(R.string.trackpad_surface_title)
+                    setTextColor(Color.WHITE)
+                    textSize = 16f
+                }
+                addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Button(wc).apply {
+                    setText(R.string.trackpad_surface_exit)
+                    setOnClickListener { onExit() }
+                })
+                val pad = (12 * wc.resources.displayMetrics.density).toInt()
+                setPadding(pad, 0, pad, 0)
+            }
+            addView(header)
+            val touch = TrackpadTouchView(wc).apply { sendCommand = send }
+            addView(touch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.OPAQUE,
+        ).apply { title = "ThorUtil Trackpad" }
+        wc.getSystemService(WindowManager::class.java).addView(content, params)
+        layout = content
+        ContextCompat.registerReceiver(ctx, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+        registered = true
+        displays.registerDisplayListener(displayListener, main)
+        ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(DESKTOP_MODE), false, pointerRouting)
+        return true
+    }
+
+    fun close() {
+        if (registered) {
+            ctx.unregisterReceiver(screenOff)
+            displays.unregisterDisplayListener(displayListener)
+            ctx.contentResolver.unregisterContentObserver(pointerRouting)
+            registered = false
+        }
+        layout?.let { view ->
+            runCatching { view.context.getSystemService(WindowManager::class.java).removeViewImmediate(view) }
+        }
+        layout = null
+    }
+}
+
+private class TrackpadTouchView(ctx: Context) : View(ctx) {
+    var sendCommand: ((String) -> Unit)? = null
+    private val gesture = TrackpadGesture(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
+
+    init {
+        contentDescription = ctx.getString(R.string.trackpad_surface_hint)
+        isClickable = true
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> gesture.down(event.x, event.y, event.eventTime)
+            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) {
+                gesture.move(event.x, event.y)?.let { sendCommand?.invoke("move ${it.x} ${it.y}") }
+            }
+            MotionEvent.ACTION_UP -> if (gesture.up(event.x, event.y, event.eventTime)) performClick()
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> gesture.cancel()
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        sendCommand?.invoke("click")
+        return true
+    }
+}

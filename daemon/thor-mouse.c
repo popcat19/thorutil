@@ -233,6 +233,37 @@ static int make_mouse(void) {
     return finish_dev(fd, MOUSE_NAME, id);
 }
 
+static int trackpad_stream(void) {
+    int fd = make_mouse();
+    if (fd < 0) {
+        perror("trackpad mouse");
+        return 1;
+    }
+    // Allow Android to register the input device before accepting the first gesture.
+    usleep(150000);
+    puts("ready");
+    fflush(stdout);
+    char line[64];
+    while (fgets(line, sizeof(line), stdin)) {
+        int dx, dy;
+        char extra;
+        if (!strcmp(line, "click\n")) {
+            emit(fd, EV_KEY, BTN_LEFT, 1);
+            emit(fd, EV_SYN, SYN_REPORT, 0);
+            emit(fd, EV_KEY, BTN_LEFT, 0);
+            emit(fd, EV_SYN, SYN_REPORT, 0);
+        } else if (sscanf(line, "move %5d %5d %c", &dx, &dy, &extra) == 2 &&
+                   dx >= -2048 && dx <= 2048 && dy >= -2048 && dy <= 2048) {
+            if (dx) emit(fd, EV_REL, REL_X, dx);
+            if (dy) emit(fd, EV_REL, REL_Y, dy);
+            if (dx || dy) emit(fd, EV_SYN, SYN_REPORT, 0);
+        }
+    }
+    ioctl(fd, UI_DEV_DESTROY);
+    close(fd);
+    return 0;
+}
+
 // Clone of the pad's capabilities so Android keeps the same keylayout for passthrough.
 static int make_pass(int pad) {
     int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
@@ -654,12 +685,13 @@ static int read_focus_lock(void) {
 static void usage(const char *argv0) {
     fprintf(stderr,
             "usage: %s [-a] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer px/s] [-s scroll detents/s] [-f state file]\n"
-            "       %s -k\n"
+            "       %s -k | -P\n"
             "  -a  start in mouse mode\n"
             "  -r  rotate D-pad to match display orientation in mouse mode\n"
             "  -t  ignore touch focus and start mouse mode on top screen\n"
             "  -i  hide cursor after N idle seconds in mouse mode (0 = off)\n"
             "  -k  send one AYN key tap and exit\n"
+            "  -P  read trackpad movement and clicks from stdin without grabbing the pad\n"
             "  L3 in mouse mode moves the pointer between top and bottom screens\n"
             "  SIGUSR1 toggles mouse mode; double-press Select also toggles\n"
             "  SIGUSR2 re-reads the suspend file (exists = suspended), the cmd file (top|bottom focus), and the rotation file\n",
@@ -668,9 +700,10 @@ static void usage(const char *argv0) {
 
 int main(int argc, char **argv) {
     int start_active = 0, opt;
-    while ((opt = getopt(argc, argv, "arti:d:p:s:f:hk")) != -1) {
+    while ((opt = getopt(argc, argv, "arti:d:p:s:f:hkP")) != -1) {
         switch (opt) {
         case 'k': return ayn_tap();
+        case 'P': return trackpad_stream();
         case 'a': start_active = 1; break;
         case 'r': rotate_dpad = 1; break;
         case 't': ignore_touch_focus = 1; break;
