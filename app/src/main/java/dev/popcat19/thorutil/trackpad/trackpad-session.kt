@@ -69,7 +69,12 @@ internal object TrackpadSession {
     var error by mutableStateOf<String?>(null)
         private set
 
-    fun start(context: Context, palette: PmdPalette, flat: Boolean = Feedback.a11y != null) {
+    fun start(context: Context, palette: PmdPalette, flat: Boolean = Feedback.a11y != null) =
+        start(context, palette, flat, absolute = false)
+
+    fun startAbsolute(context: Context, palette: PmdPalette) = start(context, palette, flat = true, absolute = true)
+
+    private fun start(context: Context, palette: PmdPalette, flat: Boolean, absolute: Boolean) {
         if (job != null) return
         val ctx = context.applicationContext
         error = null
@@ -87,7 +92,7 @@ internal object TrackpadSession {
             var surface: TrackpadSurface? = null
             var cursor: FlatTrackpadCursor? = null
             var monitor: Job? = null
-            val commands = Channel<String>(capacity = 32)
+            val commands = Channel<String>(capacity = if (absolute) Channel.CONFLATED else 32)
             try {
                 val status = withContext(Dispatchers.IO) {
                     when {
@@ -126,7 +131,14 @@ internal object TrackpadSession {
                     return@launch
                 }
                 val proc = checkNotNull(process)
-                val pad = TrackpadSurface(ctx, palette, onExit = ::stop, move = { dx, dy ->
+                val aimSurface: ((Context) -> AbsoluteAimView)? = if (absolute) {
+                    val target = checkNotNull(flatCursor)
+                    val create: (Context) -> AbsoluteAimView = { wc ->
+                        target.aimSurface(wc, palette.base04Argb) { commands.trySend(it) }
+                    }
+                    create
+                } else null
+                val pad = TrackpadSurface(ctx, palette, aimSurface, onExit = ::stop, move = { dx, dy ->
                     commands.trySend(flatCursor?.move(dx, dy) ?: "move $dx $dy")
                 }, click = { button ->
                     commands.trySend(flatCursor?.click(button) ?: button.command)
@@ -189,6 +201,7 @@ internal object TrackpadSession {
 private class TrackpadSurface(
     private val ctx: Context,
     private val palette: PmdPalette,
+    private val aimSurface: ((Context) -> AbsoluteAimView)?,
     private val onExit: () -> Unit,
     private val move: (Int, Int) -> Unit,
     private val click: (TrackpadButton) -> Unit,
@@ -230,14 +243,18 @@ private class TrackpadSurface(
             title = "ThorUtil Trackpad"
             gravity = Gravity.TOP
         }
-        val touch = TrackpadTouchView(wc, move, click, wholeScrollSteps, scroll).apply { setBackgroundColor(palette.base00Argb) }
+        val aim = aimSurface?.invoke(wc)
+        val relative = if (aim == null) TrackpadTouchView(wc, move, click, wholeScrollSteps, scroll) else null
+        val touch = (aim ?: checkNotNull(relative)).apply { setBackgroundColor(palette.base00Argb) }
+        val title = if (aim == null) R.string.trackpad_surface_title else R.string.trackpad_surface_absolute_title
+        val resume = if (aim == null) R.string.trackpad_surface_resume else R.string.trackpad_surface_absolute_resume
         val content = LinearLayout(wc).apply content@{
             orientation = LinearLayout.VERTICAL
             val header = LinearLayout(wc).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setBackgroundColor(palette.base01Argb)
                 val label = TextView(wc).apply {
-                    setText(R.string.trackpad_surface_title)
+                    setText(title)
                     setTextColor(palette.base06Argb)
                     typeface = PmdFonts.fredokaTypeface(wc, 600)
                     textSize = 16f
@@ -255,7 +272,9 @@ private class TrackpadSurface(
                     setOnClickListener {
                         alternate = !alternate
                         val percent = if (alternate) Prefs.trackpadAltOpacity(ctx) else 100
-                        touch.setBackgroundColor(ColorUtils.setAlphaComponent(palette.base00Argb, (percent * 255 + 50) / 100))
+                        val alpha = (percent * 255 + 50) / 100
+                        touch.setBackgroundColor(ColorUtils.setAlphaComponent(palette.base00Argb, alpha))
+                        aim?.setGuideAlpha(alpha)
                         updateLabel()
                     }
                 }
@@ -281,14 +300,13 @@ private class TrackpadSurface(
                             return@setOnClickListener
                         }
                         keyboard = next
-                        touch.cancelGesture()
+                        aim?.cancelGesture()
+                        relative?.cancelGesture()
                         touch.visibility = if (keyboard) View.GONE else View.VISIBLE
                         opacity.visibility = if (keyboard) View.GONE else View.VISIBLE
-                        label.setText(if (keyboard) R.string.trackpad_surface_keyboard_hint else R.string.trackpad_surface_title)
-                        setText(if (keyboard) R.string.trackpad_surface_resume else R.string.trackpad_surface_keyboard)
-                        contentDescription = wc.getString(
-                            if (keyboard) R.string.trackpad_surface_resume else R.string.trackpad_surface_show_keyboard,
-                        )
+                        label.setText(if (keyboard) R.string.trackpad_surface_keyboard_hint else title)
+                        setText(if (keyboard) resume else R.string.trackpad_surface_keyboard)
+                        contentDescription = wc.getString(if (keyboard) resume else R.string.trackpad_surface_show_keyboard)
                         if (DiagLog.isEnabled()) {
                             DiagLog.log("trackpad", DiagDomain.IME, "keyboard_access", mapOf("enabled" to keyboard))
                         }

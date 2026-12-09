@@ -47,6 +47,16 @@ internal class FlatTrackpadCursor(private val display: Display) {
 
     fun move(dx: Int, dy: Int): String {
         position.move(dx, dy)
+        return redraw()
+    }
+
+    fun aimSurface(ctx: Context, guideColor: Int, send: (String) -> Unit): AbsoluteAimView =
+        AbsoluteAimView(ctx, position.width, position.height, guideColor) { point ->
+            position.place(point)
+            send(redraw())
+        }
+
+    private fun redraw(): String {
         view.invalidate()
         return "hover ${position.x} ${position.y}"
     }

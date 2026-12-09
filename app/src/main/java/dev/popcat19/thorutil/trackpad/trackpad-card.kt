@@ -47,6 +47,8 @@ internal fun TrackpadCard() {
         )
         if (!active && !starting) {
             PmdButton(text = "Start standard pointer", onClick = { TrackpadSession.start(ctx, palette, flat = false) })
+            PmdButton(text = "Start absolute aim", onClick = { TrackpadSession.startAbsolute(ctx, palette) })
+            Text("Absolute aim maps touch directly to the top screen. No touch clicks or shoulder remaps.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
