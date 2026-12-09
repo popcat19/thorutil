@@ -10,7 +10,7 @@ flowchart TD
     rgb --> rgb_ui["Installed: ThorUtil RGB controls"]
     rgb_ui --> trackpad["Verified: flat pointer, tap, exit, and 0% opacity"]
     trackpad --> trackpad_scroll["Verified: two-finger scrolling"]
-    trackpad_scroll --> trackpad_next["Next: keyboard toggle"]
+    trackpad_scroll --> trackpad_next["Prototype: pinned keyboard handoff"]
     trackpad_next --> analog["Prototype Analog mode"]
     trackpad --> dsa["Deferred: review DSA replacement"]
     chrome["Trace gesture pill and green outline owners"] --> hide["Test reversible display chrome controls"]
@@ -30,7 +30,7 @@ Swap → RGB → Trackpad is the planned order. Display chrome, audio, and fan c
 | --- | --- | --- |
 | Home-safe Swap | Select visible apps only and leave the source on Home when moving one app. | Verified both App/Home directions on the Thor with [CI build `8d73a76`](https://github.com/popcat19/thorutil/actions/runs/48233173457). App/App and Home/Home covered by unit tests. |
 | Stick RGB | ThorUtil controls use Odin's settings. | Controls installed. Hardware writes and reading saved values verified. Master-toggle round-trip and stock tile refresh still need a retest. |
-| Trackpad | Route bottom touch to the top pointer. Add a bottom IME toggle, then modifier latches. | Flat motion, tap, exit, transparent input, and stepped scrolling verified on the Thor. Fractional scrolling, pointer capture, and typing still need device checks. |
+| Trackpad | Route bottom touch to the top pointer. Uncover the pinned bottom keyboard without taking top focus. | Flat motion, tap, exit, transparent input, and fractional scrolling verified on the Thor. Pointer capture and keyboard handoff still need device checks. |
 | Analog mode | Add a separate bottom touch mode after the pointer prototype. | A game receives stick axes without breaking physical controller input. |
 | Display chrome | Trace the gesture pill and green outline independently. | Each can be hidden and restored without breaking navigation or IME placement. |
 | Volume | Prove fine media steps with the stock maximum before adding any DSP boost. | Rocker, media slider, and route changes agree without increasing max loudness. |
@@ -39,4 +39,4 @@ Swap → RGB → Trackpad is the planned order. Display chrome, audio, and fan c
 
 Keep AYN Dual Screen Assistant replacement undecided until the individual display and input features establish what ThorUtil needs to own. Do not require a new third-party app for the volume or DSP plan. Reuse the existing Auto Launch feature for app startup only; process liveness does not prove audio processing is active.
 
-Next: add two-finger scroll, then test the keyboard toggle without stealing top-screen focus. Check stock RGB tile refresh separately. Keep implementation commits and release notes on the app branch; keep this branch for concepts, decisions, and acceptance criteria.
+Next: test the keyboard handoff without stealing top-screen focus. Check stock RGB tile refresh separately. Keep implementation commits and release notes on the app branch; keep this branch for concepts, decisions, and acceptance criteria.
