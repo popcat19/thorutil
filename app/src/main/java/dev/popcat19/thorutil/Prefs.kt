@@ -48,6 +48,7 @@ object Prefs {
     private const val MOUSE_IGNORE_TOUCH_FOCUS = "mouse_ignore_touch_focus"
     private const val MOUSE_IDLE_HIDE = "mouse_idle_hide"
     private const val MOUSE_IDLE_HIDE_S = "mouse_idle_hide_s"
+    private const val TRACKPAD_ALT_OPACITY = "trackpad_alt_opacity"
     private const val AYN_FOCUS_COMBOS = "ayn_focus_combos"
     private const val AYN_FOCUS_MOVES_PAD = "ayn_focus_moves_pad"
     private const val AYN_HOME_DOUBLE_RECENTS = "ayn_home_double_recents"
@@ -226,6 +227,10 @@ object Prefs {
     fun setMouseIdleHide(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(MOUSE_IDLE_HIDE, v).apply()
 
     fun mouseIdleHideSec(ctx: Context) = sp(ctx).getInt(MOUSE_IDLE_HIDE_S, MOUSE_IDLE_HIDE_S_DEFAULT).coerceIn(1, 15)
+
+    fun trackpadAltOpacity(ctx: Context) = sp(ctx).getInt(TRACKPAD_ALT_OPACITY, 80).coerceIn(0, 100)
+    fun setTrackpadAltOpacity(ctx: Context, percent: Int) =
+        sp(ctx).edit().putInt(TRACKPAD_ALT_OPACITY, percent.coerceIn(0, 100)).apply()
     fun setMouseIdleHideSec(ctx: Context, v: Int) = sp(ctx).edit().putInt(MOUSE_IDLE_HIDE_S, v.coerceIn(1, 15)).apply()
 
     fun aynFocusCombos(ctx: Context) = sp(ctx).getBoolean(AYN_FOCUS_COMBOS, true)

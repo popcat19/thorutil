@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import dev.popcat19.thorutil.Daemon
+import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
@@ -178,17 +179,36 @@ private class TrackpadSurface(
         if (display.state != Display.STATE_ON || ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val wc = ctx.createDisplayContext(display).createWindowContext(type, null)
+        val baseColor = Color.rgb(18, 18, 22)
+        val touch = TrackpadTouchView(wc).apply {
+            sendCommand = send
+            setBackgroundColor(baseColor)
+        }
         val content = LinearLayout(wc).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(18, 18, 22))
             val header = LinearLayout(wc).apply {
                 gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(baseColor)
                 val label = TextView(wc).apply {
                     setText(R.string.trackpad_surface_title)
                     setTextColor(Color.WHITE)
                     textSize = 16f
                 }
                 addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Button(wc).apply {
+                    var alternate = false
+                    fun updateLabel() {
+                        val percent = if (alternate) 100 else Prefs.trackpadAltOpacity(ctx)
+                        text = wc.getString(R.string.trackpad_surface_opacity, percent)
+                    }
+                    updateLabel()
+                    setOnClickListener {
+                        alternate = !alternate
+                        val percent = if (alternate) Prefs.trackpadAltOpacity(ctx) else 100
+                        touch.setBackgroundColor(Color.argb((percent * 255 + 50) / 100, 18, 18, 22))
+                        updateLabel()
+                    }
+                })
                 addView(Button(wc).apply {
                     setText(R.string.trackpad_surface_exit)
                     setOnClickListener { onExit() }
@@ -197,7 +217,6 @@ private class TrackpadSurface(
                 setPadding(pad, 0, pad, 0)
             }
             addView(header)
-            val touch = TrackpadTouchView(wc).apply { sendCommand = send }
             addView(touch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         val params = WindowManager.LayoutParams(
@@ -205,7 +224,7 @@ private class TrackpadSurface(
             WindowManager.LayoutParams.MATCH_PARENT,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.OPAQUE,
+            PixelFormat.TRANSLUCENT,
         ).apply { title = "ThorUtil Trackpad" }
         wc.getSystemService(WindowManager::class.java).addView(content, params)
         layout = content
