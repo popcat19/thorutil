@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.NumberSetting
 import dev.popcat19.thorutil.Prefs
+import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
@@ -20,6 +21,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun TrackpadCard() {
     val ctx = LocalContext.current
+    val palette = LocalPmdPalette.current
     val active = TrackpadSession.active
     val starting = TrackpadSession.starting
     var opacity by remember(ctx) { mutableIntStateOf(Prefs.trackpadAltOpacity(ctx)) }
@@ -39,7 +41,7 @@ internal fun TrackpadCard() {
         PmdButton(
             text = if (active) "Stop trackpad" else if (starting) "Starting" else "Start trackpad",
             enabled = !starting,
-            onClick = { if (active) TrackpadSession.stop() else TrackpadSession.start(ctx) },
+            onClick = { if (active) TrackpadSession.stop() else TrackpadSession.start(ctx, palette) },
         )
     }
 }

@@ -6,12 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Display
 import android.view.Gravity
 import android.view.InputDevice
@@ -26,11 +26,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import dev.popcat19.thorutil.Daemon
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdFonts
+import dev.popcat19.thorutil.pmd.PmdPalette
+import dev.popcat19.thorutil.pmd.PmdPrompts
+import dev.popcat19.thorutil.pmd.PmdPrompts.noFocus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +62,7 @@ internal object TrackpadSession {
     var error by mutableStateOf<String?>(null)
         private set
 
-    fun start(context: Context) {
+    fun start(context: Context, palette: PmdPalette) {
         if (job != null) return
         val ctx = context.applicationContext
         error = null
@@ -99,7 +105,7 @@ internal object TrackpadSession {
                     return@launch
                 }
                 val proc = checkNotNull(process)
-                val pad = TrackpadSurface(ctx, onExit = ::stop) { commands.trySend(it) }
+                val pad = TrackpadSurface(ctx, palette, onExit = ::stop) { commands.trySend(it) }
                 surface = pad
                 if (!pad.show()) {
                     error = "The bottom display is unavailable."
@@ -149,6 +155,7 @@ internal object TrackpadSession {
 
 private class TrackpadSurface(
     private val ctx: Context,
+    private val palette: PmdPalette,
     private val onExit: () -> Unit,
     private val send: (String) -> Unit,
 ) {
@@ -179,23 +186,25 @@ private class TrackpadSurface(
         if (display.state != Display.STATE_ON || ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val wc = ctx.createDisplayContext(display).createWindowContext(type, null)
-        val baseColor = Color.rgb(18, 18, 22)
         val touch = TrackpadTouchView(wc).apply {
             sendCommand = send
-            setBackgroundColor(baseColor)
+            setBackgroundColor(palette.base00Argb)
         }
         val content = LinearLayout(wc).apply {
             orientation = LinearLayout.VERTICAL
             val header = LinearLayout(wc).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(baseColor)
+                setBackgroundColor(palette.base01Argb)
                 val label = TextView(wc).apply {
                     setText(R.string.trackpad_surface_title)
-                    setTextColor(Color.WHITE)
+                    setTextColor(palette.base06Argb)
+                    typeface = PmdFonts.fredokaTypeface(wc, 600)
                     textSize = 16f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
                 }
                 addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Button(wc).apply {
+                addAction(overlayButton(wc, PmdButtonStyle.STANDARD).apply {
                     var alternate = false
                     fun updateLabel() {
                         val percent = if (alternate) 100 else Prefs.trackpadAltOpacity(ctx)
@@ -205,16 +214,17 @@ private class TrackpadSurface(
                     setOnClickListener {
                         alternate = !alternate
                         val percent = if (alternate) Prefs.trackpadAltOpacity(ctx) else 100
-                        touch.setBackgroundColor(Color.argb((percent * 255 + 50) / 100, 18, 18, 22))
+                        touch.setBackgroundColor(ColorUtils.setAlphaComponent(palette.base00Argb, (percent * 255 + 50) / 100))
                         updateLabel()
                     }
                 })
-                addView(Button(wc).apply {
+                addAction(overlayButton(wc, PmdButtonStyle.DANGER).apply {
                     setText(R.string.trackpad_surface_exit)
                     setOnClickListener { onExit() }
                 })
-                val pad = (12 * wc.resources.displayMetrics.density).toInt()
-                setPadding(pad, 0, pad, 0)
+                val pad = PmdPrompts.dp(wc, 12)
+                val vertical = PmdPrompts.dp(wc, 4)
+                setPaddingRelative(pad, vertical, pad, vertical)
             }
             addView(header)
             addView(touch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -233,6 +243,27 @@ private class TrackpadSurface(
         displays.registerDisplayListener(displayListener, main)
         ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(DESKTOP_MODE), false, pointerRouting)
         return true
+    }
+
+    private fun LinearLayout.addAction(button: Button) {
+        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        params.marginStart = PmdPrompts.dp(context, 8)
+        addView(button, params)
+    }
+
+    private fun overlayButton(wc: Context, style: PmdButtonStyle) = Button(wc).apply {
+        val radius = PmdPrompts.radiiAll(PmdPrompts.dp(wc, 999).toFloat())
+        backgroundTintList = null
+        background = PmdPrompts.buttonBackground(palette, style, radius, PmdPrompts.dp(wc, 2))
+        setTextColor(PmdPrompts.buttonTextColor(palette, style))
+        typeface = PmdFonts.fredokaTypeface(wc, 500)
+        textSize = 12f
+        isAllCaps = false
+        minHeight = PmdPrompts.dp(wc, 48)
+        minWidth = PmdPrompts.dp(wc, 48)
+        val pad = PmdPrompts.dp(wc, 12)
+        setPaddingRelative(pad, 0, pad, 0)
+        noFocus()
     }
 
     fun close() {
