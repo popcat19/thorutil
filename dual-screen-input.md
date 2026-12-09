@@ -4,13 +4,17 @@ Purpose: Define predictable Home and Swap behavior and desktop-oriented bottom-s
 
 ## Home-safe Swap
 
-`AynActions.swapWindows()` currently selects the first non-Home task on each display without checking whether it is visible. Resolve the visible foreground app for each display before any move; ignore background and pinned tasks. If only one screen has an app, move it to the other and explicitly leave the source on Home. Keep the app in recents. If neither screen has an app, do nothing. Preserve Previous App behavior.
+`AynActions.swapWindows()` resolves the visible foreground apps before moving either. If only one screen has an app, move it to the other and explicitly leave the source on Home. Keep the app in recents. If neither screen has an app, do nothing. Preserve Previous App behavior.
 
 Test App/App, App/Home, Home/App, Home/Home, and repeated swaps. Verify the move and Home routing on-device with the launchers users actually run.
 
 ## Trackpad and keyboard
 
-Bottom-screen modes: Off, Trackpad, Analog. Start in Off. While Trackpad is active, reserve the bottom surface for relative pointer movement on the top screen. Provide tap-to-click, two-finger scroll, and left/middle/right click. Start the prototype with middle-button drag and modifier latches.
+Bottom-screen modes: Off, Trackpad, Analog. Start in Off. While Trackpad is active, reserve the bottom surface for relative pointer movement on the top screen.
+
+The installed prototype supports relative motion, tap-to-click, and Exit. The header toggles the touch surface between 100% and a saved alternate opacity, default 80%. At 0%, the bottom app is visible but touches still route to the trackpad. The header and Exit remain visible. Pointer, tap, exit, and 0% input were verified on the Thor with the signed builds through `1bd6633`.
+
+Next add two-finger scroll. Left/middle/right click and modifier latches follow.
 
 A `KB` button and controller shortcut switch between full trackpad and the selected IME, Unexpected Keyboard in the target setup. Reuse ThorUtil's IME pin path. The important check is whether the keyboard can show on the bottom without taking input focus away from the top app. Some clients need to request the IME themselves. Do not claim universal summon until that works on-device.
 
