@@ -44,4 +44,10 @@ In Analog mode, map bottom touch to joystick axes and test whether apps combine 
 
 ## Display chrome
 
-Hide only the gesture pill and keep swipe gestures and IME insets. Trace the owner of the green outline before choosing how to hide it. Treat the two controls as reversible, independent options. Verify Home, Back, Recents, and keyboard behavior on both displays.
+Hide only the gesture pill and keep swipe gestures and IME insets. Verify Home, Back, Recents, and keyboard behavior on both displays.
+
+On Thor firmware `1.0.0.377`, SystemUI draws the pill with `NavigationHandle` and `QuickswitchOrientedNavHandle`. Both use `navigation_handle_radius` (2 dp) to size the drawn shape. A reversible resource override to 0 dp is a candidate for a visual-only probe. Resource override support and gesture behavior are unverified.
+
+The stock **Home bar settings at the bottom of gesture navigation** writes global `hide_nav_bar`. It was already `1` during diagnosis. Its live observer changes the visibility of the navigation bar root on SystemUI's context display. The separately observed `NavigationBar4` belongs to the bottom display. The stock **Disable the navigation bar on the secondary screen** option uses global `second_disable_back_gesture`; firmware `EdgeBackGestureHandler` uses it to reject bottom-display edge Back gestures, so it does not satisfy the visual-only requirement.
+
+The intermittent green outline was not captured on this Thor. The [ES-DE Android FAQ](https://github.com/RetroDECK/ES-DE/blob/retrodeck-main/FAQ-ANDROID.md#can-i-use-the-android-soft-keyboard-to-enter-text-using-touch-and-swiping) documents a matching green border with a missing bottom portion when its built-in keyboard is disabled and the Android IME is combined with controller input. ES-DE attributes that issue to SDL. Confirm the app and trigger before attributing this device's outline to the same bug or changing any firmware setting.
