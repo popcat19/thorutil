@@ -34,6 +34,10 @@ The trackpad row can expose Ctrl, Shift, Alt, Super, Esc, Tab, and Space. Use ph
 - Local Winlator and X11/Wayland clients: verify mouse buttons and modifier forwarding independently.
 - Hyprland via Moonlight: test Super + Enter and Super + drag. If the client or Android consumes Super or Alt+Tab, document a host-side remap instead of claiming passthrough.
 
+### Absolute aim
+
+`Start absolute aim` maps the bottom touch area to the full top display without changing its aspect ratio. A guide shows the mapped area. Touchdown positions the pointer immediately; only the first finger controls aim. Touch never clicks, and ThorUtil leaves shoulder mappings unchanged. Verify edge and center alignment, lift-and-land jumps, and simultaneous physical hits in the osu! client before adding a playfield crop or remaps.
+
 ## Analogue input
 
 In Analog mode, map bottom touch to joystick axes and test whether apps combine the virtual device with the physical pad. Center axes on release and on mode exit, lock, or disconnect. Off must restore ordinary bottom touch immediately. Defer layouts and stick zones until the input path is proven.
