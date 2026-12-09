@@ -131,6 +131,10 @@ object SettingsCardSummaries {
                 },
             )
         }
+        SettingsCardId.GESTURE_PILL -> PmdCardSummary(
+            title = "Gesture pill",
+            peek = "Hide the pill without changing navigation gestures.",
+        )
         SettingsCardId.DENSITY -> {
             val presets = Density.presets(ctx)
             PmdCardSummary(
@@ -377,6 +381,7 @@ object SettingsCardSummaries {
                 },
             )
         }
+        SettingsCardId.GESTURE_PILL -> emptyList()
         SettingsCardId.DENSITY -> listOf(
             PmdQuickAction(PromptGlyph.Y, "Reset DPI") {
                 Bg.post { Density.Panel.entries.forEach { Density.reset(it) } }

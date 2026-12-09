@@ -1369,6 +1369,7 @@ private fun CardSlot(
         SettingsCardId.PIP -> PipCard(prefsEpoch)
         SettingsCardId.DENSITY -> DensityCard(prefsEpoch)
         SettingsCardId.VOLUME -> VolumeCard(prefsEpoch, uiActive)
+        SettingsCardId.GESTURE_PILL -> dev.popcat19.thorutil.display_chrome.GesturePillCard(uiActive)
         SettingsCardId.AYN -> AynCard(prefsEpoch, uiActive)
         SettingsCardId.MOUSE -> MouseCard(prefsEpoch, uiActive)
         SettingsCardId.MOUSE_MAP -> {
