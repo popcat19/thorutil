@@ -26,7 +26,7 @@ The flat backend sends absolute mouse events to the top display through the bund
 
 The `KB` button shrinks the non-focusable overlay to its header when IME pin is set to Bottom. The selected IME, Unexpected Keyboard in the target setup, is shown by the top app's text field. `Resume trackpad` restores the full touch surface. The prototype does not change the pin or force the keyboard to open. The keyboard handoff was confirmed on the Thor with `71ecd25`. A controller shortcut and automatic IME summon remain separate work.
 
-Two-finger taps right-click and three-finger taps middle-click at the current pointer position. Motion beyond touch slop cancels the click; two moving fingers still scroll. App behavior in flat and standard pointer modes needs a device check.
+Two-finger taps right-click and three-finger taps middle-click at the current pointer position. Motion beyond touch slop cancels the click; two moving fingers still scroll. Both buttons and continued scrolling were confirmed on the Thor with `722f4a3`. The standard pointer needs a separate check. The one-finger motion threshold is one quarter of the Android touch slop as of `af600f3`; multi-finger thresholds are unchanged.
 
 The trackpad row can expose Ctrl, Shift, Alt, Super, Esc, Tab, and Space. Use physical-style key events so modifiers can combine with click, drag, scroll, or a keystroke. Start with Ctrl, Shift, and Space. Latch until the next action completes, and always release held input on exit, lock, or disconnect. Verify that adding the virtual keyboard does not suppress the software IME.
 
