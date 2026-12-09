@@ -125,8 +125,8 @@ internal object TrackpadSession {
                     commands.trySend(flatCursor?.move(dx, dy) ?: "move $dx $dy")
                 }, click = {
                     commands.trySend(flatCursor?.click() ?: "click")
-                }, scroll = { horizontal, vertical ->
-                    commands.trySend(flatCursor?.scroll(horizontal, vertical) ?: "scroll $horizontal $vertical")
+                }, wholeScrollSteps = flatCursor == null, scroll = { horizontal, vertical ->
+                    commands.trySend(flatCursor?.scroll(horizontal, vertical) ?: "scroll ${horizontal.toInt()} ${vertical.toInt()}")
                 })
                 surface = pad
                 if (!pad.show()) {
@@ -183,7 +183,8 @@ private class TrackpadSurface(
     private val onExit: () -> Unit,
     private val move: (Int, Int) -> Unit,
     private val click: () -> Unit,
-    private val scroll: (Int, Int) -> Unit,
+    private val wholeScrollSteps: Boolean,
+    private val scroll: (Float, Float) -> Unit,
 ) {
     private val displays = ctx.getSystemService(DisplayManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -212,7 +213,7 @@ private class TrackpadSurface(
         if (display.state != Display.STATE_ON || ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val wc = ctx.createDisplayContext(display).createWindowContext(type, null)
-        val touch = TrackpadTouchView(wc, move, click, scroll).apply { setBackgroundColor(palette.base00Argb) }
+        val touch = TrackpadTouchView(wc, move, click, wholeScrollSteps, scroll).apply { setBackgroundColor(palette.base00Argb) }
         val content = LinearLayout(wc).apply {
             orientation = LinearLayout.VERTICAL
             val header = LinearLayout(wc).apply {
@@ -308,10 +309,11 @@ private class TrackpadTouchView(
     ctx: Context,
     private val move: (Int, Int) -> Unit,
     private val click: () -> Unit,
-    private val scroll: (Int, Int) -> Unit,
+    wholeScrollSteps: Boolean,
+    private val scroll: (Float, Float) -> Unit,
 ) : View(ctx) {
     private val gesture = TrackpadGesture(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
-    private val wheel = TrackpadScroll(PmdPrompts.dp(ctx, 48).toFloat())
+    private val wheel = TrackpadScroll(PmdPrompts.dp(ctx, 48).coerceAtLeast(1).toFloat(), wholeScrollSteps)
 
     init {
         contentDescription = ctx.getString(R.string.trackpad_surface_hint)

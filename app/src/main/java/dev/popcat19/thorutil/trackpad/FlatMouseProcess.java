@@ -48,9 +48,9 @@ public final class FlatMouseProcess {
                     if (parts.length == 3 && parts[0].equals("click")) mouse.click();
                     else if (parts.length == 3 && parts[0].equals("hover")) mouse.hover();
                     else if (parts.length == 5 && parts[0].equals("scroll")) {
-                        int horizontal = Integer.parseInt(parts[3]);
-                        int vertical = Integer.parseInt(parts[4]);
-                        if (horizontal >= -32 && horizontal <= 32 && vertical >= -32 && vertical <= 32) {
+                        float horizontal = Float.parseFloat(parts[3]);
+                        float vertical = Float.parseFloat(parts[4]);
+                        if (Math.abs(horizontal) <= 32f && Math.abs(vertical) <= 32f) {
                             mouse.scroll(horizontal, vertical);
                         }
                     }
@@ -64,8 +64,8 @@ public final class FlatMouseProcess {
         send(MotionEvent.ACTION_HOVER_MOVE, 0, 0, SystemClock.uptimeMillis());
     }
 
-    private void scroll(int horizontal, int vertical) throws Exception {
-        if (horizontal == 0 && vertical == 0) return;
+    private void scroll(float horizontal, float vertical) throws Exception {
+        if (horizontal == 0f && vertical == 0f) return;
         coords.setAxisValue(MotionEvent.AXIS_HSCROLL, horizontal);
         coords.setAxisValue(MotionEvent.AXIS_VSCROLL, vertical);
         try {

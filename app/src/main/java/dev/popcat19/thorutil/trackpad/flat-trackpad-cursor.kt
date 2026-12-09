@@ -53,7 +53,7 @@ internal class FlatTrackpadCursor(private val display: Display) {
 
     fun click(): String = "click ${position.x} ${position.y}"
 
-    fun scroll(horizontal: Int, vertical: Int): String = "scroll ${position.x} ${position.y} $horizontal $vertical"
+    fun scroll(horizontal: Float, vertical: Float): String = "scroll ${position.x} ${position.y} $horizontal $vertical"
 
     fun close() {
         if (shown) windows.removeViewImmediate(view)

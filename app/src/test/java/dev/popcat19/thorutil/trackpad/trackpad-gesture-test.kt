@@ -75,31 +75,42 @@ class TrackpadGestureTest {
 
     @Test
     fun wheelStepsFollowFingerTravelOnBothAxes() {
-        val scroll = TrackpadScroll(32f)
+        val scroll = TrackpadScroll(32f, wholeSteps = true)
         scroll.start(100f, 100f)
         assertNull(scroll.move(116f, 116f))
-        assertEquals(TrackpadScroll.Wheel(-1, 1), scroll.move(132f, 132f))
-        assertEquals(TrackpadScroll.Wheel(2, -2), scroll.move(68f, 68f))
+        assertEquals(TrackpadScroll.Wheel(-1f, 1f), scroll.move(132f, 132f))
+        assertEquals(TrackpadScroll.Wheel(2f, -2f), scroll.move(68f, 68f))
+    }
+
+    @Test
+    fun flatScrollEmitsFractionalStepsImmediately() {
+        val scroll = TrackpadScroll(32f, wholeSteps = false)
+        scroll.start(100f, 100f)
+        assertEquals(TrackpadScroll.Wheel(-0.25f, 0.125f), scroll.move(108f, 104f))
+        assertEquals(TrackpadScroll.Wheel(0.125f, -0.0625f), scroll.move(104f, 102f))
+        assertNull(scroll.move(104f, 102f))
     }
 
     @Test
     fun scrollRemainderDoesNotCarryAcrossGestures() {
-        val scroll = TrackpadScroll(32f)
+        val scroll = TrackpadScroll(32f, wholeSteps = true)
         scroll.start(0f, 0f)
         assertNull(scroll.move(0f, 24f))
         scroll.cancel()
         assertNull(scroll.move(0f, 64f))
         scroll.start(0f, 64f)
         assertNull(scroll.move(0f, 88f))
-        assertEquals(TrackpadScroll.Wheel(0, 1), scroll.move(0f, 96f))
+        assertEquals(TrackpadScroll.Wheel(0f, 1f), scroll.move(0f, 96f))
     }
 
     @Test
     fun wheelCommandsClampOversizedDeltas() {
-        val scroll = TrackpadScroll(32f)
-        scroll.start(0f, 0f)
-        assertEquals(TrackpadScroll.Wheel(32, -32), scroll.move(-4096f, -4096f))
-        assertNull(scroll.move(-4096f, -4096f))
+        for (wholeSteps in listOf(false, true)) {
+            val scroll = TrackpadScroll(32f, wholeSteps)
+            scroll.start(0f, 0f)
+            assertEquals(TrackpadScroll.Wheel(32f, -32f), scroll.move(-4096f, -4096f))
+            assertNull(scroll.move(-4096f, -4096f))
+        }
     }
 
     @Test

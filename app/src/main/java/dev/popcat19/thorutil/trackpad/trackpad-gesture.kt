@@ -56,8 +56,8 @@ internal class TrackpadGesture(private val slop: Float, private val tapMs: Long 
     }
 }
 
-internal class TrackpadScroll(private val pixelsPerStep: Float) {
-    data class Wheel(val horizontal: Int, val vertical: Int)
+internal class TrackpadScroll(private val pixelsPerStep: Float, private val wholeSteps: Boolean) {
+    data class Wheel(val horizontal: Float, val vertical: Float)
 
     private var tracking = false
     private var lastX = 0f
@@ -75,17 +75,26 @@ internal class TrackpadScroll(private val pixelsPerStep: Float) {
 
     fun move(x: Float, y: Float): Wheel? {
         if (!tracking) return null
-        remainderX += lastX - x
-        remainderY += y - lastY
+        // Android adds HSCROLL and subtracts VSCROLL from the content offset.
+        val dx = lastX - x
+        val dy = y - lastY
         lastX = x
         lastY = y
-        // Android adds HSCROLL and subtracts VSCROLL from the content offset.
-        val horizontal = (remainderX / pixelsPerStep).toInt()
-        val vertical = (remainderY / pixelsPerStep).toInt()
-        remainderX -= horizontal * pixelsPerStep
-        remainderY -= vertical * pixelsPerStep
-        if (horizontal == 0 && vertical == 0) return null
-        return Wheel(horizontal.coerceIn(-32, 32), vertical.coerceIn(-32, 32))
+        val horizontal: Float
+        val vertical: Float
+        if (wholeSteps) {
+            remainderX += dx
+            remainderY += dy
+            horizontal = (remainderX / pixelsPerStep).toInt().toFloat()
+            vertical = (remainderY / pixelsPerStep).toInt().toFloat()
+            remainderX -= horizontal * pixelsPerStep
+            remainderY -= vertical * pixelsPerStep
+        } else {
+            horizontal = dx / pixelsPerStep
+            vertical = dy / pixelsPerStep
+        }
+        if (horizontal == 0f && vertical == 0f) return null
+        return Wheel(horizontal.coerceIn(-32f, 32f), vertical.coerceIn(-32f, 32f))
     }
 
     fun cancel() {
