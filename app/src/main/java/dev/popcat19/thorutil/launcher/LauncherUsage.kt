@@ -11,13 +11,13 @@ import kotlin.math.sqrt
 // so the Home "Frequent" row and fuzzy search tie-breaking work immediately without requiring
 // manual Usage Access permission.
 object LauncherUsage {
-    private const val SYS_CACHE_MS = 30_000L
+    private const val SYS_CACHE_MS = 5 * 60_000L
     private const val HALF_LIFE_MS = 7.0 * 24.0 * 3600.0 * 1000.0
     private const val RECENT_BOOST_MS = 24.0 * 3600.0 * 1000.0
 
     private val PKG_RE = Regex("""package=([^\s]+)""")
     private val LAUNCH_RE = Regex("""appLaunchCount=(\d+)""")
-    private val TIME_RE = Regex("""totalTimeUsed="([^"]+)"""")
+    private val TIME_RE = Regex("""totalTimeUsed=(?:"([^"]+)"|(\d+))""")
 
     @Volatile
     private var cachedSys: Map<String, Double> = emptyMap()
@@ -67,13 +67,12 @@ object LauncherUsage {
     }
 
     fun topFrequent(
-        ctx: Context,
         apps: List<LauncherApp>,
         scores: Map<String, Double>,
         exclude: Set<String>,
+        homes: Set<String>,
         limit: Int = 8,
     ): List<LauncherApp> {
-        val homes = homePackages(ctx)
         return apps.asSequence()
             .filter { it.pkg !in exclude && it.pkg !in homes }
             .mapNotNull { a ->
@@ -91,23 +90,36 @@ object LauncherUsage {
         for (line in dump.lines()) {
             val pkg = PKG_RE.find(line)?.groupValues?.get(1) ?: continue
             val launches = LAUNCH_RE.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            val mins = parseMinutes(TIME_RE.find(line)?.groupValues?.get(1))
+            val time = TIME_RE.find(line)?.groupValues
+            val mins = time?.get(2)?.toLongOrNull()?.div(60_000.0) ?: parseMinutes(time?.get(1))
             if (launches <= 0 && mins <= 0.0) continue
             parsed[pkg] = launches * 2.0 + sqrt(mins) * 3.0
         }
         return parsed
     }
 
+    internal fun parsePersistedWeeklyDump(dump: String): Map<String, Double> {
+        val last = dump.lineSequence().mapNotNull { line ->
+            val value = line.trim()
+            if (value.startsWith("file=")) value.substringAfter('=').toLongOrNull() else null
+        }.maxOrNull() ?: return emptyMap()
+        val lines = dump.lineSequence()
+            .dropWhile { it.trim() != "file=$last" }
+            .drop(1)
+            .takeWhile { !it.trimStart().startsWith("file=") }
+            .filter { it.trimStart().startsWith("package=") }
+        return parseWeeklyDump(lines.joinToString("\n"))
+    }
+
+    @Synchronized
     private fun systemWeeklyScores(): Map<String, Double> {
         val now = SystemClock.elapsedRealtime()
-        if (now - cachedSysAt < SYS_CACHE_MS && cachedSys.isNotEmpty()) return cachedSys
-        val cmd = "dumpsys usagestats --daily 2>/dev/null | awk '/In-memory weekly stats/{f=1;next} /In-memory monthly stats/{exit} f && /package=/{print}'"
-        val r = Priv.sh(cmd)
-        if (r.code != 0 || r.out.isBlank()) return cachedSys
-        val parsed = parseWeeklyDump(r.out)
-        cachedSys = parsed
+        if (cachedSysAt != 0L && now - cachedSysAt < SYS_CACHE_MS) return cachedSys
+        // The unqualified dump walks the full event history and can hold the shell for seconds.
+        val r = Priv.sh("user=\$(am get-current-user) && dumpsys -t 2 usagestats file \"\$user\" weekly")
+        if (r.code == 0) cachedSys = parsePersistedWeeklyDump(r.out)
         cachedSysAt = now
-        return parsed
+        return cachedSys
     }
 
     internal fun parseMinutes(raw: String?): Double {

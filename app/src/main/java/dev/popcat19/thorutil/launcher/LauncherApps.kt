@@ -1,11 +1,16 @@
 package dev.popcat19.thorutil.launcher
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.drawable.Drawable
-import dev.popcat19.thorutil.Bg
+import android.os.SystemClock
 import dev.popcat19.thorutil.Priv
+import dev.popcat19.thorutil.diag.DiagDomain
+import dev.popcat19.thorutil.diag.DiagLog
+import java.util.concurrent.Executors
 
 data class LauncherApp(
     val pkg: String,
@@ -17,6 +22,40 @@ data class LauncherApp(
 data class FuzzyMatch(val score: Int, val indices: IntArray)
 
 object LauncherApps {
+    internal data class HomeCatalog(val apps: List<LauncherApp>, val homePackages: Set<String>)
+
+    private var homeCatalog: HomeCatalog? = null
+    private var catalogLocales: String? = null
+    private var listening = false
+    private val stale = java.util.concurrent.atomic.AtomicBoolean(true)
+
+    private val launches = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "thorutil-launch").apply { isDaemon = true }
+    }
+
+    @Synchronized
+    internal fun homeCatalog(ctx: Context, force: Boolean): HomeCatalog {
+        if (!listening) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addDataScheme("package")
+            }
+            ctx.applicationContext.registerReceiver(object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) { stale.set(true) }
+            }, filter, Context.RECEIVER_EXPORTED)
+            listening = true
+        }
+        val locales = ctx.resources.configuration.locales.toLanguageTags()
+        val cached = homeCatalog
+        if (!stale.getAndSet(false) && !force && cached != null && catalogLocales == locales) return cached
+        return HomeCatalog(load(ctx), LauncherUsage.homePackages(ctx)).also {
+            homeCatalog = it
+            catalogLocales = locales
+        }
+    }
+
     fun load(ctx: Context): List<LauncherApp> {
         val pm = ctx.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -27,7 +66,8 @@ object LauncherApps {
             val comp = ComponentName(ai.packageName, ai.name)
             if (!seen.add(comp.flattenToShortString())) continue
             val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(ai.packageName)
-            out.add(LauncherApp(ai.packageName, label, comp, ri.loadIcon(pm)))
+            val icon = runCatching { ri.loadIcon(pm) }.getOrElse { pm.defaultActivityIcon }
+            out.add(LauncherApp(ai.packageName, label, comp, icon))
         }
         return out.sortedBy { it.label.lowercase() }
     }
@@ -91,9 +131,22 @@ object LauncherApps {
             .map { it.first }
     }
 
-    fun launch(app: LauncherApp, display: Int, ctx: Context? = null) {
-        if (ctx != null) LauncherUsage.record(ctx, app.pkg)
+    fun launch(app: LauncherApp, display: Int, ctx: Context, dismissOtherIme: Boolean = false) {
+        val requested = SystemClock.uptimeMillis()
+        val context = ctx.applicationContext
         val comp = app.component.flattenToShortString().filter { it.isLetterOrDigit() || it in "._/$" }
-        Bg.post { Priv.sh("am start --display $display -f 0x10200000 -n '$comp'") }
+        launches.execute {
+            val dequeued = SystemClock.uptimeMillis()
+            if (dismissOtherIme) LauncherIme.dismissOtherNow(context)
+            val sent = SystemClock.uptimeMillis()
+            val result = Priv.sh("am start --display $display -f 0x10200000 -n '$comp'")
+            if (DiagLog.isEnabled()) {
+                DiagLog.log("home", DiagDomain.STATE, "app_launch", mapOf(
+                    "disp" to display, "queueMs" to dequeued - requested, "imeMs" to sent - dequeued,
+                    "commandMs" to SystemClock.uptimeMillis() - sent, "code" to result.code,
+                ))
+            }
+            if (result.code == 0 && !result.out.contains("Error:")) LauncherUsage.record(context, app.pkg)
+        }
     }
 }

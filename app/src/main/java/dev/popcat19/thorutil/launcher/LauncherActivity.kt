@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil.launcher
 
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.Dialog
@@ -14,7 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -71,6 +72,11 @@ import kotlin.math.max
 
 open class LauncherActivity : Activity() {
     private var all: List<LauncherApp> = emptyList()
+    private var homePackages: Set<String> = emptySet()
+    private var catalogLoaded = false
+    private var renderedQuery: String? = null
+    private var renderedCols = 0
+    private var renderedFavCols = 0
     private var shown: List<LauncherApp> = emptyList()
     private var usageScores: Map<String, Double> = emptyMap()
     private var favApps: List<LauncherApp> = emptyList()
@@ -107,6 +113,7 @@ open class LauncherActivity : Activity() {
     private lateinit var searchClearBtn: ImageButton
     private lateinit var footerBar: PmdPromptFooterBar
     private lateinit var pmd: PmdPalette
+    private var themeApplied = false
 
     private lateinit var favCard: LinearLayout
     private lateinit var favHeader: TextView
@@ -134,6 +141,7 @@ open class LauncherActivity : Activity() {
     private var mediaPlaying = false
     private var mediaHoldUntil = 0L
     private var resumeGen = 0L
+    private var refreshGen = 0L
     private var userInteractedSinceResume = false
     private var stickDir: NavDir? = null
     private var stickRepeatTask: Runnable? = null
@@ -169,6 +177,9 @@ open class LauncherActivity : Activity() {
 
     companion object {
         private val live = ConcurrentHashMap<Int, LauncherActivity>()
+        private val homeLoad = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "thorutil-home").apply { isDaemon = true }
+        }
         private const val REPEAT_DELAY_MS = 280L
         private const val REPEAT_MS = 90L
         private const val RIGHT_STICK_DEADZONE = 0.25f
@@ -216,9 +227,7 @@ open class LauncherActivity : Activity() {
 
     private fun favCols(): Int = if (display == AynActions.BOTTOM) 3 else 4
 
-    private fun allowMotion(): Boolean = runCatching {
-        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-    }.getOrDefault(true)
+    private fun allowMotion(): Boolean = ValueAnimator.areAnimatorsEnabled()
 
     // PMD bento container: interactive cards use flat base01 fill (resting borderless, 2dp base05 on pointer hover);
     // uninteractable/passive cards use base00 floor fill with a 2dp base01 border.
@@ -482,6 +491,8 @@ open class LauncherActivity : Activity() {
     }
 
     private fun buildLayout() {
+        renderedQuery = null
+        renderedFavCols = 0
         refreshUiContext()
         val padH = dp(16)
         val colGap = dp(COL_GAP_DP)
@@ -852,8 +863,8 @@ open class LauncherActivity : Activity() {
                 search.setSelection(savedQuery.length)
             }
             if (wasIme) imeActive = false
-            renderTasks(visibleTasks)
-            if (all.isNotEmpty()) applyFilter()
+            renderTasks(visibleTasks, force = true)
+            applyFilter()
             mediaRefresh()
             updateSelectionVisuals(scrollToActive = false)
             stripScroll.post { scrollColumnIntoView() }
@@ -906,17 +917,47 @@ open class LauncherActivity : Activity() {
         }
     }
 
-    private fun refreshAppsAndTasks() {
-        Bg.post {
-            val list = LauncherApps.load(applicationContext)
-            val scores = LauncherUsage.scores(applicationContext)
-            val tasks = RecentsTasks.query(applicationContext)
+    private fun refreshAppsAndTasks(force: Boolean = true, onApps: () -> Unit = {}) {
+        val generation = ++refreshGen
+        val ctx = applicationContext
+        val requested = SystemClock.uptimeMillis()
+        fun current() = generation == refreshGen && !isFinishing && !isDestroyed
+        homeLoad.execute {
+            val started = SystemClock.uptimeMillis()
+            val catalog = LauncherApps.homeCatalog(ctx, force)
+            val scores = LauncherUsage.scores(ctx, refreshSystem = false)
+            val loaded = SystemClock.uptimeMillis()
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                all = list
+                if (!current()) return@runOnUiThread
+                val renderStart = SystemClock.uptimeMillis()
+                all = catalog.apps
+                homePackages = catalog.homePackages
                 usageScores = scores
+                val firstLoad = !catalogLoaded
+                catalogLoaded = true
+                val rebuiltGrid = applyFilter(force = firstLoad)
+                onApps()
+                if (DiagLog.isEnabled()) {
+                    DiagLog.log("home", DiagDomain.STATE, "apps_ready", mapOf(
+                        "disp" to display, "count" to all.size, "gridRebuilt" to rebuiltGrid,
+                        "queueMs" to started - requested,
+                        "loadMs" to loaded - started, "renderMs" to SystemClock.uptimeMillis() - renderStart,
+                        "totalMs" to SystemClock.uptimeMillis() - requested,
+                    ))
+                }
+            }
+            val tasks = RecentsTasks.query(ctx)
+            runOnUiThread {
+                if (!current()) return@runOnUiThread
                 renderTasks(tasks)
+                onApps()
+            }
+            val freshScores = LauncherUsage.scores(ctx)
+            runOnUiThread {
+                if (!current()) return@runOnUiThread
+                usageScores = freshScores
                 applyFilter()
+                onApps()
             }
         }
     }
@@ -946,49 +987,28 @@ open class LauncherActivity : Activity() {
         appsScroll.scrollTo(0, 0)
         mediaHandler.removeCallbacks(mediaPoll)
         mediaHandler.post(mediaPoll)
-        Bg.post {
-            val list = LauncherApps.load(applicationContext)
-            val scores = LauncherUsage.scores(applicationContext)
-            val tasks = RecentsTasks.query(applicationContext)
-            runOnUiThread {
-                if (gen != resumeGen || isFinishing || isDestroyed) return@runOnUiThread
-                all = list
-                usageScores = scores
-                renderTasks(tasks)
-                applyFilter()
-                if (!userInteractedSinceResume && !imeActive && !menuShowing) {
-                    selectedCard = LauncherNav.initialCard(availableCards())
-                    navLevel = NavLevel.CARDS
+        updateSelectionVisuals(scrollToActive = false)
+        refreshAppsAndTasks(force = false) {
+            if (!userInteractedSinceResume && !imeActive && !menuShowing) {
+                val initial = LauncherNav.initialCard(availableCards())
+                if (initial != selectedCard) {
+                    selectedCard = initial
                     updateSelectionVisuals(scrollToActive = false)
-                    stripScroll.post {
-                        if (gen == resumeGen && !userInteractedSinceResume && !imeActive && !menuShowing) {
-                            scrollColumnIntoView()
-                        }
+                }
+                stripScroll.post {
+                    if (gen == resumeGen && !userInteractedSinceResume && !imeActive && !menuShowing) {
+                        scrollColumnIntoView()
                     }
-                    leftPane.post {
-                        if (gen == resumeGen && !userInteractedSinceResume && !imeActive && !menuShowing) {
-                            leftPane.scrollTo(0, 0)
-                        }
-                    }
-                    midPane.post {
-                        if (gen == resumeGen && !userInteractedSinceResume && !imeActive && !menuShowing) {
-                            midPane.scrollTo(0, 0)
-                        }
-                    }
-                    appsScroll.post {
-                        if (gen == resumeGen && !userInteractedSinceResume && !imeActive && !menuShowing) {
-                            appsScroll.scrollTo(0, 0)
-                        }
-                    }
-                } else {
-                    updateSelectionVisuals(scrollToActive = false)
                 }
             }
         }
     }
 
     private fun applyPmdTheme() {
-        pmd = PmdColor.resolve(this)
+        val next = PmdColor.resolve(this)
+        if (themeApplied && pmd == next) return
+        themeApplied = true
+        pmd = next
         window.statusBarColor = pmd.base00Argb
         window.navigationBarColor = pmd.base00Argb
         window.insetsController?.let { ic ->
@@ -1014,8 +1034,8 @@ open class LauncherActivity : Activity() {
         }
         footerBar.applyTheme(pmd)
         updateSearchStyle()
-        if (all.isNotEmpty()) applyFilter()
-        renderTasks(visibleTasks)
+        applyFilter(force = true)
+        renderTasks(visibleTasks, force = true)
         updateSelectionVisuals(scrollToActive = false)
     }
 
@@ -1046,6 +1066,7 @@ open class LauncherActivity : Activity() {
     override fun onPause() {
         if (live[display] === this) live.remove(display)
         resumeGen++
+        refreshGen++
         imeUp = false
         imeActive = false
         l2DigitalDown = false
@@ -1152,11 +1173,11 @@ open class LauncherActivity : Activity() {
 
     // Pointer/touch clicks on inner controls operate directly without trapping the user in INSIDE mode
     // (or dimming sibling cards); if already in INSIDE mode on another card, exits cleanly to CARDS.
-    private fun selectCardForPointerAction(card: BentoCard, idx: Int? = null) {
+    private fun selectCardForPointerAction(card: BentoCard, idx: Int? = null, dismissOtherIme: Boolean = true) {
         if (card !in availableCards()) return
         userInteractedSinceResume = true
         if (card != BentoCard.ALL_APPS && (imeActive || imeUp)) dismissIme()
-        if (display == AynActions.BOTTOM) LauncherIme.dismissOther(this)
+        if (dismissOtherIme && display == AynActions.BOTTOM) LauncherIme.dismissOther(this)
         if (navLevel == NavLevel.INSIDE && selectedCard != card) {
             navLevel = NavLevel.CARDS
         }
@@ -1379,61 +1400,36 @@ open class LauncherActivity : Activity() {
             )
         }
 
-        val runInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.RUNNING
-        val runSel = innerIdx(BentoCard.RUNNING)
-        taskRows.forEachIndexed { idx, row ->
-            val sel = runInside && idx == runSel
-            row.background = itemBg(selected = sel, restingBg = pmd.base02Argb)
-            ((row as? LinearLayout)?.getChildAt(1) as? TextView)?.apply {
-                setTextColor(if (sel) pmd.base06Argb else pmd.base05Argb)
-                typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, if (sel) 600 else 500)
-            }
-        }
-
-        val favInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.FAVORITES
-        val favSel = innerIdx(BentoCard.FAVORITES)
-        favCells.forEachIndexed { idx, cell ->
-            val sel = favInside && idx == favSel
-            cell.background = itemBg(selected = sel, restingBg = pmd.base02Argb)
-            ((cell as? LinearLayout)?.getChildAt(1) as? TextView)?.apply {
-                setTextColor(if (sel) pmd.base06Argb else pmd.base05Argb)
-                typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, if (sel) 600 else 500)
-            }
-        }
-
-        val freqInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.FREQUENT
-        val freqSel = innerIdx(BentoCard.FREQUENT)
-        freqCells.forEachIndexed { idx, cell ->
-            val sel = freqInside && idx == freqSel
-            cell.background = itemBg(selected = sel, restingBg = pmd.base02Argb)
-            ((cell as? LinearLayout)?.getChildAt(1) as? TextView)?.apply {
-                setTextColor(if (sel) pmd.base06Argb else pmd.base05Argb)
-                typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, if (sel) 600 else 500)
-            }
-        }
-
-        val appsInside = navLevel == NavLevel.INSIDE && selectedCard == BentoCard.ALL_APPS
-        val appsSel = innerIdx(BentoCard.ALL_APPS)
-        appsCells.forEachIndexed { idx, cell ->
-            val sel = appsInside && idx == appsSel
-            cell.background = itemBg(selected = sel, restingBg = Color.TRANSPARENT)
-            ((cell as? LinearLayout)?.getChildAt(1) as? TextView)?.apply {
-                setTextColor(if (sel) pmd.base06Argb else pmd.base05Argb)
-                typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, if (sel) 600 else 500)
-            }
-        }
+        updateItemSelection(BentoCard.RUNNING, taskRows)
+        updateItemSelection(BentoCard.FAVORITES, favCells)
+        updateItemSelection(BentoCard.FREQUENT, freqCells)
+        updateItemSelection(BentoCard.ALL_APPS, appsCells, Color.TRANSPARENT)
 
         if (scrollToActive) {
             scrollColumnIntoView()
             if (selectedCard == BentoCard.ALL_APPS) {
                 if (navLevel == NavLevel.INSIDE && shown.isNotEmpty()) {
-                    scrollAllAppsTo(appsSel)
+                    scrollAllAppsTo(innerIdx(BentoCard.ALL_APPS))
                 }
             } else {
                 scrollCardVerticallyIfNeeded()
             }
         }
         updateFooter()
+    }
+
+    private fun updateItemSelection(card: BentoCard, views: List<View>, restingBg: Int = pmd.base02Argb) {
+        val selected = if (navLevel == NavLevel.INSIDE && selectedCard == card) innerIdx(card) else -1
+        views.forEachIndexed { index, view ->
+            val active = index == selected
+            if (view.tag == active) return@forEachIndexed
+            view.tag = active
+            view.background = itemBg(selected = active, restingBg = restingBg)
+            ((view as? LinearLayout)?.getChildAt(1) as? TextView)?.apply {
+                setTextColor(if (active) pmd.base06Argb else pmd.base05Argb)
+                typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, if (active) 600 else 500)
+            }
+        }
     }
 
     private fun isMediaActive(): Boolean =
@@ -1558,19 +1554,37 @@ open class LauncherActivity : Activity() {
         }
     }
 
-    private fun applyFilter() {
+    private fun applyFilter(force: Boolean = false): Boolean {
         val q = search.text.toString()
         val fav = LauncherStore.favorites(this)
-        val favSet = fav.toHashSet()
-        favApps = fav.mapNotNull { p -> all.firstOrNull { it.pkg == p } }
-        freqApps = LauncherUsage.topFrequent(this, all, usageScores, exclude = favSet, limit = 8)
-        shown = LauncherApps.filter(all, q, usageScores)
-        appsHeader.text = if (q.isBlank()) "ALL APPS (${shown.size})" else "MATCHES (${shown.size})"
+        val favorites = fav.mapNotNull { p -> all.firstOrNull { it.pkg == p } }
+        val frequent = LauncherUsage.topFrequent(all, usageScores, exclude = fav.toHashSet(), homes = homePackages)
+        val filtered = LauncherApps.filter(all, q, usageScores)
         val cols = favCols()
-        favCells = renderBentoGrid(favGrid, favCard, BentoCard.FAVORITES, favApps, cols)
-        freqCells = renderBentoGrid(freqGrid, freqCard, BentoCard.FREQUENT, freqApps, cols)
-        renderAllAppsGrid(q)
-        updateSelectionVisuals(scrollToActive = false)
+        var changed = false
+        val rebuildBento = force || cols != renderedFavCols
+        if (rebuildBento || favorites != favApps) {
+            favApps = favorites
+            favCells = renderBentoGrid(favGrid, favCard, BentoCard.FAVORITES, favApps, cols)
+            changed = true
+        }
+        if (rebuildBento || frequent != freqApps) {
+            freqApps = frequent
+            freqCells = renderBentoGrid(freqGrid, freqCard, BentoCard.FREQUENT, freqApps, cols)
+            changed = true
+        }
+        renderedFavCols = cols
+        val rebuildGrid = force || q != renderedQuery || appsCols != renderedCols || filtered != shown
+        if (rebuildGrid) {
+            shown = filtered
+            renderedQuery = q
+            renderedCols = appsCols
+            appsHeader.text = if (q.isBlank()) "ALL APPS (${shown.size})" else "MATCHES (${shown.size})"
+            renderAllAppsGrid(q)
+            changed = true
+        }
+        if (changed) updateSelectionVisuals(scrollToActive = false)
+        return rebuildGrid
     }
 
     private fun renderAllAppsGrid(query: String) {
@@ -1579,7 +1593,11 @@ open class LauncherActivity : Activity() {
             appsCells = emptyList()
             appsRows = emptyList()
             appsGrid.addView(TextView(uiCtx).apply {
-                text = if (query.isNotBlank()) "No apps matching \"$query\"" else "No apps"
+                text = when {
+                    !catalogLoaded -> "Loading apps"
+                    query.isNotBlank() -> "No apps matching \"$query\""
+                    else -> "No apps"
+                }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
                 setTextColor(pmd.base04Argb)
@@ -1625,7 +1643,7 @@ open class LauncherActivity : Activity() {
                     }
                     addView(ImageView(context).apply {
                         noFocus()
-                        setImageDrawable(a.icon)
+                        setImageDrawable(a.icon.constantState?.newDrawable(resources)?.mutate() ?: a.icon)
                         layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { bottomMargin = dp(4) }
                     })
                     addView(TextView(context).apply {
@@ -1643,7 +1661,7 @@ open class LauncherActivity : Activity() {
                         noFocus()
                     })
                     setOnClickListener {
-                        selectCardForPointerAction(BentoCard.ALL_APPS, idx)
+                        selectCardForPointerAction(BentoCard.ALL_APPS, idx, dismissOtherIme = false)
                         launchApp(a)
                     }
                     setOnLongClickListener {
@@ -1708,7 +1726,7 @@ open class LauncherActivity : Activity() {
                     }
                     addView(ImageView(context).apply {
                         noFocus()
-                        setImageDrawable(a.icon)
+                        setImageDrawable(a.icon.constantState?.newDrawable(resources)?.mutate() ?: a.icon)
                         layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { bottomMargin = dp(4) }
                     })
                     addView(TextView(context).apply {
@@ -1722,7 +1740,7 @@ open class LauncherActivity : Activity() {
                         noFocus()
                     })
                     setOnClickListener {
-                        selectCardForPointerAction(cardId, idx)
+                        selectCardForPointerAction(cardId, idx, dismissOtherIme = false)
                         launchApp(a)
                     }
                     setOnLongClickListener {
@@ -1739,14 +1757,16 @@ open class LauncherActivity : Activity() {
         return cells
     }
 
-    private fun renderTasks(tasks: List<RecentsTask>) {
-        tasksList.removeAllViews()
-        val prevTasks = visibleTasks
-        val prevIdx = innerIdx(BentoCard.RUNNING)
-        visibleTasks = tasks.sortedWith(
+    private fun renderTasks(tasks: List<RecentsTask>, force: Boolean = false) {
+        val next = tasks.sortedWith(
             compareByDescending<RecentsTask> { it.display == display }
                 .thenByDescending { it.visible },
         ).take(6)
+        if (!force && next == visibleTasks && tasksList.childCount != 0) return
+        tasksList.removeAllViews()
+        val prevTasks = visibleTasks
+        val prevIdx = innerIdx(BentoCard.RUNNING)
+        visibleTasks = next
         setInnerIdx(
             BentoCard.RUNNING,
             LauncherNav.remapSelectionIndex(prevTasks, prevIdx, visibleTasks) { it.rootId },
@@ -1779,7 +1799,7 @@ open class LauncherActivity : Activity() {
                 }
                 addView(ImageView(context).apply {
                     noFocus()
-                    if (task.icon != null) setImageDrawable(task.icon)
+                    if (task.icon != null) setImageDrawable(task.icon.constantState?.newDrawable(resources)?.mutate() ?: task.icon)
                     else setImageResource(android.R.drawable.sym_def_app_icon)
                     layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) }
                 })
@@ -2202,8 +2222,7 @@ open class LauncherActivity : Activity() {
 
     private fun launchApp(a: LauncherApp, targetDisplay: Int = display) {
         if (imeActive || imeUp) dismissIme()
-        if (display == AynActions.BOTTOM) LauncherIme.dismissOther(this)
-        LauncherApps.launch(a, targetDisplay, applicationContext)
+        LauncherApps.launch(a, targetDisplay, applicationContext, dismissOtherIme = display == AynActions.BOTTOM)
     }
 
     private fun openThorUtilSettings() {

@@ -18,24 +18,23 @@ object LauncherIme {
     fun dismissOther(ctx: Context) {
         if (!Prefs.launcherImeDismiss(ctx)) return
         val app = ctx.applicationContext
-        Bg.post {
-            val shown = imeShown()
-            if (!shown) return@post
-            val pinned = PinMode.current(app)
-            val target = when (pinned) {
-                PinMode.BOTTOM -> {
-                    DiagLog.log("home", DiagDomain.IME, "dismiss_other_skip", mapOf("pin" to pinned.label))
-                    return@post
-                }
-                PinMode.TOP, PinMode.OFF -> AynActions.TOP
-            }
-            val r = Priv.sh("input -d $target keyevent BACK")
-            DiagLog.log(
-                "home",
-                DiagDomain.IME,
-                "dismiss_other_back",
-                mapOf("pin" to pinned.label, "target" to target, "code" to r.code),
-            )
+        Bg.post { dismissOtherNow(app) }
+    }
+
+    internal fun dismissOtherNow(ctx: Context) {
+        if (!Prefs.launcherImeDismiss(ctx) || !imeShown()) return
+        val pinned = PinMode.current(ctx)
+        if (pinned == PinMode.BOTTOM) {
+            DiagLog.log("home", DiagDomain.IME, "dismiss_other_skip", mapOf("pin" to pinned.label))
+            return
         }
+        val target = AynActions.TOP
+        val r = Priv.sh("input -d $target keyevent BACK")
+        DiagLog.log(
+            "home",
+            DiagDomain.IME,
+            "dismiss_other_back",
+            mapOf("pin" to pinned.label, "target" to target, "code" to r.code),
+        )
     }
 }

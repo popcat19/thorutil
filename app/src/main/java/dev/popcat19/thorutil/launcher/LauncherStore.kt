@@ -55,6 +55,7 @@ object LauncherStore {
     }
 
     // Keeps up to 48 entries; exponential half-life decay + recency boost.
+    @Synchronized
     fun recordLaunch(ctx: Context, pkg: String) {
         if (pkg.isBlank()) return
         val now = System.currentTimeMillis()
