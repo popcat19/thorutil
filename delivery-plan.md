@@ -40,4 +40,8 @@ Swap → RGB → Trackpad is the planned order. Display chrome, audio, and fan c
 
 Keep AYN Dual Screen Assistant replacement undecided until the individual display and input features establish what ThorUtil needs to own. Do not require a new third-party app for the volume or DSP plan. Reuse the existing Auto Launch feature for app startup only; process liveness does not prove audio processing is active.
 
-Next: check the reduced one-finger deadzone and standard-pointer clicks. Check stock RGB tile refresh separately. Keep implementation commits and release notes on the app branch; keep this branch for concepts, decisions, and acceptance criteria.
+Current: verify the staged one-boot 25-step volume probe after reboot. Check that AudioService and audio policy agree before testing the rocker.
+
+Queued next: identify who draws the gesture pill and green outline, then test reversible controls separately. Preserve navigation, IME placement, and display focus.
+
+Standard-pointer clicks and stock RGB tile refresh still need device checks. Keep implementation commits and release notes on the app branch; keep this branch for concepts, decisions, and acceptance criteria.
