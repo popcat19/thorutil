@@ -14,7 +14,7 @@ Bottom-screen modes: Off, Trackpad, Analog. Start in Off. While Trackpad is acti
 
 The installed prototype supports relative motion, tap-to-click, and Exit. The header toggles the touch surface between 100% and a saved alternate opacity, default 80%. At 0%, the bottom app is visible but touches still route to the trackpad. The header and Exit remain visible. Pointer, tap, exit, and 0% input were verified on the Thor. The header, buttons, and touch surface use the active ThorUtil PMD palette at launch; the themed overlay was verified in `aec8670`.
 
-Next add two-finger scroll. Left/middle/right click and modifier latches follow.
+Two-finger scrolling follows finger travel on both axes without moving the pointer or clicking on release. Stepped scrolling was verified on the Thor in `698a2e4`. Flat mode now sends fractional scroll values; app-level smoothness still needs verification. The standard pointer keeps whole wheel steps. Next add the keyboard toggle, then additional mouse buttons and modifier latches.
 
 ### Flat pointer motion
 
