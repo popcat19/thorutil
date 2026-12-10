@@ -60,7 +60,7 @@ internal fun DspCard() {
     }
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader("DSP")
-        Text("Requires the standalone JamesDSP backend. Stop other DSP controllers before enabling. Media is briefly muted during changes. Makeup gain recovers attenuation; bass tapers down at high volume. No scripts.", style = MaterialTheme.typography.bodySmall)
+        Text("Requires the standalone JamesDSP backend. Stop other DSP controllers before enabling. Media is briefly muted during changes. Makeup gain recovers attenuation; bass tapers down at high volume. StereoWide uses a fixed LiveProg matrix; no script import.", style = MaterialTheme.typography.bodySmall)
         for (layer in DspStore.Layer.entries) {
             val source = remember(revision, layer) { DspStore.source(ctx, layer) }
             val enabled = remember(revision, layer) { DspStore.enabled(ctx, layer) }
@@ -96,12 +96,12 @@ internal fun DspCard() {
             KeeperService.sync(ctx)
         }
         Text("Above 7 dB makeup, positive postgain is limited to speaker EQ. Increase gradually; the limiter cannot prevent physical speaker distortion.", style = MaterialTheme.typography.bodySmall)
-        NumberSetting("Dynamic speaker bass", bass.toFloat(), 0f..3f, 1f, 0, "dB", slider = false, enabled = supported && !busy) {
+        NumberSetting("Dynamic speaker bass", bass.toFloat(), 0f..6f, 1f, 0, "dB", slider = false, enabled = supported && !busy) {
             DspStore.setBass(ctx, it.toInt())
             revision++
             KeeperService.sync(ctx)
         }
-        SwitchRow("StereoWide 2×", wide, "Speaker only · JamesDSP very wide", enabled = supported && !busy) {
+        SwitchRow("StereoWide 2×", wide, "Speaker only · Thor LiveProg matrix", enabled = supported && !busy) {
             DspStore.setWide(ctx, it)
             revision++
             KeeperService.sync(ctx)

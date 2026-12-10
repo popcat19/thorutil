@@ -21,7 +21,7 @@ internal data class DspTuning(
 internal fun taperedBass(maximum: Int, index: Int, maxIndex: Int): Int {
     if (maxIndex <= 0) return 0
     val fraction = index.coerceIn(0, maxIndex).toDouble() / maxIndex
-    return floor(maximum.coerceIn(0, 3) * ((0.9 - fraction) / 0.4).coerceIn(0.0, 1.0) + 1e-9).toInt()
+    return floor(maximum.coerceIn(0, 6) * ((0.9 - fraction) / 0.4).coerceIn(0.0, 1.0) + 1e-9).toInt()
 }
 
 internal class DspTransition(

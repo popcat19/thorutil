@@ -96,10 +96,12 @@ class DspTest {
 
     @Test fun bassTapersAndGainStaysBounded() {
         assertEquals(3, taperedBass(3, 5, 15))
-        assertEquals(0, taperedBass(3, 15, 15))
+        assertEquals(6, taperedBass(6, 5, 15))
+        assertEquals(6, taperedBass(99, 5, 15))
+        assertEquals(0, taperedBass(6, 15, 15))
         assertEquals(0, taperedBass(3, 0, 0))
         for (max in listOf(15, 25)) {
-            val gains = (0..max).map { taperedBass(3, it, max) }
+            val gains = (0..max).map { taperedBass(6, it, max) }
             assertTrue(gains.zipWithNext().all { (a,b) -> a >= b })
         }
         assertEquals(-7, DspTuning(true, true, 0, 0, false).postgain)

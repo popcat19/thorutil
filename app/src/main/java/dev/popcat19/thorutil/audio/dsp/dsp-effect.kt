@@ -10,6 +10,7 @@ internal class DspEffect : AutoCloseable {
     private val effect = AudioEffect::class.java.getConstructor(
         UUID::class.java, UUID::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
     ).newInstance(UUID.fromString("ec7178ec-e5e1-4432-a3f4-4657e6795210"), UUID.fromString(UUID_STRING), 0, 0)
+    private var wideLoaded = false
     val id get() = effect.id
     val hasControl get() = effect.hasControl()
     val enabled get() = effect.enabled
@@ -53,8 +54,12 @@ internal class DspEffect : AutoCloseable {
         flag(1210, tuning.speaker)
         updateBass(tuning)
         flag(1201, tuning.bassRequested)
-        param(137, bytes(2).putShort(65).array())
-        flag(1204, tuning.wide)
+        flag(1204, false)
+        if (tuning.wide && !wideLoaded) {
+            load(WIDE_PROGRAM, 10010)
+            wideLoaded = true
+        }
+        flag(1213, tuning.wide)
         if (tuning.enabled) check(effect.setEnabled(true) == 0 && enabled) { "DSP enable failed" }
     }
 
@@ -67,5 +72,9 @@ internal class DspEffect : AutoCloseable {
         try { if (hasControl) disable() } finally { effect.release() }
     }
 
-    companion object { const val UUID_STRING = "f27317f4-c984-4de6-9a90-545759495bf2" }
+    companion object {
+        const val UUID_STRING = "f27317f4-c984-4de6-9a90-545759495bf2"
+        // Fixed mid/side transform matching the Thor preset's width-2 LiveProg.
+        private const val WIDE_PROGRAM = "@init\nwidth = 2;\n@sample\ncoef_S = width * 0.5;\nm = (spl0 + spl1) * 0.5;\ns = (spl1 - spl0) * coef_S;\nspl0 = m - s;\nspl1 = m + s;\n"
+    }
 }
