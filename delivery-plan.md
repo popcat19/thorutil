@@ -32,6 +32,10 @@ flowchart TD
 
 Swap → RGB → Trackpad is the planned order. Display chrome, audio, and fan checks can run independently.
 
+## Onboarding
+
+Fresh installs leave device-affecting features inactive until the user opts in. Offer a first-run choice of conservative stock-like behavior or the opinionated ThorUtil profile, with a preview of each feature and required privileges. Preserve existing preferences on upgrades. Seed preset data without starting the corresponding feature: the speaker EQ includes the fixed width-2 LiveProg StereoWide default, but the speaker layer remains opt-in and explicit StereoWide choices take precedence. Provide a way to review or reset the selected profile later. Do not tag a release until the trackpad refinements and onboarding acceptance checks are ready.
+
 ## Acceptance checks
 
 | Slice | Change | Proof |
