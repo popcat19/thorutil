@@ -1,0 +1,166 @@
+package dev.popcat19.thorutil.audio.dsp
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.audiofx.AudioEffect
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Build
+import android.os.Process
+import dev.popcat19.thorutil.Priv
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal class DspController(private val ctx: Context) {
+    private val audio = ctx.getSystemService(AudioManager::class.java)
+    private val thread = HandlerThread("thorutil-dsp").apply { start() }
+    private val handler = Handler(thread.looper)
+    private var effect: DspEffect? = null
+    private var applied: Pair<Boolean, Boolean>? = null
+    private var lastSources: Pair<String?, String?>? = null
+    private var failed = false
+    private var watching = false
+    private var nextOwnershipCheck = 0L
+    private val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refresh()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refresh()
+    }
+    private val tick = object : Runnable {
+        override fun run() {
+            refresh()
+            if (watching) handler.postDelayed(this, 500)
+        }
+    }
+
+    fun sync() {
+        handler.post {
+            failed = false
+            if (DspStore.requested(ctx) && Build.MODEL == "AYN Thor" && Build.VERSION.SDK_INT == 33) {
+                if (!watching) {
+                    watching = true
+                    audio.registerAudioDeviceCallback(devices, handler)
+                    handler.post(tick)
+                }
+                refresh()
+            } else stop()
+        }
+    }
+
+    private fun refresh() {
+        if (!watching || failed) return
+        try {
+            if (!DspStore.requested(ctx)) { stop(); return }
+            val sources = DspStore.Layer.entries.map { layer ->
+                if (DspStore.enabled(ctx, layer)) checkNotNull(DspStore.source(ctx, layer)) { "Import a preset first" } else null
+            }.let { it[0] to it[1] }
+            if (sources != lastSources) {
+                release()
+                check(AudioEffect.queryEffects().any { it.uuid.toString() == DspEffect.UUID_STRING }) { "JamesDSP backend not installed" }
+                val personal = sources.first?.let(DspPreset::apo)
+                val speaker = sources.second?.let(DspPreset::graphic)
+                val check = Priv.shRoot("if pidof james.dsp >/dev/null; then echo JDSP_CONTROLLER_RUNNING; fi; dumpsys media.audio_flinger")
+                check(check.code == 0 && check.out.contains("JamesDSP v4.01")) { "Cannot verify DSP ownership (root required)" }
+                check(!check.out.contains("JDSP_CONTROLLER_RUNNING") && !check.out.contains("name: JamesDSP v4.01")) { "Another JamesDSP controller is running; stop it first" }
+                val controller = DspEffect()
+                effect = controller
+                val ownership = Priv.shRoot("dumpsys media.audio_flinger")
+                check(ownership.code == 0 && ownsEffect(ownership.out, controller.id, Process.myPid())) { "Cannot establish exclusive DSP ownership" }
+                controller.configure(personal, speaker)
+                nextOwnershipCheck = android.os.SystemClock.elapsedRealtime() + 5000
+                lastSources = sources
+            }
+            val current = checkNotNull(effect)
+            check(current.hasControl) { "DSP control lost; turn off the other controller and retry" }
+            val route = currentRoute()
+            val next = (sources.first != null && route != DspRoute.UNKNOWN) to (sources.second != null && route == DspRoute.SPEAKER)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (next != applied) {
+                current.apply(false, false)
+                val ownership = Priv.shRoot("dumpsys media.audio_flinger")
+                check(ownership.code == 0 && ownsEffect(ownership.out, current.id, Process.myPid())) { "Another controller joined DSP" }
+                if (currentRoute() != route) {
+                    applied = null
+                    mutableStatus.value = "Bypassed: route changing"
+                    return
+                }
+                current.apply(next.first, next.second)
+                applied = next
+                nextOwnershipCheck = now + 5000
+            } else {
+                check(current.enabled == (next.first || next.second)) { "DSP enable state changed" }
+                if (now >= nextOwnershipCheck) {
+                    val ownership = Priv.shRoot("dumpsys media.audio_flinger")
+                    check(ownership.code == 0 && ownsEffect(ownership.out, current.id, Process.myPid())) { "Another controller joined DSP" }
+                    nextOwnershipCheck = now + 5000
+                }
+            }
+            mutableStatus.value = when {
+                next.first && next.second -> "Active: personal + speaker EQ"
+                next.first -> "Active: personal EQ"
+                next.second -> "Active: speaker EQ"
+                else -> "Bypassed: unsupported or external route"
+            }
+        } catch (e: Exception) {
+            release()
+            failed = true
+            mutableStatus.value = "DSP stopped: ${e.cause?.message ?: e.message ?: "unavailable"}"
+        }
+    }
+
+    private fun currentRoute() = routePolicy(
+        audio.getAudioDevicesForAttributes(media).map { it.type },
+        audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type },
+        audio.mode == AudioManager.MODE_NORMAL,
+    )
+
+    private fun release() {
+        runCatching { effect?.close() }
+        effect = null
+        applied = null
+        lastSources = null
+    }
+
+    private fun stop() {
+        if (watching) audio.unregisterAudioDeviceCallback(devices)
+        watching = false
+        handler.removeCallbacks(tick)
+        release()
+        mutableStatus.value = "Off"
+    }
+
+    fun close() {
+        handler.post { stop(); thread.quitSafely() }
+    }
+
+    companion object {
+        private val mutableStatus = MutableStateFlow("Off")
+        val status = mutableStatus.asStateFlow()
+    }
+}
+
+internal enum class DspRoute { SPEAKER, EXTERNAL, UNKNOWN }
+
+internal fun routePolicy(routes: List<Int>, outputs: List<Int>, normalMode: Boolean): DspRoute {
+    if (!normalMode || routes.size != 1 || routes.single() !in outputs) return DspRoute.UNKNOWN
+    return when (routes.single()) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> if (outputs.any { it !in setOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, AudioDeviceInfo.TYPE_TELEPHONY) }) DspRoute.UNKNOWN else DspRoute.SPEAKER
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_BLE_HEADSET -> DspRoute.EXTERNAL
+        else -> DspRoute.UNKNOWN
+    }
+}
+
+internal fun ownsEffect(dump: String, id: Int, pid: Int): Boolean {
+    val lines = dump.lineSequence().map(String::trim).toList()
+    val start = lines.indexOf("Effect ID $id:")
+    if (start < 0) return false
+    val block = lines.drop(start + 1).takeWhile { !it.startsWith("Effect ID ") }
+    if ("- name: JamesDSP v4.01" !in block || "1 Clients:" !in block) return false
+    val header = block.indexOfFirst { it.startsWith("Pid Priority Ctrl") }
+    val row = block.getOrNull(header + 1)?.split(Regex("\\s+")) ?: return false
+    return header >= 0 && row.getOrNull(0) == pid.toString() && row.getOrNull(2) == "yes"
+}

@@ -1,0 +1,64 @@
+package dev.popcat19.thorutil.audio.dsp
+
+import android.media.AudioDeviceInfo
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.hypot
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+class DspTest {
+    @Test fun bellHasExpectedCenterGainAtBothRates() {
+        val payload = DspPreset.apo("Preamp: 0 db\nFilter 1: ON PK Fc 947.1851 Hz Gain -8 dB Q 1.5047603")
+        for ((index, rate) in listOf(44100, 48000).withIndex()) {
+            val (b0, b1, b2, a1, a2) = payload.lines()[index].substringAfter(':').split(',').map(String::toDouble)
+            val w = 2 * PI * 947.1851 / rate
+            val num = hypot(b0 + b1 * cos(w) + b2 * cos(2*w), b1 * sin(w) + b2 * sin(2*w))
+            val den = hypot(1 - a1 * cos(w) - a2 * cos(2*w), a1 * sin(w) + a2 * sin(2*w))
+            assertEquals(-8.0, 20 * kotlin.math.log10(num / den), 1e-6)
+        }
+    }
+
+    @Test fun acceptsRoundedThreeBandBoost() {
+        val text = "Preamp: 0 db\n" + listOf(30, 60, 120).mapIndexed { i, hz ->
+            "Filter ${i + 1}: ON PK Fc $hz Hz Gain 2.0000002 dB Q 1.5047603"
+        }.joinToString("\n")
+        assertEquals(15, DspPreset.apo(text).lines().first().substringAfter(':').split(',').size)
+    }
+
+    @Test fun rejectsUnsupportedOrOutOfRangeData() {
+        for (line in listOf("Filter 1: ON LS Fc 100 Hz Gain 2 dB Q 1", "Filter 1: ON PK Fc NaN Hz Gain 2 dB Q 1", "Filter 1: ON PK Fc 100 Hz Gain 12 dB Q 1", "Include: other.txt")) {
+            assertTrue(runCatching { DspPreset.apo("Preamp: 0 dB\n$line") }.isFailure)
+        }
+        assertTrue(runCatching { DspPreset.graphic("GraphicEQ: 100 1; 80 -2") }.isFailure)
+        assertTrue(runCatching { DspPreset.graphic("GraphicEQ: 100 15; 900 -2") }.isFailure)
+        assertEquals("GraphicEQ: 100.0 -4.0; 200.0 0.5;", DspPreset.graphic("GraphicEQ: 100 -4; 200 0.5;"))
+    }
+
+    @Test fun routeFailsClosedWithAmbiguousOrUnavailableOutput() {
+        val s = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val b = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        assertEquals(DspRoute.SPEAKER, routePolicy(listOf(s), listOf(s), true))
+        assertEquals(DspRoute.EXTERNAL, routePolicy(listOf(b), listOf(s,b), true))
+        assertEquals(DspRoute.UNKNOWN, routePolicy(listOf(s), listOf(s,b), true))
+        assertEquals(DspRoute.UNKNOWN, routePolicy(listOf(s,b), listOf(s,b), true))
+        assertEquals(DspRoute.UNKNOWN, routePolicy(listOf(s), listOf(s), false))
+        assertEquals(DspRoute.UNKNOWN, routePolicy(emptyList(), listOf(s), true))
+    }
+
+    @Test fun ownershipRequiresExactlyOneControllingClient() {
+        val dump = """
+            Effect ID 35:
+                - name: JamesDSP v4.01
+                1 Clients:
+                    Pid Priority Ctrl Locked client server
+                    1234 0 yes yes 0 0
+        """.trimIndent()
+        assertTrue(ownsEffect(dump, 35, 1234))
+        assertFalse(ownsEffect(dump, 36, 1234))
+        assertFalse(ownsEffect(dump, 35, 1235))
+        assertFalse(ownsEffect(dump.replace("1 Clients:", "2 Clients:"), 35, 1234))
+        assertFalse(ownsEffect(dump.replace("0 yes yes", "0 no yes"), 35, 1234))
+    }
+}

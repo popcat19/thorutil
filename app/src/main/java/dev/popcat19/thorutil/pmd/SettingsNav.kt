@@ -40,6 +40,7 @@ enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: Strin
     DENSITY(SettingsPane.DISPLAY, 3, "Density"),
     VOLUME(SettingsPane.DISPLAY, 4, "Volume"),
     GESTURE_PILL(SettingsPane.DISPLAY, 5, "Gesture pill"),
+    DSP(SettingsPane.DISPLAY, 6, "DSP"),
 
     AYN(SettingsPane.CONTROLS, 0, "AYN Combos"),
     MOUSE(SettingsPane.CONTROLS, 1, "Mouse Emu"),

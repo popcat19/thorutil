@@ -38,6 +38,7 @@ class KeeperService : Service() {
     private var secondResumeObserver: ContentObserver? = null
     private var fanObserver: ContentObserver? = null
     private var hint: RotationHint? = null
+    private var dsp: dev.popcat19.thorutil.audio.dsp.DspController? = null
     private val restore = Runnable { enforce("debounce") }
     private val enforceEarly = Runnable { enforce("screen-early") }
     private val enforceMid = Runnable { enforce("screen-mid") }
@@ -255,6 +256,13 @@ class KeeperService : Service() {
         PipFix.sync(this, handler, getSystemService(PowerManager::class.java).isInteractive)
         handler.post { VolumeLink.sync(this, force = !bootRetriesScheduled) }
         handler.post { AppVolumeController.sync(this, force = !bootRetriesScheduled) }
+        if (dev.popcat19.thorutil.audio.dsp.DspStore.requested(this)) {
+            val controller = dsp ?: dev.popcat19.thorutil.audio.dsp.DspController(applicationContext).also { dsp = it }
+            controller.sync()
+        } else {
+            dsp?.close()
+            dsp = null
+        }
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification())
         // Boot: Shizuku can come up after us, so retry a few times once per service lifetime.
         if (!bootRetriesScheduled) {
@@ -336,6 +344,8 @@ class KeeperService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        dsp?.close()
+        dsp = null
         PipFix.stop()
         Rotation.remove()
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displays)
@@ -361,7 +371,7 @@ class KeeperService : Service() {
             Prefs.volumeLink(ctx) || Prefs.appVolumeEnabled(ctx) || Prefs.multiSound(ctx) ||
             Prefs.daemonOnBoot(ctx) ||
             Prefs.fanManaged(ctx) || Prefs.perfAdaptive(ctx) || Prefs.launcherHome(ctx) ||
-            AutoLaunch.hasKeepAlive(ctx)
+            AutoLaunch.hasKeepAlive(ctx) || dev.popcat19.thorutil.audio.dsp.DspStore.requested(ctx)
 
         fun sync(ctx: Context) {
             val i = Intent(ctx, KeeperService::class.java)

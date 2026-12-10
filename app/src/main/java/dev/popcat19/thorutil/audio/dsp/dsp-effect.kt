@@ -1,0 +1,62 @@
+package dev.popcat19.thorutil.audio.dsp
+
+import android.media.audiofx.AudioEffect
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.UUID
+
+internal class DspEffect : AutoCloseable {
+    private val set = AudioEffect::class.java.getMethod("setParameter", ByteArray::class.java, ByteArray::class.java)
+    private val effect = AudioEffect::class.java.getConstructor(
+        UUID::class.java, UUID::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+    ).newInstance(UUID.fromString("ec7178ec-e5e1-4432-a3f4-4657e6795210"), UUID.fromString(UUID_STRING), 0, 0)
+    val id get() = effect.id
+    val hasControl get() = effect.hasControl()
+    val enabled get() = effect.enabled
+
+    init {
+        try {
+            check(hasControl && !enabled && effect.descriptor.uuid.toString() == UUID_STRING) { "DSP already controlled" }
+        } catch (e: Exception) {
+            effect.release()
+            throw e
+        }
+    }
+
+    private fun bytes(n: Int) = ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN)
+    private fun param(id: Int, data: ByteArray) {
+        check(hasControl) { "DSP control lost" }
+        check(set.invoke(effect, bytes(4).putInt(id).array(), data) == 0) { "DSP parameter rejected: $id" }
+    }
+    private fun flag(id: Int, on: Boolean) = param(id, bytes(2).putShort(if (on) 1 else 0).array())
+    private fun disable() { check(effect.setEnabled(false) == 0) { "DSP disable failed" } }
+    private fun load(payload: String, commit: Int) {
+        val data = payload.toByteArray(Charsets.US_ASCII)
+        val chunks = (data.size + 256) / 256
+        val padded = data.copyOf(chunks * 256)
+        param(8888, bytes(8).putInt(chunks).putInt(256).array())
+        repeat(chunks) { param(12001, padded.copyOfRange(it * 256, (it + 1) * 256)) }
+        flag(commit, true)
+    }
+
+    fun configure(personal: String?, speaker: String?) {
+        disable()
+        param(1500, bytes(12).putFloat(-0.1f).putFloat(60f).putFloat(-7f).array())
+        for (id in intArrayOf(1200, 1201, 1202, 1203, 1204, 1205, 1206, 1208, 1210, 1212, 1213)) flag(id, false)
+        personal?.let { load(it, 10009) }
+        speaker?.let { load(it, 10006) }
+    }
+
+    fun apply(personal: Boolean, speaker: Boolean) {
+        disable()
+        flag(1212, personal)
+        flag(1210, speaker)
+        if (personal || speaker) check(effect.setEnabled(true) == 0 && enabled) { "DSP enable failed" }
+    }
+
+    override fun close() {
+        try { if (hasControl) disable() } finally { effect.release() }
+    }
+
+    companion object { const val UUID_STRING = "f27317f4-c984-4de6-9a90-545759495bf2" }
+}

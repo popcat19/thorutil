@@ -131,6 +131,10 @@ object SettingsCardSummaries {
                 },
             )
         }
+        SettingsCardId.DSP -> PmdCardSummary(
+            title = "DSP",
+            peek = "Personal APO EQ and speaker-only GraphicEQ",
+        )
         SettingsCardId.GESTURE_PILL -> PmdCardSummary(
             title = "Gesture pill",
             peek = "Hide the pill without changing navigation gestures.",
@@ -381,7 +385,7 @@ object SettingsCardSummaries {
                 },
             )
         }
-        SettingsCardId.GESTURE_PILL -> emptyList()
+        SettingsCardId.DSP, SettingsCardId.GESTURE_PILL -> emptyList()
         SettingsCardId.DENSITY -> listOf(
             PmdQuickAction(PromptGlyph.Y, "Reset DPI") {
                 Bg.post { Density.Panel.entries.forEach { Density.reset(it) } }
