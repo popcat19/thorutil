@@ -43,7 +43,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -66,7 +65,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
@@ -202,10 +200,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(Changelog.EXTRA_OPEN_CHANGELOG, false) == true) {
             openChangelogSignal.intValue++
         }
-        val m3SeedHue = PmdColor.m3SeedHue(this) ?: runCatching {
-            val primary = dynamicDarkColorScheme(this).primary
-            PmdColor.argbToOklchHue(primary.toArgb())
-        }.getOrNull()
+        val m3SeedHue = PmdColor.m3SeedHue(this)
 
         visibleCards = SettingsNav.visibleCards(Prefs.experimentalShell(this))
         setContent {
@@ -1408,7 +1403,7 @@ private fun CardSlot(
             }
         }
         SettingsCardId.STICK_RGB -> StickRgbCard(canWrite = backend != Priv.Backend.NONE, uiActive = uiActive)
-        SettingsCardId.TRACKPAD -> TrackpadCard()
+        SettingsCardId.TRACKPAD -> TrackpadCard(prefsEpoch, onBumpPrefs)
         SettingsCardId.FAN -> FanCard(prefsEpoch, uiActive)
         SettingsCardId.PERF -> PerfCard(prefsEpoch, uiActive)
         SettingsCardId.EXPERIMENTAL -> {

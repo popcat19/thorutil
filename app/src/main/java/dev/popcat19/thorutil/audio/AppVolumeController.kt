@@ -55,15 +55,6 @@ object AppVolumeController {
     @Volatile
     private var lastMultiSound: Boolean? = null
 
-    @Volatile
-    private var lastFocusedPkg: String? = null
-
-    @Volatile
-    private var lastFocusedDisplay: Int = AynActions.TOP
-
-    @Volatile
-    private var lastFocusedAt: Long = 0L
-
     fun addListener(listener: () -> Unit) {
         listeners.add(listener)
     }
@@ -380,13 +371,7 @@ object AppVolumeController {
         )
     }
 
-    // Resolves the app to target for Back + Vol Up/Down.
-    // Caches briefly across held-key repeat ticks so sweeping volume does not re-query `am stack list`.
-    private fun resolveFocusedTarget(ctx: Context, allowCache: Boolean): Pair<String, Int>? {
-        val now = SystemClock.uptimeMillis()
-        if (allowCache && lastFocusedPkg != null && now - lastFocusedAt < 1_500L) {
-            return lastFocusedPkg!! to lastFocusedDisplay
-        }
+    private fun resolveFocusedTarget(ctx: Context): Pair<String, Int>? {
         val targetDisp = AynActions.targetDisplay(ctx)
         val otherDisp = if (targetDisp == AynActions.BOTTOM) AynActions.TOP else AynActions.BOTTOM
         val tasks = AynActions.tasks()
@@ -400,7 +385,7 @@ object AppVolumeController {
                 ?.pkg
         }
 
-        val resolved: Pair<String, Int>? = when {
+        return when {
             targetVisible != null -> targetVisible.component.substringBefore('/') to targetDisp
             otherVisible != null && otherVisible.component.substringBefore('/') == mostRecentPlaying ->
                 otherVisible.component.substringBefore('/') to otherDisp
@@ -408,19 +393,16 @@ object AppVolumeController {
             otherVisible != null -> otherVisible.component.substringBefore('/') to otherDisp
             else -> null
         }
-
-        if (resolved != null) {
-            lastFocusedPkg = resolved.first
-            lastFocusedDisplay = resolved.second
-            lastFocusedAt = now
-        }
-        return resolved
     }
 
-    // Worker thread (called by AynKeyService on Back + Vol Up/Down).
-    fun stepFocusedApp(ctx: Context, deltaSteps: Int, fromRepeat: Boolean = false) {
+    internal fun focusedVolumeStep(ctx: Context, deltaSteps: Int): () -> Unit {
         val app = ctx.applicationContext
-        val target = resolveFocusedTarget(app, allowCache = fromRepeat)
+        // First use and subsequent repeat ticks run on the same worker.
+        val target by lazy(LazyThreadSafetyMode.NONE) { resolveFocusedTarget(app) }
+        return { stepFocusedVolume(app, deltaSteps, target) }
+    }
+
+    private fun stepFocusedVolume(app: Context, deltaSteps: Int, target: Pair<String, Int>?) {
         if (target == null) {
             Feedback.show(app, FeedbackType.APP_VOLUME, "No active app", false, AynActions.padDisplay(app, allowCache = true))
             return

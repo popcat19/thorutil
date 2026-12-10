@@ -31,6 +31,8 @@ object Daemon {
         return State(true, line.trim().startsWith("1 "))
     }
 
+    internal fun trackpadConflict() = mouseTrackpadConflict(proc.readStateLine())
+
     // Set by a manual stop so the keeper watchdog leaves the daemon down until the next start.
     @Volatile
     var stopped = false
@@ -113,5 +115,16 @@ object Daemon {
         proc.kill()
         proc.waitStopped()
         start(ctx)
+    }
+}
+
+internal enum class MouseTrackpadConflict { LEGACY_DAEMON, ACTIVE_OR_RESUMING }
+
+internal fun mouseTrackpadConflict(status: String?): MouseTrackpadConflict? {
+    if (status == null) return null
+    val fields = status.trim().lineSequence().first().split(' ')
+    return when (fields.getOrNull(2)) {
+        "0", "1" -> MouseTrackpadConflict.ACTIVE_OR_RESUMING.takeIf { fields[0] == "1" || fields[2] == "1" }
+        else -> MouseTrackpadConflict.LEGACY_DAEMON
     }
 }

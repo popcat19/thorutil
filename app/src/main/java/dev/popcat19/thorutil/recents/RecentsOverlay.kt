@@ -41,6 +41,7 @@ import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.audio.AppVolumeEntry
 import dev.popcat19.thorutil.audio.AppVolumeStore
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.ayn.RecentsKeyPresses
 import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
@@ -96,6 +97,12 @@ object RecentsOverlay {
     private val main = Handler(Looper.getMainLooper())
     private val sessionSeq = AtomicLong(0L)
     private val mutateSeq = AtomicLong(0L)
+    private val sessionLock = Any()
+    private var pendingSessionSeq: Long? = null
+    private var suppressedDisplay: Int? = null
+
+    @Volatile
+    private var shownSessionSeq = 0L
 
     @Volatile
     private var openFlag = false
@@ -154,9 +161,9 @@ object RecentsOverlay {
     private var outsideDownValid = false
     private var imeWasVisible = false
     private var imeBottomInset = 0
-    private var keyRepeatCode = 0
+    private var keyRepeatKey: RecentsKeyPresses.Key? = null
     private var keyRepeatTask: Runnable? = null
-    private var volRepeatCode = 0
+    private var volRepeatKey: RecentsKeyPresses.Key? = null
     private var volRepeatTask: Runnable? = null
     private var motionDir = NavDir.NONE
     private var motionRepeatTask: Runnable? = null
@@ -209,15 +216,65 @@ object RecentsOverlay {
 
     fun isOpen(): Boolean = openFlag
 
+    internal fun attachedSession(): Long? = shownSessionSeq.takeIf { it != 0L }
+
+    internal data class BackSession(val seq: Long, val attached: Boolean) {
+        fun isCurrent(shown: Long, pending: Long?): Boolean = shown == seq || !attached && pending == seq
+    }
+
+    internal fun backSession(): BackSession? = synchronized(sessionLock) {
+        attachedSession()?.let { BackSession(it, attached = true) }
+            ?: pendingSessionSeq?.let { BackSession(it, attached = false) }
+    }
+
+    internal fun hasBackSession(session: BackSession): Boolean = synchronized(sessionLock) {
+        session.isCurrent(shownSessionSeq, pendingSessionSeq)
+    }
+
+    internal fun cancelBackSession(seq: Long) {
+        synchronized(sessionLock) {
+            when (seq) {
+                pendingSessionSeq -> {
+                    pendingSessionSeq = null
+                    suppressedDisplay = null
+                    openFlag = shownSessionSeq != 0L
+                }
+                shownSessionSeq -> hideShownSession()
+            }
+        }
+    }
+
+    private fun hideShownSession() {
+        shownSessionSeq = 0L
+        openFlag = pendingSessionSeq != null
+        removeOnMain()
+        releaseFocusWhenHidden(lastAppCtx)
+    }
+
+    internal fun dismissOnDisplay(display: Int) {
+        synchronized(sessionLock) {
+            if (pendingSessionSeq != null) suppressedDisplay = display
+            if (shownSessionSeq == 0L || overlayDisplay != display) return
+            hideShownSession()
+        }
+    }
+
     fun toggle(ctx: Context, display: Int? = null) {
-        if (openFlag) dismiss() else open(ctx, display)
+        synchronized(sessionLock) {
+            if (openFlag) dismiss() else open(ctx, display)
+        }
     }
 
     fun open(ctx: Context, display: Int? = null) {
         val app = ctx.applicationContext
-        lastAppCtx = app
-        val seq = sessionSeq.incrementAndGet()
-        openFlag = true
+        val seq = synchronized(sessionLock) {
+            lastAppCtx = app
+            sessionSeq.incrementAndGet().also {
+                pendingSessionSeq = it
+                suppressedDisplay = null
+                openFlag = true
+            }
+        }
         Bg.post {
             if (sessionSeq.get() != seq) return@post
             val locked = AynActions.lockedDisplay()
@@ -237,61 +294,73 @@ object RecentsOverlay {
             } else {
                 emptySet()
             }
-            if (sessionSeq.get() != seq) return@post
-            // Redirect gamepad joystick/hat routing to the overlay's display while open.
-            AynActions.acquireFocusLockOverride(app, targetDisplay)
-            if (sessionSeq.get() != seq) {
-                AynActions.releaseFocusLockOverride(app)
-                return@post
-            }
             main.post {
-                if (sessionSeq.get() != seq) {
-                    Bg.post { AynActions.releaseFocusLockOverride(app) }
-                    return@post
+                synchronized(sessionLock) {
+                    if (pendingSessionSeq != seq) return@post
+                    pendingSessionSeq = null
+                    if (suppressedDisplay == targetDisplay) {
+                        suppressedDisplay = null
+                        openFlag = shownSessionSeq != 0L
+                        return@post
+                    }
+                    suppressedDisplay = null
+                    DiagLog.log(
+                        "recents",
+                        DiagDomain.STATE,
+                        "open",
+                        mapOf("disp" to targetDisplay, "tasks" to tasks.size, "locked" to pkgs.size),
+                    )
+                    if (!showOnMain(app, targetDisplay, tasks, pkgs, favs, quickScores, volOn, playing)) {
+                        dismiss()
+                        return@post
+                    }
+                    shownSessionSeq = seq
                 }
-                DiagLog.log(
-                    "recents",
-                    DiagDomain.STATE,
-                    "open",
-                    mapOf("disp" to targetDisplay, "tasks" to tasks.size, "locked" to pkgs.size),
-                )
-                showOnMain(app, targetDisplay, tasks, pkgs, favs, quickScores, volOn, playing)
-            }
-            // Load installed apps and weekly usage stats asynchronously so opening has zero added latency.
-            val apps = LauncherApps.load(app)
-            val freshScores = LauncherUsage.scores(app, refreshSystem = true)
-            main.post {
-                if (!openFlag || sessionSeq.get() != seq) return@post
-                installedApps = apps
-                usageScores = freshScores
-                if (searchQuery.isNotBlank()) rebuildList(keepSelection = true)
+                // Only an attached window can acquire input or receive its catalog results.
+                Bg.post {
+                    if (!AynActions.acquireFocusLockOverride(app, targetDisplay) { shownSessionSeq == seq }) return@post
+                    val apps = LauncherApps.load(app)
+                    val freshScores = LauncherUsage.scores(app, refreshSystem = true)
+                    main.post {
+                        if (shownSessionSeq != seq) return@post
+                        installedApps = apps
+                        usageScores = freshScores
+                        if (searchQuery.isNotBlank()) rebuildList(keepSelection = true)
+                    }
+                }
             }
         }
     }
 
     fun dismiss(releaseInput: Boolean = true) {
-        val wasOpen = openFlag
-        val wasIme = imeActive
-        sessionSeq.incrementAndGet()
-        openFlag = false
-        imeActive = false
-        if (wasOpen) {
-            DiagLog.log(
-                "recents",
-                DiagDomain.STATE,
-                "dismiss",
-                mapOf("disp" to overlayDisplay, "wasIme" to wasIme, "releaseInput" to releaseInput),
-            )
+        synchronized(sessionLock) {
+            val wasOpen = openFlag
+            val wasIme = imeActive
+            sessionSeq.incrementAndGet()
+            pendingSessionSeq = null
+            suppressedDisplay = null
+            shownSessionSeq = 0L
+            openFlag = false
+            imeActive = false
+            if (wasOpen) {
+                DiagLog.log(
+                    "recents",
+                    DiagDomain.STATE,
+                    "dismiss",
+                    mapOf("disp" to overlayDisplay, "wasIme" to wasIme, "releaseInput" to releaseInput),
+                )
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                removeOnMain()
+            } else {
+                main.post { if (shownSessionSeq == 0L) removeOnMain() }
+            }
+            if (releaseInput) releaseFocusWhenHidden(lastAppCtx)
         }
-        val app = lastAppCtx
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            removeOnMain()
-        } else {
-            main.post { removeOnMain() }
-        }
-        if (releaseInput && app != null) {
-            Bg.post { AynActions.releaseFocusLockOverride(app) }
-        }
+    }
+
+    private fun releaseFocusWhenHidden(app: Context?) {
+        if (app != null) Bg.post { AynActions.releaseFocusLockOverride(app) { shownSessionSeq == 0L } }
     }
 
     fun refreshIfOpen(ctx: Context) {
@@ -317,22 +386,20 @@ object RecentsOverlay {
         if (openFlag) dismiss()
     }
 
-    fun onBack(ctx: Context) {
-        if (!openFlag) return
+    internal fun onBack(seq: Long) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            handleBackOnMain()
+            if (shownSessionSeq == seq) handleBackOnMain(seq)
         } else {
-            main.post { handleBackOnMain() }
+            main.post { if (shownSessionSeq == seq) handleBackOnMain(seq) }
         }
     }
 
-    fun stepSelectedVolume(ctx: Context, deltaSteps: Int) {
-        if (!openFlag || !appVolumeOn) return
-        val app = ctx.applicationContext
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            stepSelectedVolumeOnMain(app, deltaSteps)
-        } else {
-            main.post { if (openFlag && appVolumeOn) stepSelectedVolumeOnMain(app, deltaSteps) }
+    internal fun selectedVolumeStep(ctx: Context, seq: Long, delta: Int): (() -> Boolean)? {
+        val pkg = shownItems.getOrNull(selectedIndex)?.pkg ?: return null
+        return {
+            val current = shownSessionSeq == seq && appVolumeOn && shownItems.getOrNull(selectedIndex)?.pkg == pkg
+            if (current) stepSelectedVolumeOnMain(ctx, delta)
+            current
         }
     }
 
@@ -348,18 +415,22 @@ object RecentsOverlay {
         return used
     }
 
-    fun onKeyUp(code: Int) {
-        main.post {
-            if (code == keyRepeatCode) stopKeyRepeat()
-            if (code == volRepeatCode) stopVolRepeat()
-            if (code == KeyEvent.KEYCODE_BUTTON_L2) l2DigitalDown = false
-            if (code == KeyEvent.KEYCODE_BUTTON_R2) r2DigitalDown = false
+    internal fun stopReplacedKeyRepeat(key: RecentsKeyPresses.Key, seq: Long) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            if (shownSessionSeq == seq) stopKeyRepeatsFor(key)
+        } else {
+            main.post { if (shownSessionSeq == seq) stopKeyRepeatsFor(key) }
         }
     }
 
-    fun onKeyEvent(ctx: Context, e: KeyEvent): Boolean {
-        if (!openFlag) return false
-        val code = e.keyCode
+    private fun stopKeyRepeatsFor(key: RecentsKeyPresses.Key) {
+        if (key == keyRepeatKey) stopKeyRepeat()
+        if (key == volRepeatKey) stopVolRepeat()
+    }
+
+    internal fun onKeyEvent(ctx: Context, e: KeyEvent, key: RecentsKeyPresses.Key, seq: Long): Boolean {
+        if (shownSessionSeq != seq) return false
+        val code = key.keyCode
         val imeOn = imeActive
         val isCtrlClear = e.isCtrlPressed && (code == KeyEvent.KEYCODE_U || code == KeyEvent.KEYCODE_W)
         val isDirectText = !imeOn && (
@@ -367,16 +438,20 @@ object RecentsOverlay {
                 code == KeyEvent.KEYCODE_FORWARD_DEL ||
                 isPrintableKey(e)
             )
-        if (!isHandledKey(code, imeOn) && !isCtrlClear && !isDirectText) return false
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 &&
+            !isHandledKey(code, imeOn) && !isCtrlClear && !isDirectText
+        ) return false
 
         val app = ctx.applicationContext
         val action = e.action
         val repeat = e.repeatCount
         val unicode = if (isDirectText && isPrintableKey(e)) e.unicodeChar else 0
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            handleKeyEventOnMain(app, code, action, repeat, unicode, isCtrlClear, isDirectText)
+            handleKeyEventOnMain(app, key, action, repeat, unicode, isCtrlClear, isDirectText)
         } else {
-            main.post { handleKeyEventOnMain(app, code, action, repeat, unicode, isCtrlClear, isDirectText) }
+            main.post {
+                if (shownSessionSeq == seq) handleKeyEventOnMain(app, key, action, repeat, unicode, isCtrlClear, isDirectText)
+            }
         }
         return true
     }
@@ -421,16 +496,16 @@ object RecentsOverlay {
 
     private fun handleKeyEventOnMain(
         ctx: Context,
-        code: Int,
+        key: RecentsKeyPresses.Key,
         action: Int,
         repeatCount: Int,
         unicode: Int,
         isCtrlClear: Boolean,
         isDirectText: Boolean,
     ) {
+        val code = key.keyCode
         if (action == KeyEvent.ACTION_UP) {
-            if (code == keyRepeatCode) stopKeyRepeat()
-            if (code == volRepeatCode) stopVolRepeat()
+            stopKeyRepeatsFor(key)
             if (code == KeyEvent.KEYCODE_BUTTON_L2) l2DigitalDown = false
             if (code == KeyEvent.KEYCODE_BUTTON_R2) r2DigitalDown = false
             return
@@ -455,7 +530,7 @@ object RecentsOverlay {
             return
         }
         if (repeatCount > 0) return
-        handleKeyDownOnMain(ctx, code)
+        handleKeyDownOnMain(ctx, key)
     }
 
     private fun onMotionEventOnMain(ctx: Context, e: MotionEvent): Boolean {
@@ -477,7 +552,6 @@ object RecentsOverlay {
             when (newDir) {
                 NavDir.UP -> if (modVol) {
                     backModifierConsumed = true
-                    stepSelectedVolumeOnMain(ctx, 1)
                     startMotionVolRepeat(ctx, NavDir.UP, 1)
                 } else {
                     moveSelection(-1, wrap = true, instantScroll = false)
@@ -485,7 +559,6 @@ object RecentsOverlay {
                 }
                 NavDir.DOWN -> if (modVol) {
                     backModifierConsumed = true
-                    stepSelectedVolumeOnMain(ctx, -1)
                     startMotionVolRepeat(ctx, NavDir.DOWN, -1)
                 } else {
                     moveSelection(1, wrap = true, instantScroll = false)
@@ -555,7 +628,8 @@ object RecentsOverlay {
         return NavDir.NONE
     }
 
-    private fun handleKeyDownOnMain(ctx: Context, code: Int) {
+    private fun handleKeyDownOnMain(ctx: Context, key: RecentsKeyPresses.Key) {
+        val code = key.keyCode
         val wasPending = clearConfirmPending
         if (code != KeyEvent.KEYCODE_BUTTON_R2 && code != KeyEvent.KEYCODE_BUTTON_THUMBR) {
             cancelClearConfirm()
@@ -563,11 +637,11 @@ object RecentsOverlay {
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> {
                 moveSelection(-1, wrap = true, instantScroll = false)
-                startKeyRepeat(code, -1)
+                startKeyRepeat(key, -1)
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 moveSelection(1, wrap = true, instantScroll = false)
-                startKeyRepeat(code, 1)
+                startKeyRepeat(key, 1)
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1 -> stepTab(-1)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1 -> stepTab(1)
@@ -601,7 +675,7 @@ object RecentsOverlay {
                 if (appVolumeOn && shownItems.isNotEmpty()) {
                     val delta = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
                     stepSelectedVolumeOnMain(ctx, delta)
-                    startVolRepeat(ctx, code, delta)
+                    startVolRepeat(ctx, key, delta)
                 }
             }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
@@ -610,7 +684,7 @@ object RecentsOverlay {
         }
     }
 
-    private fun handleBackOnMain() {
+    private fun handleBackOnMain(owner: Long? = null) {
         val outcome = RecentsState.resolveBack(clearConfirmPending, imeActive, searchQuery.isNotEmpty())
         DiagLog.log(
             "recents",
@@ -627,7 +701,7 @@ object RecentsOverlay {
             RecentsBackOutcome.CANCEL_CLEAR_CONFIRM -> cancelClearConfirm()
             RecentsBackOutcome.EXIT_IME -> closeImeOnMain()
             RecentsBackOutcome.CLEAR_QUERY -> clearQueryOnMain()
-            RecentsBackOutcome.DISMISS -> dismiss()
+            RecentsBackOutcome.DISMISS -> if (owner == null) dismiss() else cancelBackSession(owner)
         }
     }
 
@@ -788,12 +862,12 @@ object RecentsOverlay {
         }
     }
 
-    private fun startKeyRepeat(code: Int, delta: Int) {
+    private fun startKeyRepeat(key: RecentsKeyPresses.Key, delta: Int) {
         stopKeyRepeat()
-        keyRepeatCode = code
+        keyRepeatKey = key
         val r = object : Runnable {
             override fun run() {
-                if (!openFlag || keyRepeatCode != code) return stopKeyRepeat()
+                if (!openFlag || keyRepeatKey != key) return stopKeyRepeat()
                 moveSelection(delta, wrap = false, instantScroll = true)
                 main.postDelayed(this, REPEAT_MS)
             }
@@ -805,15 +879,15 @@ object RecentsOverlay {
     private fun stopKeyRepeat() {
         keyRepeatTask?.let { main.removeCallbacks(it) }
         keyRepeatTask = null
-        keyRepeatCode = 0
+        keyRepeatKey = null
     }
 
-    private fun startVolRepeat(ctx: Context, code: Int, delta: Int) {
+    private fun startVolRepeat(ctx: Context, key: RecentsKeyPresses.Key, delta: Int) {
         stopVolRepeat()
-        volRepeatCode = code
+        volRepeatKey = key
         val r = object : Runnable {
             override fun run() {
-                if (!openFlag || volRepeatCode != code) return stopVolRepeat()
+                if (!openFlag || volRepeatKey != key) return stopVolRepeat()
                 stepSelectedVolumeOnMain(ctx, delta)
                 main.postDelayed(this, 110L)
             }
@@ -825,7 +899,7 @@ object RecentsOverlay {
     private fun stopVolRepeat() {
         volRepeatTask?.let { main.removeCallbacks(it) }
         volRepeatTask = null
-        volRepeatCode = 0
+        volRepeatKey = null
     }
 
     private fun stepSelectedVolumeOnMain(ctx: Context, deltaSteps: Int) {
@@ -878,10 +952,11 @@ object RecentsOverlay {
 
     private fun startMotionVolRepeat(ctx: Context, dir: NavDir, delta: Int) {
         stopMotionRepeat()
+        val step = selectedVolumeStep(ctx, shownSessionSeq, delta) ?: return
+        if (!step()) return
         val r = object : Runnable {
             override fun run() {
-                if (!openFlag || motionDir != dir || !backModifierHeld) return stopMotionRepeat()
-                stepSelectedVolumeOnMain(ctx, delta)
+                if (motionDir != dir || !backModifierHeld || !step()) return stopMotionRepeat()
                 main.postDelayed(this, 110L)
             }
         }
@@ -954,28 +1029,22 @@ object RecentsOverlay {
         scores: Map<String, Double>,
         volOn: Boolean,
         playing: Set<String>,
-    ) {
+    ): Boolean {
+        shownSessionSeq = 0L
         removeOnMain()
 
         val a11y = Feedback.a11y
         val base = a11y ?: app.takeIf { Rotation.canOverlay(it) }
         if (base == null) {
-            openFlag = false
-            Bg.post { AynActions.releaseFocusLockOverride(app) }
             Log.w(TAG, "cannot show recents overlay: neither a11y service nor overlay permission")
-            return
+            return false
         }
         val type = if (a11y != null) {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         } else {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         }
-        val d = app.getSystemService(DisplayManager::class.java).getDisplay(displayId)
-        if (d == null) {
-            openFlag = false
-            Bg.post { AynActions.releaseFocusLockOverride(app) }
-            return
-        }
+        val d = app.getSystemService(DisplayManager::class.java).getDisplay(displayId) ?: return false
         val rawWctx = base.createDisplayContext(d).createWindowContext(type, null)
         val wctx = PmdDisplayScale.wrapContext(rawWctx)
         val dm = wctx.resources.displayMetrics
@@ -1006,8 +1075,22 @@ object RecentsOverlay {
         r2LastFireAt = 0L
 
         val scrim = object : FrameLayout(wctx) {
+            private val presses = RecentsKeyPresses(::stopReplacedKeyRepeat)
+
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                if (onKeyEvent(app, event)) return true
+                val key = RecentsKeyPresses.Key(event.deviceId, event.keyCode, event.scanCode)
+                val owner = presses.followUp(key, event.action, event.repeatCount)
+                if (owner != null) {
+                    onKeyEvent(app, event, key, owner)
+                    return true
+                }
+                val seq = attachedSession()
+                if (seq != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                    onKeyEvent(app, event, key, seq)
+                ) {
+                    presses.record(key, seq)
+                    return true
+                }
                 return super.dispatchKeyEvent(event)
             }
 
@@ -1456,7 +1539,7 @@ object RecentsOverlay {
         }
 
         val manager = rawWctx.getSystemService(WindowManager::class.java)
-        runCatching {
+        return runCatching {
             manager.addView(scrim, lp)
             wm = manager
             rootView = scrim
@@ -1476,18 +1559,12 @@ object RecentsOverlay {
             actionDockScroll = dockScroll
             actionDockRow = dockRow
             footerBarView = footerBar
-            openFlag = true
             if (volOn) AppVolumeController.addListener(audioListener)
             updateSearchStyle()
             rebuildList(keepSelection = false, useInitialSelection = true)
             scrim.requestFocus()
             buzz(app, true)
-        }.onFailure {
-            openFlag = false
-            imeActive = false
-            Bg.post { AynActions.releaseFocusLockOverride(app) }
-            Log.w(TAG, "failed to add recents overlay", it)
-        }
+        }.onFailure { Log.w(TAG, "failed to add recents overlay", it) }.isSuccess
     }
 
     private fun removeOnMain() {

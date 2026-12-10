@@ -3,7 +3,7 @@ package dev.popcat19.thorutil.trackpad
 import kotlin.math.abs
 
 internal enum class TrackpadButton(val command: String) {
-    PRIMARY("click"), SECONDARY("right"), TERTIARY("middle"),
+    PRIMARY("click"), SECONDARY("right"), TERTIARY("middle"), BACK("back"), FORWARD("forward"),
 }
 
 internal class TrackpadTap(private val slop: Float, private val tapMs: Long = 220L) {

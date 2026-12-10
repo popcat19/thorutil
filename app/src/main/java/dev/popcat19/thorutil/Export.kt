@@ -70,6 +70,7 @@ object Export {
         "ayn_home_skip_bdsa" to Section.AYN,
         "ayn_screen_lock" to Section.AYN,
         "ayn_scoped_shoulders" to Section.AYN,
+        Prefs.AYN_TRACKPAD_SHORTCUT to Section.AYN,
         "recents_overlay" to Section.RECENTS,
         "recents_locked_pkgs" to Section.RECENTS,
         "launcher_home" to Section.LAUNCHER,
@@ -139,6 +140,7 @@ object Export {
     internal fun stage(entries: Sequence<Pair<String, Any>>, selected: Set<Section>): Import = Import(buildMap {
         for ((k, v) in entries) {
             if (section(k) !in selected) continue
+            if (k == Prefs.AYN_TRACKPAD_SHORTCUT) require(v is Boolean) { "Trackpad shortcut must be a Boolean" }
             when {
                 k in floats && v is Number -> put(k, v.toFloat())
                 v is Boolean || v is Int || v is String -> put(k, v)

@@ -61,10 +61,5 @@ internal class AbsoluteAimView(
         return true
     }
 
-    fun setGuideAlpha(alpha: Int) {
-        guide.alpha = alpha
-        invalidate()
-    }
-
     fun cancelGesture() = contact.cancel()
 }

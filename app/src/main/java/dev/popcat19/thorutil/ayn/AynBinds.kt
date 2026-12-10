@@ -15,6 +15,7 @@ enum class AynAction(val label: String) {
     RECENTS_TOGGLE("Recents toggle"),
     SCREEN_LOCK("Lock screen"),
     MOUSE("Mouse mode"),
+    TRACKPAD_TOGGLE("Toggle Trackpad"),
     BRIGHTNESS_UP("Brightness up (both)"),
     BRIGHTNESS_DOWN("Brightness down (both)"),
 }
@@ -43,24 +44,39 @@ object AynBinds {
         KeyEvent.KEYCODE_BUTTON_R1 to AynActions.BOTTOM,
     )
 
-    fun aynBinds(ctx: Context): Map<Int, AynAction> {
+    fun aynBinds(ctx: Context): Map<Int, AynAction> = aynBinds(
+        focusCombos = Prefs.aynFocusCombos(ctx),
+        swapWindows = !Prefs.aynScopedShoulders(ctx) &&
+            (!Prefs.aynBackGestures(ctx) || (Prefs.appVolumeEnabled(ctx) && Prefs.appVolumeBackVol(ctx))),
+        recents = !Prefs.aynHomeDoubleRecents(ctx),
+        screenLock = Prefs.aynScreenLock(ctx),
+        trackpadShortcut = Prefs.aynTrackpadShortcut(ctx),
+    )
+
+    internal fun aynBinds(
+        focusCombos: Boolean,
+        swapWindows: Boolean,
+        recents: Boolean,
+        screenLock: Boolean,
+        trackpadShortcut: Boolean,
+    ): Map<Int, AynAction> {
         val m = LinkedHashMap<Int, AynAction>()
-        if (Prefs.aynFocusCombos(ctx)) {
+        if (focusCombos) {
             m[KeyEvent.KEYCODE_BUTTON_L1] = AynAction.FOCUS_TOP
             m[KeyEvent.KEYCODE_BUTTON_R1] = AynAction.FOCUS_BOTTOM
             m[KeyEvent.KEYCODE_BUTTON_SELECT] = AynAction.FOCUS_SWAP
         }
-        val backHoldActive = Prefs.aynBackGestures(ctx) &&
-            !Prefs.aynScopedShoulders(ctx) &&
-            !(Prefs.appVolumeEnabled(ctx) && Prefs.appVolumeBackVol(ctx))
-        if (!backHoldActive && !Prefs.aynScopedShoulders(ctx)) {
+        if (swapWindows) {
             m[KeyEvent.KEYCODE_BUTTON_START] = AynAction.SWAP_WINDOWS
         }
-        if (!Prefs.aynHomeDoubleRecents(ctx)) {
+        if (recents) {
             m[KeyEvent.KEYCODE_BUTTON_B] = AynAction.RECENTS_TOGGLE
         }
-        if (Prefs.aynScreenLock(ctx)) {
+        if (screenLock) {
             m[KeyEvent.KEYCODE_BUTTON_Y] = AynAction.SCREEN_LOCK
+        }
+        if (trackpadShortcut) {
+            m[KeyEvent.KEYCODE_BUTTON_A] = AynAction.TRACKPAD_TOGGLE
         }
         m[KeyEvent.KEYCODE_BUTTON_X] = AynAction.MOUSE
         m[KeyEvent.KEYCODE_VOLUME_UP] = AynAction.BRIGHTNESS_UP

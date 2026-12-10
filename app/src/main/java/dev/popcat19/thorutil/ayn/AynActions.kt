@@ -15,6 +15,7 @@ import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
 import dev.popcat19.thorutil.recents.RecentsOverlay
 import dev.popcat19.thorutil.recents.RecentsTasks
+import dev.popcat19.thorutil.trackpad.TrackpadSession
 
 // Shell-side actions. screen_focus_lock steers gamepad keys only (Odin Settings maps it
 // to persist.sys.input.dispaly for inputflinger). Touch never moves pad focus, but the
@@ -77,7 +78,8 @@ object AynActions {
         runCatching { Settings.System.getString(ctx.contentResolver, FOCUS_LOCK)?.trim() }.getOrNull()
             ?.takeIf { it == "0" || it == "1" || it == "2" } ?: "0"
 
-    fun acquireFocusLockOverride(ctx: Context, display: Int) = synchronized(screenLockMutex) {
+    internal fun acquireFocusLockOverride(ctx: Context, display: Int, isCurrent: () -> Boolean): Boolean = synchronized(screenLockMutex) {
+        if (!isCurrent()) return@synchronized false
         Daemon.setSuspended(Daemon.SuspendReason.RECENTS, true)
         val want = if (display == BOTTOM) "2" else "1"
         val cur = odinFocusLockRaw(ctx)
@@ -90,15 +92,18 @@ object AynActions {
             Priv.sh("settings put system $FOCUS_LOCK $want")
         }
         Log.i(TAG, "recents focus override -> ${name(display)} (cur=$cur, saved=$preOverrideFocusLock)")
+        if (isCurrent()) return@synchronized true
+        releaseFocusLockOverrideLocked(ctx)
+        false
     }
 
-    fun releaseFocusLockOverride(ctx: Context) = synchronized(screenLockMutex) {
-        releaseFocusLockOverrideLocked(ctx)
+    internal fun releaseFocusLockOverride(ctx: Context, isCurrent: () -> Boolean = { true }) = synchronized(screenLockMutex) {
+        if (isCurrent()) releaseFocusLockOverrideLocked(ctx)
     }
 
     private fun releaseFocusLockOverrideLocked(ctx: Context) {
-        Daemon.setSuspended(Daemon.SuspendReason.RECENTS, false)
         if (!focusOverrideActive) return
+        Daemon.setSuspended(Daemon.SuspendReason.RECENTS, false)
         val restore = preOverrideFocusLock
         val applied = appliedFocusOverride
         focusOverrideActive = false
@@ -122,11 +127,8 @@ object AynActions {
     }
 
     fun toggleScreenLock(ctx: Context) = synchronized(screenLockMutex) {
-        if (RecentsOverlay.isOpen()) {
-            RecentsOverlay.dismiss(releaseInput = false)
-            releaseFocusLockOverrideLocked(ctx)
-            Daemon.setSuspended(Daemon.SuspendReason.RECENTS, false)
-        }
+        if (RecentsOverlay.isOpen()) RecentsOverlay.dismiss(releaseInput = false)
+        releaseFocusLockOverrideLocked(ctx)
         if (lockedDisplay != null) {
             unlockLocked(ctx, notify = true)
             return@synchronized
@@ -149,11 +151,8 @@ object AynActions {
     }
 
     fun unlock(ctx: Context, notify: Boolean = false) = synchronized(screenLockMutex) {
-        if (RecentsOverlay.isOpen()) {
-            RecentsOverlay.dismiss(releaseInput = false)
-            releaseFocusLockOverrideLocked(ctx)
-            Daemon.setSuspended(Daemon.SuspendReason.RECENTS, false)
-        }
+        if (RecentsOverlay.isOpen()) RecentsOverlay.dismiss(releaseInput = false)
+        releaseFocusLockOverrideLocked(ctx)
         unlockLocked(ctx, notify)
     }
 
@@ -275,6 +274,7 @@ object AynActions {
                 }
             }
             AynAction.SCREEN_LOCK -> toggleScreenLock(ctx)
+            AynAction.TRACKPAD_TOGGLE -> TrackpadSession.toggleFromShortcut(ctx)
             AynAction.MOUSE -> {
                 dismissRecentsForAction(ctx)
                 Daemon.toggle()

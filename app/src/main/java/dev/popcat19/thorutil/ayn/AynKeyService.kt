@@ -41,27 +41,35 @@ class AynKeyService : AccessibilityService() {
     private var backHeld = false
     private var backCombo = false
     private var backTapPending = false
-    private var backSwallowedByRecents = false
-    private var backRecentsDeferredClose = false
+    private val backPress = PadBackPress()
+    private val backVolumePresses = HashSet<RecentsKeyPresses.Key>()
     private val swallowed = HashSet<Int>()
+    private val recentsPresses = RecentsKeyPresses { key, seq -> RecentsOverlay.stopReplacedKeyRepeat(key, seq) }
+    private val trackpadShortcutPresses = TrackpadShortcutPresses()
     private var heldAt = 0L
     private var homeAt = 0L
     private var backAt = 0L
     private val pendingBrightness = AtomicInteger(0)
     private val brightnessBusy = AtomicBoolean(false)
-    private val pendingAppVol = AtomicInteger(0)
     private val appVolBusy = AtomicBoolean(false)
-    private val appVolRepeatFlag = AtomicBoolean(false)
     private val main = Handler(Looper.getMainLooper())
     private val deviceFlags = SparseIntArray()
     private val inputListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(id: Int) = deviceFlags.delete(id)
-        override fun onInputDeviceRemoved(id: Int) = deviceFlags.delete(id)
+        override fun onInputDeviceRemoved(id: Int) {
+            deviceFlags.delete(id)
+            trackpadShortcutPresses.removeDevice(id)
+            recentsPresses.removeDevice(id)
+            backVolumePresses.removeAll { it.deviceId == id }
+            backPress.removeDevice(id)
+            if (backPress.key?.deviceId == id) clearBackPress()
+            if (backVolRepeatKey?.deviceId == id) stopBackVolRepeat()
+        }
         override fun onInputDeviceChanged(id: Int) = deviceFlags.delete(id)
     }
     private var repeatCode = 0
     private var repeatTask: Runnable? = null
-    private var backVolRepeatCode = 0
+    private var backVolRepeatKey: RecentsKeyPresses.Key? = null
     private var backVolRepeatTask: Runnable? = null
 
     private val brightnessDrain: Runnable = object : Runnable {
@@ -87,33 +95,6 @@ class AynKeyService : AccessibilityService() {
         pendingBrightness.addAndGet(if (action == AynAction.BRIGHTNESS_UP) 1 else -1)
         if (brightnessBusy.compareAndSet(false, true)) {
             worker.post(brightnessDrain)
-        }
-    }
-
-    private val appVolDrain: Runnable = object : Runnable {
-        override fun run() {
-            try {
-                while (true) {
-                    val delta = pendingAppVol.getAndSet(0)
-                    if (delta == 0) break
-                    val rep = appVolRepeatFlag.getAndSet(false)
-                    AppVolumeController.stepFocusedApp(applicationContext, delta, fromRepeat = rep)
-                }
-            } finally {
-                appVolBusy.set(false)
-                if (pendingAppVol.get() != 0 && appVolBusy.compareAndSet(false, true)) {
-                    worker.post(this)
-                }
-            }
-        }
-    }
-
-    private fun queueAppVol(delta: Int, fromRepeat: Boolean = false) {
-        if (fromRepeat && (appVolBusy.get() || pendingAppVol.get() != 0)) return
-        if (fromRepeat) appVolRepeatFlag.set(true)
-        pendingAppVol.addAndGet(delta)
-        if (appVolBusy.compareAndSet(false, true)) {
-            worker.post(appVolDrain)
         }
     }
 
@@ -190,22 +171,35 @@ class AynKeyService : AccessibilityService() {
         repeatCode = 0
     }
 
-    private fun dispatchAppVol(delta: Int, fromRepeat: Boolean) {
-        if (RecentsOverlay.isOpen()) {
-            RecentsOverlay.stepSelectedVolume(applicationContext, delta)
-        } else {
-            queueAppVol(delta, fromRepeat = fromRepeat)
-        }
-    }
-
-    private fun startBackVolRepeat(code: Int, delta: Int) {
+    private fun startBackVolRepeat(key: RecentsKeyPresses.Key, delta: Int) {
         stopBackVolRepeat()
-        backVolRepeatCode = code
+        val ctx = applicationContext
+        val session = RecentsOverlay.attachedSession()
+        val repeatStep: () -> Boolean
+        if (session != null) {
+            repeatStep = RecentsOverlay.selectedVolumeStep(ctx, session, delta) ?: return
+            if (!repeatStep()) return
+        } else {
+            val step = AppVolumeController.focusedVolumeStep(ctx, delta)
+            worker.post { step() }
+            repeatStep = {
+                if (appVolBusy.compareAndSet(false, true)) {
+                    worker.post {
+                        try {
+                            step()
+                        } finally {
+                            appVolBusy.set(false)
+                        }
+                    }
+                }
+                true
+            }
+        }
+        backVolRepeatKey = key
         val task = object : Runnable {
             override fun run() {
-                if (!backHeld) return stopBackVolRepeat()
+                if (!backHeld || !repeatStep()) return stopBackVolRepeat()
                 backAt = android.os.SystemClock.uptimeMillis()
-                dispatchAppVol(delta, fromRepeat = true)
                 main.postDelayed(this, APP_VOL_REPEAT_MS)
             }
         }
@@ -216,7 +210,7 @@ class AynKeyService : AccessibilityService() {
     private fun stopBackVolRepeat() {
         backVolRepeatTask?.let { main.removeCallbacks(it) }
         backVolRepeatTask = null
-        backVolRepeatCode = 0
+        backVolRepeatKey = null
     }
 
     override fun onCreate() {
@@ -247,13 +241,9 @@ class AynKeyService : AccessibilityService() {
         main.removeCallbacks(backScopeSingleRun)
         pendingScopeCode = 0
         pendingBackScopeCode = 0
-        backSwallowedByRecents = false
-        backRecentsDeferredClose = false
-        RecentsOverlay.setBackModifierHeld(false)
+        clearBackPress()
         stopRepeat()
-        stopBackVolRepeat()
         pendingBrightness.set(0)
-        pendingAppVol.set(0)
         RecentsOverlay.dismiss()
         Rotation.removeA11y()
         if (AynActions.lockedDisplay() != null) {
@@ -266,8 +256,8 @@ class AynKeyService : AccessibilityService() {
     }
 
     // A modifier UP can be lost when the mouse daemon grabs the pad mid-hold, leaving AYN/Home/Back
-    // stuck and hijacking Vol and shoulders. Expire modifiers idle past their window; a late UP
-    // is then treated as a combo release so it fires nothing.
+    // stuck and hijacking Vol and shoulders. Expire modifiers idle past their window, while
+    // allowing a late Back UP to cancel the Recents request it originally belonged to.
     private fun expireStale(now: Long) {
         if (held && now - heldAt > AYN_STALE_MS) {
             held = false
@@ -278,19 +268,18 @@ class AynKeyService : AccessibilityService() {
             homeHeld = false
             homeCombo = true
         }
-        if (backHeld && now - backAt > MOD_STALE_MS) {
-            backHeld = false
-            backCombo = true
-            backSwallowedByRecents = false
-            backRecentsDeferredClose = false
-            RecentsOverlay.setBackModifierHeld(false)
-            main.removeCallbacks(backHoldRun)
-            stopBackVolRepeat()
-        } else if (backSwallowedByRecents && !RecentsOverlay.isOpen() && now - backAt > MOD_STALE_MS) {
-            backSwallowedByRecents = false
-            backRecentsDeferredClose = false
-            RecentsOverlay.setBackModifierHeld(false)
-        }
+        if (backPress.expire(now - backAt > MOD_STALE_MS, RecentsOverlay::hasBackSession)) clearBackPress()
+    }
+
+    private fun backVolumeEnabled() = Prefs.appVolumeEnabled(applicationContext) && Prefs.appVolumeBackVol(applicationContext)
+
+    private fun clearBackPress() {
+        backPress.clear()
+        backHeld = false
+        backCombo = true
+        main.removeCallbacks(backHoldRun)
+        stopBackVolRepeat()
+        RecentsOverlay.setBackModifierHeld(false)
     }
 
     private fun logVolKey(e: KeyEvent, route: String) {
@@ -361,84 +350,69 @@ class AynKeyService : AccessibilityService() {
             }
             return true
         }
+        val recentsKey = RecentsKeyPresses.Key(e.deviceId, e.keyCode, e.scanCode)
+        val freshDown = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0
+        val recentsOwner = recentsPresses.followUp(recentsKey, e.action, e.repeatCount)
+        val recentsSession = RecentsOverlay.attachedSession()
         if (isPadBack(e)) {
-            val backVolOn = Prefs.appVolumeEnabled(applicationContext) && Prefs.appVolumeBackVol(applicationContext)
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && RecentsOverlay.isOpen()) {
-                stopBackVolRepeat()
-                main.removeCallbacks(backSingleRun)
-                main.removeCallbacks(backHoldRun)
-                backTapPending = false
-                backSwallowedByRecents = true
-                if (backVolOn) {
-                    // Defer Recents close until Back UP so Back + Vol / Back + D-pad/stick Up/Down
-                    // can adjust the highlighted app's volume without dismissing Recents.
-                    backHeld = true
-                    backAt = now
-                    backCombo = false
-                    backRecentsDeferredClose = true
-                    RecentsOverlay.setBackModifierHeld(true)
-                } else {
-                    backHeld = false
-                    backCombo = true
-                    backRecentsDeferredClose = false
-                    RecentsOverlay.setBackModifierHeld(false)
-                    RecentsOverlay.onBack(applicationContext)
+            if (freshDown) {
+                if (backPress.key == recentsKey) clearBackPress()
+                val overlay = RecentsOverlay.backSession()
+                if (!backPress.start(recentsKey, overlay)) return true
+                backAt = now
+                if (overlay != null) {
+                    main.removeCallbacks(backSingleRun)
+                    backTapPending = false
                 }
-                return true
-            }
-            if (backSwallowedByRecents) {
-                if (e.action == KeyEvent.ACTION_UP) {
-                    val usedInOverlay = RecentsOverlay.consumeBackModifierUsed()
-                    val shouldClose = backRecentsDeferredClose && !backCombo && !usedInOverlay && RecentsOverlay.isOpen()
-                    backSwallowedByRecents = false
-                    backRecentsDeferredClose = false
-                    backHeld = false
-                    stopBackVolRepeat()
-                    if (shouldClose) RecentsOverlay.onBack(applicationContext)
-                    return true
-                }
-                if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && !RecentsOverlay.isOpen()) {
-                    // Self-heal if Back UP was lost while Recents closed externally.
-                    backSwallowedByRecents = false
-                    backRecentsDeferredClose = false
-                    RecentsOverlay.setBackModifierHeld(false)
-                } else {
-                    return true
-                }
-            }
-            val gest = Prefs.aynBackGestures(applicationContext)
-            when (e.action) {
-                KeyEvent.ACTION_DOWN -> if (e.repeatCount == 0) {
-                    backHeld = true
-                    backAt = now
-                    if (gest && backTapPending) {
+                if (backPress.pendingRequest != null) return true
+                backHeld = true
+                backCombo = false
+                if (overlay != null) {
+                    if (!backVolumeEnabled()) {
+                        backHeld = false
+                        backCombo = true
+                        RecentsOverlay.onBack(overlay.seq)
+                    } else {
+                        RecentsOverlay.setBackModifierHeld(true)
+                    }
+                } else if (Prefs.aynBackGestures(applicationContext)) {
+                    if (backTapPending) {
                         main.removeCallbacks(backSingleRun)
-                        main.removeCallbacks(backHoldRun)
                         backTapPending = false
                         backCombo = true
                         worker.post { AynActions.run(applicationContext, AynAction.PREV_APP) }
-                    } else {
-                        backCombo = false
-                        // Only arm Back-hold Swap when no Back+Vol modifier combo is active (or hold is still valid if pressed past HOLD_MS).
-                        if (gest && !(Prefs.appVolumeEnabled(applicationContext) && Prefs.appVolumeBackVol(applicationContext))) {
-                            main.removeCallbacks(backHoldRun)
-                            main.postDelayed(backHoldRun, HOLD_MS)
-                        }
+                    } else if (!backVolumeEnabled()) {
+                        main.postDelayed(backHoldRun, HOLD_MS)
                     }
                 }
-                KeyEvent.ACTION_UP -> {
-                    backHeld = false
-                    stopBackVolRepeat()
-                    main.removeCallbacks(backHoldRun)
-                    flushPendingBackScope()
-                    if (!backCombo) {
-                        if (gest) {
+            } else if (e.action == KeyEvent.ACTION_UP) {
+                val expiredRequest = backPress.takeExpiredRequest(recentsKey)
+                if (expiredRequest != null) {
+                    if (!e.isCanceled) RecentsOverlay.cancelBackSession(expiredRequest)
+                    return true
+                }
+                if (backPress.key != recentsKey) return true
+                val overlay = backPress.overlay
+                val pendingRequest = backPress.pendingRequest
+                if (pendingRequest != null) {
+                    clearBackPress()
+                    if (!e.isCanceled) RecentsOverlay.cancelBackSession(pendingRequest)
+                    return true
+                }
+                val usedInOverlay = overlay?.attached == true && overlay.seq == recentsSession &&
+                    RecentsOverlay.consumeBackModifierUsed()
+                val loneBack = !backCombo && !usedInOverlay && !e.isCanceled
+                clearBackPress()
+                if (overlay?.attached != true) flushPendingBackScope()
+                if (loneBack) {
+                    when {
+                        overlay != null -> RecentsOverlay.onBack(overlay.seq)
+                        Prefs.aynBackGestures(applicationContext) -> {
                             backTapPending = true
                             main.removeCallbacks(backSingleRun)
                             main.postDelayed(backSingleRun, DOUBLE_TAP_MS)
-                        } else {
-                            worker.post { AynActions.back(applicationContext) }
                         }
+                        else -> worker.post { AynActions.back(applicationContext) }
                     }
                 }
             }
@@ -446,13 +420,41 @@ class AynKeyService : AccessibilityService() {
         }
 
         val code = e.keyCode
-        if (!held && !homeHeld && !backHeld && RecentsOverlay.isOpen()) {
-            if (RecentsOverlay.onKeyEvent(applicationContext, e)) {
-                if (e.action == KeyEvent.ACTION_DOWN) swallowed.add(code)
-                else if (e.action == KeyEvent.ACTION_UP) swallowed.remove(code)
-                logVolKey(e, "recents_vol")
-                return true
+        if (code == KeyEvent.KEYCODE_BUTTON_A &&
+            trackpadShortcutPresses.consume(e.deviceId, e.action, e.repeatCount)
+        ) return true
+        if (freshDown) {
+            backVolumePresses.remove(recentsKey)
+            if (backVolRepeatKey == recentsKey) stopBackVolRepeat()
+        } else if (recentsKey in backVolumePresses) {
+            if (e.action == KeyEvent.ACTION_UP) {
+                backVolumePresses.remove(recentsKey)
+                if (backVolRepeatKey == recentsKey) stopBackVolRepeat()
             }
+            return true
+        }
+        if (backPress.consumeVolume(
+                key = recentsKey,
+                action = e.action,
+                freshDown = freshDown,
+                allowChord = !held && !homeHeld,
+                backVolumeEnabled = ::backVolumeEnabled,
+            )
+        ) {
+            if (freshDown) recentsPresses.stopReplacedRepeat(recentsKey, recentsSession)
+            return true
+        }
+        if (recentsOwner != null) {
+            RecentsOverlay.onKeyEvent(applicationContext, e, recentsKey, recentsOwner)
+            logVolKey(e, "recents_vol")
+            return true
+        }
+        if (freshDown && !held && !homeHeld && !backHeld && recentsSession != null &&
+            RecentsOverlay.onKeyEvent(applicationContext, e, recentsKey, recentsSession)
+        ) {
+            recentsPresses.record(recentsKey, recentsSession)
+            logVolKey(e, "recents_vol")
+            return true
         }
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && homeHeld) {
             val scoped = Prefs.aynScopedShoulders(applicationContext)
@@ -494,8 +496,7 @@ class AynKeyService : AccessibilityService() {
             }
             if (!held &&
                 volDelta != 0 &&
-                Prefs.appVolumeEnabled(applicationContext) &&
-                Prefs.appVolumeBackVol(applicationContext)
+                backVolumeEnabled()
             ) {
                 main.removeCallbacks(backHoldRun)
                 main.removeCallbacks(backSingleRun)
@@ -504,9 +505,9 @@ class AynKeyService : AccessibilityService() {
                 backTapPending = false
                 backCombo = true
                 backAt = now
-                swallowed.add(code)
-                dispatchAppVol(volDelta, fromRepeat = false)
-                startBackVolRepeat(code, volDelta)
+                backVolumePresses.add(recentsKey)
+                recentsPresses.stopReplacedRepeat(recentsKey, recentsSession)
+                startBackVolRepeat(recentsKey, volDelta)
                 logVolKey(e, "back_vol")
                 return true
             }
@@ -554,7 +555,8 @@ class AynKeyService : AccessibilityService() {
             val action = AynBinds.aynBinds(applicationContext)[code] ?: return false
             combo = true
             heldAt = now
-            swallowed.add(code)
+            if (action == AynAction.TRACKPAD_TOGGLE) trackpadShortcutPresses.record(e.deviceId)
+            else swallowed.add(code)
             if (action in REPEATING) {
                 queueBrightness(action)
                 startRepeat(code, action)
@@ -574,8 +576,6 @@ class AynKeyService : AccessibilityService() {
             if (e.action == KeyEvent.ACTION_UP) {
                 swallowed.remove(code)
                 if (code == repeatCode) stopRepeat()
-                if (code == backVolRepeatCode) stopBackVolRepeat()
-                RecentsOverlay.onKeyUp(code)
                 logVolKey(e, "swallowed_up")
             } else {
                 logVolKey(e, "swallowed_repeat")
@@ -625,5 +625,120 @@ class AynKeyService : AccessibilityService() {
         const val AYN_STALE_MS = 8000L
         const val MOD_STALE_MS = 5000L
         val REPEATING = setOf(AynAction.BRIGHTNESS_UP, AynAction.BRIGHTNESS_DOWN)
+    }
+}
+
+internal class RecentsKeyPresses(private val onReplaced: (Key, Long) -> Unit) {
+    data class Key(val deviceId: Int, val keyCode: Int, val scanCode: Int)
+
+    private val owners = mutableMapOf<Key, Long>()
+
+    fun record(key: Key, session: Long) {
+        owners[key] = session
+    }
+
+    fun removeDevice(deviceId: Int) {
+        owners.keys.removeAll { it.deviceId == deviceId }
+    }
+
+    // A captured DOWN can replace a repeat started by another event receiver.
+    fun stopReplacedRepeat(key: Key, session: Long?) {
+        if (session != null) onReplaced(key, session)
+    }
+
+    fun followUp(key: Key, action: Int, repeatCount: Int): Long? = when (action) {
+        KeyEvent.ACTION_UP -> owners.remove(key)
+        KeyEvent.ACTION_DOWN -> if (repeatCount > 0) owners[key] else {
+            stopReplacedRepeat(key, owners.remove(key))
+            null
+        }
+        else -> null
+    }
+}
+
+internal class PadBackPress {
+    var key: RecentsKeyPresses.Key? = null
+        private set
+    var overlay: RecentsOverlay.BackSession? = null
+        private set
+    val pendingRequest get() = overlay?.takeUnless { it.attached }?.seq
+    private val expiredRequests = mutableMapOf<RecentsKeyPresses.Key, RecentsOverlay.BackSession>()
+    private val consumedVolumePresses = HashSet<RecentsKeyPresses.Key>()
+
+    fun expire(modifierStale: Boolean, hasSession: (RecentsOverlay.BackSession) -> Boolean): Boolean {
+        expiredRequests.values.removeAll { !hasSession(it) }
+        val owner = key ?: return false
+        val session = overlay
+        if (session != null && !hasSession(session)) return true
+        if (!modifierStale) return false
+        if (session != null && !session.attached) expiredRequests[owner] = session
+        return true
+    }
+
+    fun takeExpiredRequest(key: RecentsKeyPresses.Key): Long? = expiredRequests.remove(key)?.seq
+
+    fun consumeVolume(
+        key: RecentsKeyPresses.Key,
+        action: Int,
+        freshDown: Boolean,
+        allowChord: Boolean,
+        backVolumeEnabled: () -> Boolean,
+    ): Boolean {
+        if (freshDown) {
+            consumedVolumePresses.remove(key)
+            if (pendingRequest == null || !allowChord) return false
+            val isVolume = when (key.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN,
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> true
+                else -> false
+            }
+            if (!isVolume || !backVolumeEnabled()) return false
+            return consumedVolumePresses.add(key)
+        }
+        // Chord follow-ups can carry the downTime of the last key pressed on the device.
+        return when (action) {
+            KeyEvent.ACTION_DOWN -> key in consumedVolumePresses
+            KeyEvent.ACTION_UP -> consumedVolumePresses.remove(key)
+            else -> false
+        }
+    }
+
+    fun removeDevice(deviceId: Int) {
+        consumedVolumePresses.removeAll { it.deviceId == deviceId }
+        expiredRequests.keys.removeAll { it.deviceId == deviceId }
+    }
+
+    fun start(key: RecentsKeyPresses.Key, overlay: RecentsOverlay.BackSession?): Boolean {
+        expiredRequests.remove(key)
+        if (this.key != null) return false
+        this.key = key
+        this.overlay = overlay
+        return true
+    }
+
+    fun clear() {
+        key = null
+        overlay = null
+    }
+}
+
+internal class TrackpadShortcutPresses {
+    private val devices = HashSet<Int>()
+
+    fun record(deviceId: Int) {
+        devices.add(deviceId)
+    }
+
+    fun removeDevice(deviceId: Int) {
+        devices.remove(deviceId)
+    }
+
+    fun consume(deviceId: Int, action: Int, repeatCount: Int): Boolean = when (action) {
+        KeyEvent.ACTION_UP -> devices.remove(deviceId)
+        KeyEvent.ACTION_DOWN -> if (repeatCount > 0) deviceId in devices else {
+            removeDevice(deviceId)
+            false
+        }
+        else -> false
     }
 }

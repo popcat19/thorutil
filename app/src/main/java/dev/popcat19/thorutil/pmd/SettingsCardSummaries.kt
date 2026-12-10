@@ -184,7 +184,12 @@ object SettingsCardSummaries {
             PmdCardSummary(
                 title = "AYN combos",
                 badges = listOf(PmdSummaryBadge(if (on) "ON" else "OFF")),
-                peek = if (on) "Service active · Recents on $recents" else "Accessibility combo service off",
+                peek = if (on) {
+                    val trackpad = if (Prefs.aynTrackpadShortcut(ctx)) " · Trackpad on AYN + A" else ""
+                    "Recents on $recents$trackpad"
+                } else {
+                    "Accessibility combo service off"
+                },
             )
         }
         SettingsCardId.MOUSE -> {
@@ -209,8 +214,8 @@ object SettingsCardSummaries {
             peek = "Left and right colors · Shared brightness",
         )
         SettingsCardId.TRACKPAD -> PmdCardSummary(
-            title = "Trackpad prototype",
-            peek = "Bottom touch · Top pointer and tap-to-click",
+            title = "Trackpad",
+            peek = "Use the bottom screen to control the top pointer",
         )
         SettingsCardId.FAN -> {
             val managed = Prefs.fanManaged(ctx)

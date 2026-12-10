@@ -66,6 +66,11 @@ object Feedback {
         val app = ctx.applicationContext
         if (hapticOn(app, t)) buzz(app, hapticFor(app, value))
         if (!toastOn(app, t)) return
+        message(app, text, display)
+    }
+
+    internal fun message(ctx: Context, text: String, display: Int) {
+        val app = ctx.applicationContext
         main.post { toast(app, text, display) }
     }
 

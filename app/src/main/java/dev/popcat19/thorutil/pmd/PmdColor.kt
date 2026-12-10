@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -129,12 +130,12 @@ object PmdColor {
         return (((deg.roundToInt()) % 360) + 360) % 360
     }
 
-    // Reads Android 12+ Material You dynamic accent hue without requiring Compose.
     fun m3SeedHue(ctx: Context): Int? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         return runCatching {
-            val primaryArgb = ctx.getColor(android.R.color.system_accent1_200)
-            argbToOklchHue(primaryArgb)
+            argbToOklchHue(ctx.getColor(android.R.color.system_accent1_200))
+        }.getOrNull() ?: runCatching {
+            argbToOklchHue(dynamicDarkColorScheme(ctx).primary.toArgb())
         }.getOrNull()
     }
 

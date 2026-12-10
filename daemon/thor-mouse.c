@@ -178,9 +178,9 @@ static void write_atomic(const char *path, const char *buf, int len) {
     }
 }
 
-static void write_state(int active) {
+static void write_state(const struct bridge *b) {
     char buf[32];
-    int len = snprintf(buf, sizeof buf, "%d %d\n", active, (int)getpid());
+    int len = snprintf(buf, sizeof buf, "%d %d %d\n", b->active, (int)getpid(), b->suspended && b->resume_active);
     write_atomic(state_path, buf, len);
 }
 
@@ -469,7 +469,7 @@ static void set_active(struct bridge *b, int on) {
         destroy(&b->pass);
     }
     b->active = on;
-    write_state(on);
+    write_state(b);
     if (!b->suspended) notify(!on ? "mouse_off" : b->bottom ? "mouse_on_bottom" : "mouse_on");
     fprintf(stderr, "mouse mode %s\n", on ? "on" : "off");
 }
@@ -677,6 +677,7 @@ static void sync_suspend(struct bridge *b) {
         set_active(b, 1);
     }
     b->suspended = want;
+    write_state(b);
     fprintf(stderr, "%s\n", want ? "suspended" : "resumed");
 }
 
@@ -751,7 +752,7 @@ int main(int argc, char **argv) {
     b.touch_fd[0] = b.touch_fd[1] = -1;
     b.last_touch_disp = -1;
     b.ayn_uinput = make_ayn_uinput();
-    write_state(0);
+    write_state(&b);
     // A killed daemon can leave the pointer on the bottom screen.
     move_pointer(&b, 0, 1, 1);
     b.focus = ignore_touch_focus ? 0 : read_focus_lock();
@@ -767,7 +768,10 @@ int main(int argc, char **argv) {
             fprintf(stderr, "pad attached\n");
             memset(b.ax, 0, sizeof(b.ax));
             if (start_active && !b.suspended) set_active(&b, 1);
-            else if (start_active) b.resume_active = 1;
+            else if (start_active) {
+                b.resume_active = 1;
+                write_state(&b);
+            }
         }
 
         if (b.ayn_fd < 0) b.ayn_fd = find_dev(AYN_NAME, 0x0001);

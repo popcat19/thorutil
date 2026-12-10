@@ -35,12 +35,17 @@ class TrackpadTapTest {
     }
 
     @Test
-    fun longTapsExtraFingersAndCancellationDoNotClick() {
+    fun fourAndFiveFingerTapsDoNotTriggerMouseNavigation() {
+        for (fingerCount in 4..5) {
+            val tap = startTap()
+            for (id in 3..fingerCount) tap.add(id, id * 30f, 40f)
+            assertNull(tap.finish(200))
+        }
+    }
+
+    @Test
+    fun longTapsReplacedFingersAndCancellationDoNotClick() {
         assertNull(startTap().finish(400))
-        val extra = startTap()
-        extra.add(23, 160f, 40f)
-        extra.add(24, 130f, 20f)
-        assertNull(extra.finish(200))
         val replaced = startTap()
         replaced.lift()
         replaced.add(23, 160f, 40f)

@@ -57,6 +57,7 @@ object Prefs {
     private const val AYN_HOME_SKIP_BDSA = "ayn_home_skip_bdsa"
     private const val AYN_SCREEN_LOCK = "ayn_screen_lock"
     private const val AYN_SCOPED_SHOULDERS = "ayn_scoped_shoulders"
+    internal const val AYN_TRACKPAD_SHORTCUT = "ayn_trackpad_shortcut"
     private const val EXPERIMENTAL_SHELL = "experimental_shell"
     private const val RECENTS_OVERLAY = "recents_overlay"
     private const val LAUNCHER_HOME = "launcher_home"
@@ -268,6 +269,9 @@ object Prefs {
 
     fun aynScreenLock(ctx: Context) = sp(ctx).getBoolean(AYN_SCREEN_LOCK, false)
     fun setAynScreenLock(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(AYN_SCREEN_LOCK, v).apply()
+
+    fun aynTrackpadShortcut(ctx: Context) = sp(ctx).getBoolean(AYN_TRACKPAD_SHORTCUT, false)
+    fun setAynTrackpadShortcut(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(AYN_TRACKPAD_SHORTCUT, v).apply()
 
     // Gates WIP shell cards (Custom Recents and Gamepad Home) behind opt-in.
     // Auto-unlocks on upgrade when either pref is already enabled so active configs stay visible.
