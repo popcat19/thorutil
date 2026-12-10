@@ -47,11 +47,16 @@ internal class DspEffect : AutoCloseable {
         speaker?.let { load(it, 10006) }
     }
 
-    fun apply(personal: Boolean, speaker: Boolean) {
+    fun apply(tuning: DspTuning) {
         disable()
-        flag(1212, personal)
-        flag(1210, speaker)
-        if (personal || speaker) check(effect.setEnabled(true) == 0 && enabled) { "DSP enable failed" }
+        flag(1212, tuning.personal)
+        flag(1210, tuning.speaker)
+        param(1500, bytes(12).putFloat(-0.1f).putFloat(60f).putFloat(tuning.postgain.toFloat()).array())
+        param(112, bytes(2).putShort(tuning.bass.toShort()).array())
+        flag(1201, tuning.bass > 0)
+        param(137, bytes(2).putShort(65).array())
+        flag(1204, tuning.wide)
+        if (tuning.enabled) check(effect.setEnabled(true) == 0 && enabled) { "DSP enable failed" }
     }
 
     override fun close() {

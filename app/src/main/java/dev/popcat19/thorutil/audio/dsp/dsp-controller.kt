@@ -19,7 +19,8 @@ internal class DspController(private val ctx: Context) {
     private val thread = HandlerThread("thorutil-dsp").apply { start() }
     private val handler = Handler(thread.looper)
     private var effect: DspEffect? = null
-    private var applied: Pair<Boolean, Boolean>? = null
+    private var applied: DspTuning? = null
+    private val transition = DspTransition(audio)
     private var lastSources: Pair<String?, String?>? = null
     private var failed = false
     private var watching = false
@@ -57,62 +58,87 @@ internal class DspController(private val ctx: Context) {
             val sources = DspStore.Layer.entries.map { layer ->
                 if (DspStore.enabled(ctx, layer)) checkNotNull(DspStore.source(ctx, layer)) { "Import a preset first" } else null
             }.let { it[0] to it[1] }
-            if (sources != lastSources) {
-                release()
-                check(AudioEffect.queryEffects().any { it.uuid.toString() == DspEffect.UUID_STRING }) { "JamesDSP backend not installed" }
+            val route = currentRoute()
+            val next = tuning(sources, route)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (sources != lastSources || next != applied) {
                 val personal = sources.first?.let(DspPreset::apo)
                 val speaker = sources.second?.let(DspPreset::graphic)
-                val check = Priv.shRoot("if pidof james.dsp >/dev/null; then echo JDSP_CONTROLLER_RUNNING; fi; dumpsys media.audio_flinger")
-                check(check.code == 0 && check.out.contains("JamesDSP v4.01")) { "Cannot verify DSP ownership (root required)" }
-                check(!check.out.contains("JDSP_CONTROLLER_RUNNING")) { CONTROLLER_CONFLICT }
-                check(!check.out.contains("name: JamesDSP v4.01")) { "Another JamesDSP effect is attached (${controllerNames(check.out)}); stop its controller first" }
-                val controller = DspEffect()
-                effect = controller
-                val ownership = Priv.shRoot("dumpsys media.audio_flinger")
-                check(ownership.code == 0 && ownsEffect(ownership.out, controller.id, Process.myPid())) { "Cannot establish exclusive DSP ownership (${controllerNames(ownership.out)})" }
-                controller.configure(personal, speaker)
-                nextOwnershipCheck = android.os.SystemClock.elapsedRealtime() + 5000
-                lastSources = sources
-            }
-            val current = checkNotNull(effect)
-            check(current.hasControl) {
-                val ownership = Priv.shRoot("dumpsys media.audio_flinger")
-                "DSP control lost (${controllerNames(ownership.out)})"
-            }
-            val route = currentRoute()
-            val next = (sources.first != null && route != DspRoute.UNKNOWN) to (sources.second != null && route == DspRoute.SPEAKER)
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (next != applied) {
-                current.apply(false, false)
-                val ownership = Priv.shRoot("dumpsys media.audio_flinger")
-                check(ownership.code == 0 && ownsEffect(ownership.out, current.id, Process.myPid())) { "DSP ownership conflict (${controllerNames(ownership.out)})" }
-                if (currentRoute() != route) {
-                    applied = null
-                    mutableStatus.value = "Bypassed: route changing"
-                    return
+                transition.run {
+                    try {
+                        if (sources != lastSources) {
+                            release()
+                            attach(personal, speaker)
+                            lastSources = sources
+                        }
+                        val current = checkNotNull(effect)
+                        verifyOwnership(current)
+                        if (currentRoute() != route) {
+                            current.apply(DspTuning(false, false, 0, 0, false))
+                            applied = null
+                            mutableStatus.value = "Bypassed: route changing"
+                        } else {
+                            current.apply(next)
+                            applied = next
+                            nextOwnershipCheck = now + 5000
+                        }
+                    } catch (e: Exception) {
+                        release()
+                        throw e
+                    }
                 }
-                current.apply(next.first, next.second)
-                applied = next
-                nextOwnershipCheck = now + 5000
+                if (applied == null) return
             } else {
-                check(current.enabled == (next.first || next.second)) { "DSP enable state changed" }
-                if (now >= nextOwnershipCheck) {
+                val current = checkNotNull(effect)
+                check(current.hasControl) {
                     val ownership = Priv.shRoot("dumpsys media.audio_flinger")
-                    check(ownership.code == 0 && ownsEffect(ownership.out, current.id, Process.myPid())) { "DSP ownership conflict (${controllerNames(ownership.out)})" }
+                    "DSP control lost (${controllerNames(ownership.out)})"
+                }
+                check(current.enabled == next.enabled) { "DSP enable state changed" }
+                if (now >= nextOwnershipCheck) {
+                    verifyOwnership(current)
                     nextOwnershipCheck = now + 5000
                 }
             }
-            mutableStatus.value = when {
-                next.first && next.second -> "Active: personal + speaker EQ"
-                next.first -> "Active: personal EQ"
-                next.second -> "Active: speaker EQ"
-                else -> "Bypassed: unsupported or external route"
-            }
+            val layers = listOfNotNull(
+                "personal EQ".takeIf { next.personal }, "speaker EQ".takeIf { next.speaker },
+                "bass +${next.bass} dB".takeIf { next.bass > 0 }, "StereoWide 2×".takeIf { next.wide },
+            )
+            mutableStatus.value = if (next.enabled) "Active: ${layers.joinToString(" + ")} · gain ${next.postgain} dB"
+                else "Bypassed: unsupported or external route"
         } catch (e: Exception) {
-            release()
+            if (effect != null) runCatching { transition.run { release() } }
             failed = true
             mutableStatus.value = "DSP stopped: ${e.cause?.message ?: e.message ?: "unavailable"}"
         }
+    }
+
+    private fun tuning(sources: Pair<String?, String?>, route: DspRoute): DspTuning {
+        val speaker = route == DspRoute.SPEAKER
+        return DspTuning(
+            sources.first != null && route != DspRoute.UNKNOWN,
+            sources.second != null && speaker,
+            DspStore.makeup(ctx),
+            if (speaker) taperedBass(DspStore.bass(ctx), audio.getStreamVolume(AudioManager.STREAM_MUSIC), audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) else 0,
+            speaker && DspStore.wide(ctx),
+        )
+    }
+
+    private fun attach(personal: String?, speaker: String?) {
+        check(AudioEffect.queryEffects().any { it.uuid.toString() == DspEffect.UUID_STRING }) { "JamesDSP backend not installed" }
+        val check = Priv.shRoot("if pidof james.dsp >/dev/null; then echo JDSP_CONTROLLER_RUNNING; fi; dumpsys media.audio_flinger")
+        check(check.code == 0 && check.out.contains("JamesDSP v4.01")) { "Cannot verify DSP ownership (root required)" }
+        check(!check.out.contains("JDSP_CONTROLLER_RUNNING")) { CONTROLLER_CONFLICT }
+        check(!check.out.contains("name: JamesDSP v4.01")) { "Another JamesDSP effect is attached (${controllerNames(check.out)}); stop its controller first" }
+        val controller = DspEffect()
+        effect = controller
+        verifyOwnership(controller)
+        controller.configure(personal, speaker)
+    }
+
+    private fun verifyOwnership(current: DspEffect) {
+        val ownership = Priv.shRoot("dumpsys media.audio_flinger")
+        check(ownership.code == 0 && ownsEffect(ownership.out, current.id, Process.myPid())) { "DSP ownership conflict (${controllerNames(ownership.out)})" }
     }
 
     private fun currentRoute() = routePolicy(
@@ -141,7 +167,13 @@ internal class DspController(private val ctx: Context) {
         if (watching) audio.unregisterAudioDeviceCallback(devices)
         watching = false
         handler.removeCallbacks(tick)
-        release()
+        if (effect != null) {
+            try { transition.run { release() } } catch (e: Exception) {
+                release()
+                mutableStatus.value = "DSP stopped: ${e.message}"
+                return
+            }
+        }
         mutableStatus.value = "Off"
     }
 

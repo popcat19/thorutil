@@ -10,8 +10,17 @@ internal object DspStore {
     fun setEnabled(ctx: Context, layer: Layer, enabled: Boolean) {
         Prefs.prefs(ctx).edit().putBoolean(layer.key + "_enabled", enabled).apply()
     }
-    fun requested(ctx: Context) = Layer.entries.any { enabled(ctx, it) }
+    fun requested(ctx: Context) = Layer.entries.any { enabled(ctx, it) } || bass(ctx) > 0 || wide(ctx)
+    fun makeup(ctx: Context) = Prefs.prefs(ctx).getInt("dsp_makeup", 0).coerceIn(0, 13)
+    fun setMakeup(ctx: Context, value: Int) = Prefs.prefs(ctx).edit().putInt("dsp_makeup", value.coerceIn(0, 13)).apply()
+    fun bass(ctx: Context) = Prefs.prefs(ctx).getInt("dsp_bass", 0).coerceIn(0, 3)
+    fun setBass(ctx: Context, value: Int) = Prefs.prefs(ctx).edit().putInt("dsp_bass", value.coerceIn(0, 3)).apply()
+    fun wide(ctx: Context) = Prefs.prefs(ctx).getBoolean("dsp_wide", false)
+    fun setWide(ctx: Context, value: Boolean) = Prefs.prefs(ctx).edit().putBoolean("dsp_wide", value).apply()
     fun source(ctx: Context, layer: Layer) = Prefs.prefs(ctx).getString(layer.key + "_source", null)
+        ?: if (layer == Layer.SPEAKER) SPEAKER_CURVE else null
+
+    private const val SPEAKER_CURVE = "GraphicEQ: 70 -32; 110 -4.5; 120 -4; 200 -4; 300 -5; 444 -9; 600 -13.5; 700 -17; 850 -17; 1200 -18.5; 1860 -20; 2800 -19.5; 3800 -21.5; 5000 -13; 7000 -6; 9050 -0.5; 11000 0.5; 12000 -0.5; 16000 -3;"
     fun import(ctx: Context, layer: Layer, text: String) {
         compile(layer, text)
         Prefs.prefs(ctx).edit().putString(layer.key + "_source", text).putBoolean(layer.key + "_enabled", false).apply()

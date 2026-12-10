@@ -47,6 +47,39 @@ class DspTest {
         assertEquals(DspRoute.UNKNOWN, routePolicy(emptyList(), listOf(s), true))
     }
 
+    @Test fun transitionsRestoreMuteOnSuccessAndFailure() {
+        for (original in listOf(false, true)) for (fails in listOf(false, true)) {
+            var muted = original
+            val calls = mutableListOf<Boolean>()
+            val transition = DspTransition({ muted }, { 8 }, { muted = it; calls += it }, {})
+            val result = runCatching { transition.run { assertTrue(muted); if (fails) error("failed") } }
+            assertEquals(fails, result.isFailure)
+            assertEquals(original, muted)
+            assertEquals(if (original) emptyList<Boolean>() else listOf(true, false), calls)
+        }
+    }
+
+    @Test fun refusesEffectChangeWhenMuteFails() {
+        var changed = false
+        val transition = DspTransition({ false }, { 8 }, {}, {})
+        assertTrue(runCatching { transition.run { changed = true } }.isFailure)
+        assertFalse(changed)
+    }
+
+    @Test fun bassTapersAndGainStaysBounded() {
+        assertEquals(3, taperedBass(3, 5, 15))
+        assertEquals(0, taperedBass(3, 15, 15))
+        assertEquals(0, taperedBass(3, 0, 0))
+        for (max in listOf(15, 25)) {
+            val gains = (0..max).map { taperedBass(3, it, max) }
+            assertTrue(gains.zipWithNext().all { (a,b) -> a >= b })
+        }
+        assertEquals(-7, DspTuning(true, true, 0, 0, false).postgain)
+        assertEquals(0, DspTuning(true, false, 13, 0, false).postgain)
+        assertEquals(6, DspTuning(true, true, 13, 0, false).postgain)
+        assertEquals(-6, DspTuning(true, true, 7, 3, true).postgain)
+    }
+
     @Test fun conflictingClientsAreIdentified() {
         val dump = """
             Effect ID 35:

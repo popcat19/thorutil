@@ -7,3 +7,4 @@ Purpose: Manage data-only EQ presets and a conservative JamesDSP controller.
 - `dsp-effect.kt`: Purpose: Own the JamesDSP effect and serialize parameter commands.
 - `dsp-controller.kt`: Purpose: Manage effect ownership and route-specific application off the UI thread.
 - `dsp-card.kt`: Purpose: Import presets and display DSP switches and status.
+- `dsp-transition.kt`: Purpose: Preserve media mute state during effect changes and calculate bounded tuning.

@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import dev.popcat19.thorutil.KeeperService
+import dev.popcat19.thorutil.NumberSetting
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdCardHeader
@@ -59,7 +60,7 @@ internal fun DspCard() {
     }
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader("DSP")
-        Text("Requires the standalone JamesDSP backend. Stop other DSP controllers before enabling. Experimental EQ uses −7 dB postgain, no boost or scripts.", style = MaterialTheme.typography.bodySmall)
+        Text("Requires the standalone JamesDSP backend. Stop other DSP controllers before enabling. Media is briefly muted during changes. Makeup gain recovers attenuation; bass tapers down at high volume. No scripts.", style = MaterialTheme.typography.bodySmall)
         for (layer in DspStore.Layer.entries) {
             val source = remember(revision, layer) { DspStore.source(ctx, layer) }
             val enabled = remember(revision, layer) { DspStore.enabled(ctx, layer) }
@@ -85,6 +86,25 @@ internal fun DspCard() {
                 revision++
                 KeeperService.sync(ctx)
             }
+        }
+        val makeup = remember(revision) { DspStore.makeup(ctx) }
+        val bass = remember(revision) { DspStore.bass(ctx) }
+        val wide = remember(revision) { DspStore.wide(ctx) }
+        NumberSetting("Makeup gain", makeup.toFloat(), 0f..13f, 1f, 0, "dB", slider = false, enabled = supported && !busy) {
+            DspStore.setMakeup(ctx, it.toInt())
+            revision++
+            KeeperService.sync(ctx)
+        }
+        Text("Above 7 dB makeup, positive postgain is limited to speaker EQ. Increase gradually; the limiter cannot prevent physical speaker distortion.", style = MaterialTheme.typography.bodySmall)
+        NumberSetting("Dynamic speaker bass", bass.toFloat(), 0f..3f, 1f, 0, "dB", slider = false, enabled = supported && !busy) {
+            DspStore.setBass(ctx, it.toInt())
+            revision++
+            KeeperService.sync(ctx)
+        }
+        SwitchRow("StereoWide 2×", wide, "Speaker only · JamesDSP very wide", enabled = supported && !busy) {
+            DspStore.setWide(ctx, it)
+            revision++
+            KeeperService.sync(ctx)
         }
         if (status.startsWith("DSP stopped") && DspStore.requested(ctx)) {
             if (DspController.canStopJamesDsp(status)) {
