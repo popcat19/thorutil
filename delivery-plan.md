@@ -19,7 +19,8 @@ flowchart TD
     volume["Verified: 4-point speaker rocker steps"] --> volume_routes["Verify rollback, slider range, and other routes"]
     volume_routes --> boost["Optional: test 150% boost with limiter"]
     dsp_attach["Verified: isolated JamesDSP attachment"] --> dsp_cut["Verified: speaker GraphicEQ cut"]
-    dsp_cut --> dsp["Verify exact parametric EQ and preset routing"]
+    dsp_cut --> dsp_bells["Verified: APO bell response shape on 48 kHz speakers"]
+    dsp_bells --> dsp["Verify combined stages and preset routing"]
     dsp --> boost
     dsp --> packs["Ship local data pack import and rollback"]
     packs --> updates["Later: check for pack updates"]
