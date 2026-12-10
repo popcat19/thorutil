@@ -21,8 +21,6 @@ internal class DspController(private val ctx: Context) {
     private var effect: DspEffect? = null
     private var applied: DspTuning? = null
     private var appliedRoute: DspRoute? = null
-    private var appliedBassSetting = 0
-    private val transition = DspTransition(audio)
     private var lastSources: Pair<String?, String?>? = null
     private var failed = false
     private var watching = false
@@ -56,59 +54,43 @@ internal class DspController(private val ctx: Context) {
     private fun refresh() {
         if (!watching || failed) return
         try {
-            if (!DspStore.requested(ctx)) { stop(); return }
-            val sources = DspStore.Layer.entries.map { layer ->
-                if (DspStore.enabled(ctx, layer)) checkNotNull(DspStore.source(ctx, layer)) { "Import a preset first" } else null
-            }.let { it[0] to it[1] }
+            val config = DspStore.read(ctx)
+            if (!config.requested) { stop(); return }
+            val sources = (config.personal.takeIf { config.personalEnabled }) to config.speaker.graphic.takeIf { config.speakerEnabled }
             val route = currentRoute()
-            val bassSetting = DspStore.bass(ctx)
-            val next = tuning(sources, route, bassSetting)
+            val next = tuning(config, route)
             val now = android.os.SystemClock.elapsedRealtime()
             val previous = applied
-            if (sources == lastSources && route == appliedRoute && bassSetting == appliedBassSetting && previous != null && next.isBassOnlyChange(previous)) {
-                val current = checkNotNull(effect)
-                check(current.hasControl && current.enabled == next.enabled) { "DSP control or enable state changed" }
-                if (now >= nextOwnershipCheck) {
+            if (sources != lastSources) {
+                val personal = sources.first?.let(DspPreset::apo)
+                val speaker = sources.second?.let(DspPreset::graphic)
+                release()
+                attach(personal, speaker)
+                lastSources = sources
+            }
+            val current = checkNotNull(effect)
+            check(current.hasControl) {
+                val ownership = Priv.shRoot("dumpsys media.audio_flinger")
+                "DSP control lost (${controllerNames(ownership.out)})"
+            }
+            if (next != applied || route != appliedRoute) {
+                if (applied != null) check(current.enabled == applied?.enabled) { "DSP enable state changed" }
+                if (now >= nextOwnershipCheck || route != appliedRoute) {
                     verifyOwnership(current)
                     nextOwnershipCheck = now + 5000
                 }
-                current.updateBass(next)
+                if (currentRoute() != route) {
+                    current.apply(DspTuning(false, false, 0, 0, false))
+                    applied = null
+                    mutableStatus.value = "Bypassed: route changing"
+                    return
+                }
+                if (applied != null && previous != null && route == appliedRoute && next.isParameterOnlyChange(previous)) {
+                    current.updateParameters(next)
+                } else current.apply(next)
                 applied = next
-            } else if (sources != lastSources || next != applied || route != appliedRoute || bassSetting != appliedBassSetting) {
-                val personal = sources.first?.let(DspPreset::apo)
-                val speaker = sources.second?.let(DspPreset::graphic)
-                transition.run {
-                    try {
-                        if (sources != lastSources) {
-                            release()
-                            attach(personal, speaker)
-                            lastSources = sources
-                        }
-                        val current = checkNotNull(effect)
-                        verifyOwnership(current)
-                        if (currentRoute() != route) {
-                            current.apply(DspTuning(false, false, 0, 0, false))
-                            applied = null
-                            mutableStatus.value = "Bypassed: route changing"
-                        } else {
-                            current.apply(next)
-                            applied = next
-                            appliedRoute = route
-                            appliedBassSetting = bassSetting
-                            nextOwnershipCheck = now + 5000
-                        }
-                    } catch (e: Exception) {
-                        release()
-                        throw e
-                    }
-                }
-                if (applied == null) return
+                appliedRoute = route
             } else {
-                val current = checkNotNull(effect)
-                check(current.hasControl) {
-                    val ownership = Priv.shRoot("dumpsys media.audio_flinger")
-                    "DSP control lost (${controllerNames(ownership.out)})"
-                }
                 check(current.enabled == next.enabled) { "DSP enable state changed" }
                 if (now >= nextOwnershipCheck) {
                     verifyOwnership(current)
@@ -122,21 +104,22 @@ internal class DspController(private val ctx: Context) {
             mutableStatus.value = if (next.enabled) "Active: ${layers.joinToString(" + ")} · gain ${next.postgain} dB"
                 else "Bypassed: unsupported or external route"
         } catch (e: Exception) {
-            if (effect != null) runCatching { transition.run { release() } }
+            release()
             failed = true
             mutableStatus.value = "DSP stopped: ${e.cause?.message ?: e.message ?: "unavailable"}"
         }
     }
 
-    private fun tuning(sources: Pair<String?, String?>, route: DspRoute, bassSetting: Int): DspTuning {
-        val speaker = route == DspRoute.SPEAKER
+    private fun tuning(config: DspConfig, route: DspRoute): DspTuning {
+        val speaker = route == DspRoute.SPEAKER && config.speakerEnabled
+        val bundle = config.speaker
         return DspTuning(
-            sources.first != null && route != DspRoute.UNKNOWN,
-            sources.second != null && speaker,
-            DspStore.makeup(ctx),
-            if (speaker) taperedBass(bassSetting, audio.getStreamVolume(AudioManager.STREAM_MUSIC), audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) else 0,
-            speaker && DspStore.wide(ctx),
-            speaker && bassSetting > 0,
+            config.personalEnabled && route != DspRoute.UNKNOWN,
+            speaker,
+            if (speaker) bundle.makeup else 0,
+            if (speaker) taperedBass(bundle.bass, audio.getStreamVolume(AudioManager.STREAM_MUSIC), audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) else 0,
+            speaker && bundle.wide,
+            speaker && bundle.bass > 0,
         )
     }
 
@@ -184,13 +167,7 @@ internal class DspController(private val ctx: Context) {
         if (watching) audio.unregisterAudioDeviceCallback(devices)
         watching = false
         handler.removeCallbacks(tick)
-        if (effect != null) {
-            try { transition.run { release() } } catch (e: Exception) {
-                release()
-                mutableStatus.value = "DSP stopped: ${e.message}"
-                return
-            }
-        }
+        release()
         mutableStatus.value = "Off"
     }
 

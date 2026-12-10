@@ -47,57 +47,61 @@ class DspTest {
         assertEquals(DspRoute.UNKNOWN, routePolicy(emptyList(), listOf(s), true))
     }
 
-    @Test fun transitionsRestoreMuteOnSuccessAndFailure() {
-        for (original in listOf(false, true)) for (fails in listOf(false, true)) {
-            var muted = original
-            val calls = mutableListOf<Boolean>()
-            val transition = DspTransition({ muted }, { 8 }, { muted = it; calls += it }, {})
-            val result = runCatching { transition.run { assertTrue(muted); if (fails) error("failed") } }
-            assertEquals(fails, result.isFailure)
-            assertEquals(original, muted)
-            assertEquals(if (original) emptyList<Boolean>() else listOf(true, false), calls)
-        }
+    @Test fun seededBundleIsInactiveUntilSpeakerEnabled() {
+        val config = DspConfig()
+        assertFalse(config.requested)
+        assertEquals(8, config.speaker.makeup)
+        assertEquals(4, config.speaker.bass)
+        assertTrue(config.speaker.wide)
+        config.speaker.validate()
+        assertTrue(config.copy(speakerEnabled = true).requested)
     }
 
-    @Test fun restoresIndexOverwrittenByFirmwareOnlyOnSameRoute() {
-        for (switchRoute in listOf(false, true)) {
-            var muted = false
-            var index = 13
-            var route = listOf(2)
-            val restored = mutableListOf<Int>()
-            val transition = DspTransition(
-                { muted }, { index }, { mute -> muted = mute; if (mute) index = 0 }, {},
-                { route }, { index = it; restored += it },
-            )
-            transition.run { if (switchRoute) route = listOf(8) }
-            assertFalse(muted)
-            assertEquals(if (switchRoute) emptyList<Int>() else listOf(13), restored)
-        }
+    @Test fun managerImportClampsGainAndNeverImportsArbitraryPrograms() {
+        val entries = mapOf(
+            "dsp_graphiceq.xml" to "<map><string name=\"geq_nodes\">GraphicEQ: 100 -4; 1000 -8;</string><boolean name=\"geq_enable\" value=\"true\"/></map>".toByteArray(),
+            "dsp_output_control.xml" to "<map><float name=\"output_postgain\" value=\"15.0\"/></map>".toByteArray(),
+            "dsp_bass.xml" to "<map><boolean name=\"bass_enable\" value=\"true\"/><float name=\"bass_max_gain\" value=\"10\"/></map>".toByteArray(),
+            "dsp_liveprog.xml" to "<map><boolean name=\"liveprog_enable\" value=\"true\"/></map>".toByteArray(),
+            "liveprog" to "@init\nwidth=9;\n@sample\nspl0=0;".toByteArray(),
+        )
+        val result = importManager(entries)
+        assertEquals(13, result.bundle.makeup)
+        assertEquals(6, result.bundle.bass)
+        assertFalse(result.bundle.wide)
+        assertTrue(result.notes.any { it.contains("Postgain") })
+        assertTrue(runCatching { importManager(entries + ("dsp_graphiceq.xml" to "<!DOCTYPE map><map/>".toByteArray())) }.isFailure)
     }
 
-    @Test fun refusesEffectChangeWhenMuteFails() {
-        var changed = false
-        val transition = DspTransition({ false }, { 8 }, {}, {})
-        assertTrue(runCatching { transition.run { changed = true } }.isFailure)
-        assertFalse(changed)
-    }
-
-    @Test fun stereoDefaultsToSpeakerLayerUnlessExplicitlySet() {
-        assertFalse(speakerWideDefault(null, false))
-        assertTrue(speakerWideDefault(null, true))
-        assertFalse(speakerWideDefault(false, true))
-        assertTrue(speakerWideDefault(true, false))
+    @Test fun parsesPlainTarAndRejectsCorruption() {
+        val data = "<map><string name=\"geq_nodes\">GraphicEQ: 100 -4; 1000 -8;</string></map>".toByteArray()
+        val tar = ByteArray(2048)
+        fun field(offset: Int, text: String) { text.toByteArray(Charsets.US_ASCII).copyInto(tar, offset) }
+        field(0, "dsp_graphiceq.xml")
+        field(124, data.size.toString(8))
+        field(156, "0")
+        field(257, "ustar")
+        field(148, "        ")
+        val checksum = tar.take(512).sumOf { it.toInt() and 255 }
+        field(148, checksum.toString(8).padStart(6, '0') + "\u0000 ")
+        data.copyInto(tar, 512)
+        assertArrayEquals(data, tarEntries(tar)["dsp_graphiceq.xml"])
+        assertEquals("GraphicEQ: 100.0 -4.0; 1000.0 -8.0;", importSpeaker(tar).bundle.graphic)
+        tar[0] = 'x'.code.toByte()
+        assertTrue(runCatching { tarEntries(tar) }.isFailure)
+        assertTrue(runCatching { tarEntries(ByteArray(513)) }.isFailure)
+        assertTrue(runCatching { tarEntries(ByteArray(512) { 1 }) }.isFailure)
     }
 
     @Test fun volumeTaperDoesNotRequireEffectSwitch() {
         val low = DspTuning(true, true, 7, 3, true, bassRequested = true)
         val high = low.copy(bass = 0)
-        assertTrue(high.isBassOnlyChange(low))
-        assertTrue(low.isBassOnlyChange(high))
+        assertTrue(high.isParameterOnlyChange(low))
+        assertTrue(low.isParameterOnlyChange(high))
         assertTrue(high.enabled)
-        assertFalse(high.copy(wide = false).isBassOnlyChange(low))
-        assertFalse(high.copy(bassRequested = false).isBassOnlyChange(low))
-        assertFalse(high.copy(makeup = 8).isBassOnlyChange(low))
+        assertFalse(high.copy(wide = false).isParameterOnlyChange(low))
+        assertTrue(high.copy(bassRequested = false).isParameterOnlyChange(low))
+        assertTrue(high.copy(makeup = 8).isParameterOnlyChange(low))
         assertTrue(DspTuning(false, false, 0, 0, false, bassRequested = true).enabled)
     }
 

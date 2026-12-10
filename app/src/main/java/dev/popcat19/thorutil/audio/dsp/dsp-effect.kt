@@ -52,8 +52,7 @@ internal class DspEffect : AutoCloseable {
         disable()
         flag(1212, tuning.personal)
         flag(1210, tuning.speaker)
-        updateBass(tuning)
-        flag(1201, tuning.bassRequested)
+        updateParameters(tuning)
         flag(1204, false)
         if (tuning.wide && !wideLoaded) {
             load(WIDE_PROGRAM, 10010)
@@ -63,8 +62,9 @@ internal class DspEffect : AutoCloseable {
         if (tuning.enabled) check(effect.setEnabled(true) == 0 && enabled) { "DSP enable failed" }
     }
 
-    fun updateBass(tuning: DspTuning) {
+    fun updateParameters(tuning: DspTuning) {
         param(112, bytes(2).putShort(tuning.bass.toShort()).array())
+        flag(1201, tuning.bassRequested)
         param(1500, bytes(12).putFloat(-0.1f).putFloat(60f).putFloat(tuning.postgain.toFloat()).array())
     }
 
