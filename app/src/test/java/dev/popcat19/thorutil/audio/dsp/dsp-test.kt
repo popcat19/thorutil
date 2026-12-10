@@ -59,6 +59,22 @@ class DspTest {
         }
     }
 
+    @Test fun restoresIndexOverwrittenByFirmwareOnlyOnSameRoute() {
+        for (switchRoute in listOf(false, true)) {
+            var muted = false
+            var index = 13
+            var route = listOf(2)
+            val restored = mutableListOf<Int>()
+            val transition = DspTransition(
+                { muted }, { index }, { mute -> muted = mute; if (mute) index = 0 }, {},
+                { route }, { index = it; restored += it },
+            )
+            transition.run { if (switchRoute) route = listOf(8) }
+            assertFalse(muted)
+            assertEquals(if (switchRoute) emptyList<Int>() else listOf(13), restored)
+        }
+    }
+
     @Test fun refusesEffectChangeWhenMuteFails() {
         var changed = false
         val transition = DspTransition({ false }, { 8 }, {}, {})
