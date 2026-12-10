@@ -18,7 +18,8 @@ flowchart TD
     hide --> dsa
     volume["Verified: 4-point speaker rocker steps"] --> volume_routes["Verify rollback, slider range, and other routes"]
     volume_routes --> boost["Optional: test 150% boost with limiter"]
-    dsp["Prove JamesDSP takeover and preset routing"] --> boost
+    dsp_attach["Verified: isolated JamesDSP attachment"] --> dsp["Verify processing and preset routing"]
+    dsp --> boost
     dsp --> packs["Ship local data pack import and rollback"]
     packs --> updates["Later: check for pack updates"]
     fan["Measure stock screen-off fan behavior"] --> cooldown["Test bounded cooldown when hot"]

@@ -25,6 +25,10 @@ Keep both layers independently switchable. Measure the combined response and cli
 
 ## Backend proof
 
-ThorUtil owns preset import, effect attachment, and persistence. Test whether it can attach to the device's existing JamesDSP implementation as the sole controller, with other EQ controllers off. Do not assume a loaded effect library is stock on all firmware builds. Test the exact parametric filter capability independently of the GraphicEQ stage. If JamesDSP cannot run both, validate any second built-in stage against the APO response before advertising parity. Consider a custom native effect only if installed backends cannot cover the required routes and filters.
+A temporary target-SDK-35 probe with `MODIFY_AUDIO_SETTINGS` attached to JamesDSP 4.01 (`f27317f4-c984-4de6-9a90-545759495bf2`) on session 0 and reported `hasControl=true`. AudioFlinger confirmed one client with control. The effect stayed disabled, and the chain was empty before attachment and after release. The probe was uninstalled. Both existing controller effects were absent during the test; Equalizer's AOSP Dynamics Processing effect had owned session 0 beforehand.
+
+On this Thor, JamesDSP is supplied by ThorTune's mounts, not stock firmware. Stopping the controller apps did not remove the loaded backend. The probe used the hidden UUID-based `AudioEffect` constructor with the device's existing `hidden_api_policy=1`. Attachment without that policy, persistence without ThorTune, and actual processing are unverified.
+
+ThorUtil owns preset import, effect attachment, and persistence. Test the exact parametric filter capability independently of the GraphicEQ stage. If JamesDSP cannot run both, validate any second built-in stage against the APO response before advertising parity. Consider a custom native effect only if installed backends cannot cover the required routes and filters.
 
 Pass criteria: speakers receive both layers; wired and Bluetooth receive only the global APO layer on supported paths. Measure the response instead of relying on a process ID. Verify after cold boot with no manual app launch, sleep/wake, service restart, route changes, and playback in representative games and media apps. Direct and offload paths require their own checks.
