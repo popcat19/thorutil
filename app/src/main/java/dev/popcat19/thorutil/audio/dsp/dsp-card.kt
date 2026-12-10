@@ -101,7 +101,7 @@ internal fun DspCard() {
             revision++
             KeeperService.sync(ctx)
         }
-        SwitchRow("StereoWide 2×", wide, "Speaker only · Thor LiveProg matrix", enabled = supported && !busy) {
+        SwitchRow("StereoWide 2×", wide, "Speaker only · Thor LiveProg matrix · follows Speaker EQ until set manually", enabled = supported && !busy) {
             DspStore.setWide(ctx, it)
             revision++
             KeeperService.sync(ctx)

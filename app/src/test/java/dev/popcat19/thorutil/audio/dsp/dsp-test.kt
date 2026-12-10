@@ -82,6 +82,13 @@ class DspTest {
         assertFalse(changed)
     }
 
+    @Test fun stereoDefaultsToSpeakerLayerUnlessExplicitlySet() {
+        assertFalse(speakerWideDefault(null, false))
+        assertTrue(speakerWideDefault(null, true))
+        assertFalse(speakerWideDefault(false, true))
+        assertTrue(speakerWideDefault(true, false))
+    }
+
     @Test fun volumeTaperDoesNotRequireEffectSwitch() {
         val low = DspTuning(true, true, 7, 3, true, bassRequested = true)
         val high = low.copy(bass = 0)

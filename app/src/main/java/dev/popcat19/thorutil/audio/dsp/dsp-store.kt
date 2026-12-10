@@ -3,6 +3,8 @@ package dev.popcat19.thorutil.audio.dsp
 import android.content.Context
 import dev.popcat19.thorutil.Prefs
 
+internal fun speakerWideDefault(explicit: Boolean?, speakerEnabled: Boolean) = explicit ?: speakerEnabled
+
 internal object DspStore {
     enum class Layer(val key: String) { PERSONAL("dsp_personal"), SPEAKER("dsp_speaker") }
 
@@ -15,7 +17,11 @@ internal object DspStore {
     fun setMakeup(ctx: Context, value: Int) = Prefs.prefs(ctx).edit().putInt("dsp_makeup", value.coerceIn(0, 13)).apply()
     fun bass(ctx: Context) = Prefs.prefs(ctx).getInt("dsp_bass", 0).coerceIn(0, 6)
     fun setBass(ctx: Context, value: Int) = Prefs.prefs(ctx).edit().putInt("dsp_bass", value.coerceIn(0, 6)).apply()
-    fun wide(ctx: Context) = Prefs.prefs(ctx).getBoolean("dsp_wide", false)
+    fun wide(ctx: Context): Boolean {
+        val prefs = Prefs.prefs(ctx)
+        val explicit = if (prefs.contains("dsp_wide")) prefs.getBoolean("dsp_wide", false) else null
+        return speakerWideDefault(explicit, enabled(ctx, Layer.SPEAKER))
+    }
     fun setWide(ctx: Context, value: Boolean) = Prefs.prefs(ctx).edit().putBoolean("dsp_wide", value).apply()
     fun source(ctx: Context, layer: Layer) = Prefs.prefs(ctx).getString(layer.key + "_source", null)
         ?: if (layer == Layer.SPEAKER) SPEAKER_CURVE else null
