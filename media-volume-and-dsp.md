@@ -35,6 +35,19 @@ GEP 3.4's APO text and EasyEffects `Bell` / `APO (DR)` export match to rounding:
 
 An existing JamesDSP controller took control as playback started on the first pass. The isolated retry worked after stopping it. Afterward the controller service was running again, the probe was removed, and speaker volume was restored to muted 0/25. Check competing controllers again before enabling ThorUtil DSP.
 
-ThorUtil owns preset import, effect attachment, and persistence. Next, verify DDC and GraphicEQ together and test speaker-only routing for the second layer. Expose built-in stereo widening separately, off by default. Keep programmable LiveProg opt-in work deferred; the `thor-gep1` archive contains both EQ stages, +15 dB postgain, and an enabled script, so do not apply it wholesale.
+The next speaker probe loaded the GEP 3.4 DDC coefficients and the `thor-gep1` archive's 19 GraphicEQ nodes into the same effect, using independent commits (`10009`, `10006`) and enable switches (`1212`, `1210`). It cycled flat, bell-only, graphic-only, and both, then repeated in reverse. Speaker volume was 6/25, with 0 dB postgain and no LiveProg or stereo widening. AudioFlinger showed one controlling client and two-channel 48 kHz processing. The measured mean cuts relative to flat were:
+
+| Hz | Bell (dB) | Graphic (dB) | Both (dB) |
+| ---: | ---: | ---: | ---: |
+| 947 | -11.65 | -19.30 | -30.66 |
+| 1350 | -9.23 | -20.48 | -27.24 |
+| 1890 | -10.71 | -21.59 | -30.68 |
+| 3771 | -11.94 | -23.14 | -33.83 |
+| 7524 | -9.09 | -6.08 | -13.61 |
+| 10500 | -4.42 | -1.41 | -4.14 |
+
+Both stages work concurrently and independently. At these frequencies the combined cut differed from the sum of the separate cuts by 0.29 to 2.47 dB. Lower-frequency combined signals approached the mic noise floor. Calibrated gain parity and boost headroom remain unverified. The probe was removed, the original controller restarted, session 0 released, and speaker volume restored to muted 0/25.
+
+ThorUtil owns preset import, effect attachment, and persistence. Next, test speaker-only routing for the second layer. Expose built-in stereo widening separately, off by default. Keep programmable LiveProg opt-in work deferred; the `thor-gep1` archive contains both EQ stages, +15 dB postgain, and an enabled script, so do not apply it wholesale.
 
 Pass criteria: speakers receive both layers; wired and Bluetooth receive only the global APO layer on supported paths. Measure the response instead of relying on a process ID. Verify after cold boot with no manual app launch, sleep/wake, service restart, route changes, and playback in representative games and media apps. Direct and offload paths require their own checks.
