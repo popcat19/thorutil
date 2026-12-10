@@ -10,8 +10,11 @@ internal data class DspTuning(
     val makeup: Int,
     val bass: Int,
     val wide: Boolean,
+    val bassRequested: Boolean = bass > 0,
 ) {
-    val enabled get() = personal || speaker || bass > 0 || wide
+    val enabled get() = personal || speaker || bassRequested || wide
+
+    fun isBassOnlyChange(previous: DspTuning) = bass != previous.bass && copy(bass = previous.bass) == previous
     val postgain get() = (-7 + makeup.coerceIn(0, if (speaker) 13 else 7) - bass - (if (wide) 3 else 0)).coerceAtLeast(-15)
 }
 

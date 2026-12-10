@@ -82,6 +82,18 @@ class DspTest {
         assertFalse(changed)
     }
 
+    @Test fun volumeTaperDoesNotRequireEffectSwitch() {
+        val low = DspTuning(true, true, 7, 3, true, bassRequested = true)
+        val high = low.copy(bass = 0)
+        assertTrue(high.isBassOnlyChange(low))
+        assertTrue(low.isBassOnlyChange(high))
+        assertTrue(high.enabled)
+        assertFalse(high.copy(wide = false).isBassOnlyChange(low))
+        assertFalse(high.copy(bassRequested = false).isBassOnlyChange(low))
+        assertFalse(high.copy(makeup = 8).isBassOnlyChange(low))
+        assertTrue(DspTuning(false, false, 0, 0, false, bassRequested = true).enabled)
+    }
+
     @Test fun bassTapersAndGainStaysBounded() {
         assertEquals(3, taperedBass(3, 5, 15))
         assertEquals(0, taperedBass(3, 15, 15))
