@@ -228,9 +228,9 @@ object Priv {
         rootFailedAt = Long.MIN_VALUE
     }
 
-    fun backend(): Backend = when {
+    fun backend(probeRoot: Boolean = true): Backend = when {
         shizukuReady() -> Backend.SHIZUKU
-        rootReady() -> Backend.ROOT
+        rootShell.isOpen || (probeRoot && rootReady()) -> Backend.ROOT
         else -> Backend.NONE
     }
 

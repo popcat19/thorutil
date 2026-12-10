@@ -94,7 +94,9 @@ object AppVolumeController {
     fun sync(ctx: Context, force: Boolean = false) {
         val app = ctx.applicationContext
         val wantMulti = Prefs.multiSound(app)
-        if (force || lastMultiSound != wantMulti) {
+        if ((wantMulti || lastMultiSound != null || Prefs.legacyDefaults(app)) &&
+            (force || lastMultiSound != wantMulti)
+        ) {
             if (AppVolumeBinder.setMultiAudioFocus(wantMulti)) {
                 lastMultiSound = wantMulti
                 Log.i(TAG, "multi-sound -> $wantMulti")

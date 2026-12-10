@@ -225,6 +225,7 @@ object Changelog {
     }
 
     fun pending(ctx: Context): List<PrefChange> {
+        if (!Prefs.legacyDefaults(ctx)) return emptyList()
         val seen = seenMap(ctx)
         return changes.filter { (seen[it.id] ?: 0) < it.revision }
     }

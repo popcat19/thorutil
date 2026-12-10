@@ -49,10 +49,11 @@ class PmdColorAndNavTest {
         assertEquals(SettingsCardId.THEME, SettingsNav.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.DOWN, all))
         assertEquals(SettingsCardId.CHANGELOG, SettingsNav.stepCard(SettingsCardId.THEME, SettingsNavDir.DOWN, all))
         // Fresh tap wraps bottom -> top and left edge -> rightmost pane
-        assertEquals(SettingsCardId.PRIVILEGE, SettingsNav.stepCard(SettingsCardId.CHANGELOG, SettingsNavDir.DOWN, all, wrap = true))
+        assertEquals(SettingsCardId.PROFILE, SettingsNav.stepCard(SettingsCardId.CHANGELOG, SettingsNavDir.DOWN, all))
+        assertEquals(SettingsCardId.PRIVILEGE, SettingsNav.stepCard(SettingsCardId.PROFILE, SettingsNavDir.DOWN, all, wrap = true))
         assertEquals(SettingsCardId.AUTOLAUNCH, SettingsNav.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.LEFT, all, wrap = true))
         // Held repeat clamps at edges instead of spinning endlessly
-        assertEquals(SettingsCardId.CHANGELOG, SettingsNav.stepCard(SettingsCardId.CHANGELOG, SettingsNavDir.DOWN, all, wrap = false))
+        assertEquals(SettingsCardId.PROFILE, SettingsNav.stepCard(SettingsCardId.PROFILE, SettingsNavDir.DOWN, all, wrap = false))
         assertEquals(SettingsCardId.PRIVILEGE, SettingsNav.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.LEFT, all, wrap = false))
         // Right from System row 1 (THEME) resets to start of Display pane (PIN row 0)
         assertEquals(SettingsCardId.PIN, SettingsNav.stepCard(SettingsCardId.THEME, SettingsNavDir.RIGHT, all))

@@ -2,6 +2,10 @@ package dev.popcat19.thorutil
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import dev.popcat19.thorutil.onboarding.ProfileAction
+import dev.popcat19.thorutil.onboarding.ProfileOption
+import dev.popcat19.thorutil.onboarding.ProfileStore
 
 // Device-protected storage so the pin choice is readable before first unlock.
 object Prefs {
@@ -42,11 +46,8 @@ object Prefs {
     private const val PERF_ADAPTIVE = "perf_adaptive"
     private const val SAVED_PERF_MODE = "saved_perf_mode"
     private const val IME_REBIND_FIX = "ime_rebind_fix"
-    private const val ROTATION_REVERSE_CYCLE = "rotation_reverse_in_cycle"
     private const val PIP_FIX_MODE = "pip_fix_mode"
-    private const val MOUSE_ROTATE_DPAD = "mouse_rotate_dpad"
     private const val MOUSE_IGNORE_TOUCH_FOCUS = "mouse_ignore_touch_focus"
-    private const val MOUSE_IDLE_HIDE = "mouse_idle_hide"
     private const val MOUSE_IDLE_HIDE_S = "mouse_idle_hide_s"
     private const val TRACKPAD_ALT_OPACITY = "trackpad_alt_opacity"
     private const val AYN_FOCUS_COMBOS = "ayn_focus_combos"
@@ -90,13 +91,24 @@ object Prefs {
     private var cachedSp: SharedPreferences? = null
 
     internal fun prefs(ctx: Context): SharedPreferences = cachedSp ?: synchronized(this) {
-        cachedSp ?: ctx.applicationContext
-            .createDeviceProtectedStorageContext()
+        val app = ctx.applicationContext
+        cachedSp ?: app.createDeviceProtectedStorageContext()
             .getSharedPreferences("thorutil", Context.MODE_PRIVATE)
-            .also { cachedSp = it }
+            .also { p ->
+                if (!ProfileStore.initialized(p)) {
+                    val info = app.packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0))
+                    ProfileStore.initialize(p, info.firstInstallTime, info.lastUpdateTime)
+                }
+                cachedSp = p
+            }
     }
 
     private fun sp(ctx: Context): SharedPreferences = prefs(ctx)
+
+    internal fun legacyDefaults(ctx: Context) = ProfileStore.legacyDefaults(sp(ctx))
+    internal fun profileState(ctx: Context) = ProfileStore.state(sp(ctx))
+    internal fun updateProfile(ctx: Context, action: ProfileAction) = ProfileStore.update(sp(ctx), action)
+    internal fun explicitProfileOption(ctx: Context, option: ProfileOption) = ProfileStore.explicitOption(sp(ctx), option)
 
     fun pinManaged(ctx: Context) = sp(ctx).getBoolean(MANAGED, false)
     fun pinMode(ctx: Context) = PinMode.of(sp(ctx).getInt(PIN, PinMode.BOTTOM.id))
@@ -106,7 +118,7 @@ object Prefs {
     fun daemonOnBoot(ctx: Context) = sp(ctx).getBoolean(DAEMON_BOOT, false)
     fun setDaemonOnBoot(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(DAEMON_BOOT, v).apply()
 
-    fun lockSuspend(ctx: Context) = sp(ctx).getBoolean(LOCK_SUSPEND, true)
+    fun lockSuspend(ctx: Context) = ProfileStore.legacyToggle(sp(ctx), LOCK_SUSPEND)
     fun setLockSuspend(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(LOCK_SUSPEND, v).apply()
 
     fun odinKeys(ctx: Context): Pair<String, String>? {
@@ -126,7 +138,7 @@ object Prefs {
     fun rotationBottom(ctx: Context) = sp(ctx).getBoolean(ROTATION_BOTTOM, true)
     fun setRotationBottom(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(ROTATION_BOTTOM, on).apply()
 
-    fun rotationLockscreenLandscape(ctx: Context) = sp(ctx).getBoolean(ROTATION_LOCKSCREEN_LANDSCAPE, true)
+    fun rotationLockscreenLandscape(ctx: Context) = ProfileStore.legacyToggle(sp(ctx), ROTATION_LOCKSCREEN_LANDSCAPE)
     fun setRotationLockscreenLandscape(ctx: Context, on: Boolean) =
         sp(ctx).edit().putBoolean(ROTATION_LOCKSCREEN_LANDSCAPE, on).apply()
 
@@ -139,7 +151,7 @@ object Prefs {
     fun volumeOffset(ctx: Context) = sp(ctx).getInt(VOLUME_OFFSET, 0)
     fun setVolumeOffset(ctx: Context, v: Int) = sp(ctx).edit().putInt(VOLUME_OFFSET, v).apply()
 
-    fun appVolumeEnabled(ctx: Context) = sp(ctx).getBoolean(APP_VOLUME_ENABLED, true)
+    fun appVolumeEnabled(ctx: Context) = ProfileStore.legacyToggle(sp(ctx), APP_VOLUME_ENABLED)
     fun setAppVolumeEnabled(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(APP_VOLUME_ENABLED, on).apply()
 
     fun appVolumeLevels(ctx: Context): String = sp(ctx).getString(APP_VOLUME_LEVELS, "{}") ?: "{}"
@@ -211,20 +223,23 @@ object Prefs {
     fun imeRebindFix(ctx: Context) = sp(ctx).getBoolean(IME_REBIND_FIX, false)
     fun setImeRebindFix(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(IME_REBIND_FIX, v).apply()
 
-    fun rotationReverseInCycle(ctx: Context) = sp(ctx).getBoolean(ROTATION_REVERSE_CYCLE, false)
-    fun setRotationReverseInCycle(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(ROTATION_REVERSE_CYCLE, v).apply()
+    fun rotationReverseInCycle(ctx: Context) = ProfileStore.profileToggle(sp(ctx), ProfileOption.REVERSE_PORTRAIT)
+    fun setRotationReverseInCycle(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean(ProfileOption.REVERSE_PORTRAIT.key, v).apply()
 
     fun pipFixMode(ctx: Context) = PipFixMode.of(sp(ctx).getInt(PIP_FIX_MODE, PipFixMode.OFF.id))
     fun setPipFixMode(ctx: Context, m: PipFixMode) = sp(ctx).edit().putInt(PIP_FIX_MODE, m.id).apply()
 
-    fun mouseRotateDpad(ctx: Context) = sp(ctx).getBoolean(MOUSE_ROTATE_DPAD, false)
-    fun setMouseRotateDpad(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(MOUSE_ROTATE_DPAD, v).apply()
+    fun mouseRotateDpad(ctx: Context) = ProfileStore.profileToggle(sp(ctx), ProfileOption.ROTATE_DPAD)
+    fun setMouseRotateDpad(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean(ProfileOption.ROTATE_DPAD.key, v).apply()
 
     fun mouseIgnoreTouchFocus(ctx: Context) = sp(ctx).getBoolean(MOUSE_IGNORE_TOUCH_FOCUS, false)
     fun setMouseIgnoreTouchFocus(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(MOUSE_IGNORE_TOUCH_FOCUS, v).apply()
 
-    fun mouseIdleHide(ctx: Context) = sp(ctx).getBoolean(MOUSE_IDLE_HIDE, false)
-    fun setMouseIdleHide(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(MOUSE_IDLE_HIDE, v).apply()
+    fun mouseIdleHide(ctx: Context) = ProfileStore.profileToggle(sp(ctx), ProfileOption.HIDE_CURSOR)
+    fun setMouseIdleHide(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean(ProfileOption.HIDE_CURSOR.key, v).apply()
 
     fun mouseIdleHideSec(ctx: Context) = sp(ctx).getInt(MOUSE_IDLE_HIDE_S, MOUSE_IDLE_HIDE_S_DEFAULT).coerceIn(1, 15)
 

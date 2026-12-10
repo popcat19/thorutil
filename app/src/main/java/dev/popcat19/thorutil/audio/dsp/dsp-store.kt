@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil.audio.dsp
 
 import android.content.Context
+import android.content.SharedPreferences
 import dev.popcat19.thorutil.Prefs
 
 internal data class DspConfig(
@@ -14,20 +15,19 @@ internal data class DspConfig(
 
 internal object DspStore {
     @Synchronized
-    fun read(ctx: Context): DspConfig {
-        val prefs = Prefs.prefs(ctx)
-        return DspConfig(
-            personal = prefs.getString("dsp_personal_source", null),
-            personalEnabled = prefs.getBoolean("dsp_personal_enabled", false),
-            speaker = SpeakerBundle(
-                prefs.getString("dsp_speaker_source", null) ?: SpeakerBundle.seed.graphic,
-                prefs.getInt("dsp_makeup", SpeakerBundle.seed.makeup).coerceIn(0, 13),
-                prefs.getInt("dsp_bass", SpeakerBundle.seed.bass).coerceIn(0, 6),
-                prefs.getBoolean("dsp_wide", SpeakerBundle.seed.wide),
-            ),
-            speakerEnabled = prefs.getBoolean("dsp_speaker_enabled", false),
-        )
-    }
+    fun read(ctx: Context): DspConfig = read(Prefs.prefs(ctx))
+
+    internal fun read(prefs: SharedPreferences): DspConfig = DspConfig(
+        personal = prefs.getString("dsp_personal_source", null),
+        personalEnabled = prefs.getBoolean("dsp_personal_enabled", false),
+        speaker = SpeakerBundle(
+            prefs.getString("dsp_speaker_source", null) ?: SpeakerBundle.seed.graphic,
+            prefs.getInt("dsp_makeup", SpeakerBundle.seed.makeup).coerceIn(0, 13),
+            prefs.getInt("dsp_bass", SpeakerBundle.seed.bass).coerceIn(0, 6),
+            prefs.getBoolean("dsp_wide", SpeakerBundle.seed.wide),
+        ),
+        speakerEnabled = prefs.getBoolean("dsp_speaker_enabled", false),
+    )
 
     fun requested(ctx: Context): Boolean = read(ctx).requested
 

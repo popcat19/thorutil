@@ -89,6 +89,8 @@ object Rotation {
 
     // Blocking shell call, so off the main thread.
     fun syncForceLandscape(ctx: Context, mode: RotationMode) {
+        val saved = Prefs.savedForceLandscape(ctx)
+        if (mode == RotationMode.AUTO && saved <= 0) return
         val cur = Settings.System.getInt(ctx.contentResolver, FORCE_LANDSCAPE, 0)
         if (mode != RotationMode.AUTO) {
             if (cur != 0) {
@@ -96,8 +98,7 @@ object Rotation {
                 Priv.sh("settings put system $FORCE_LANDSCAPE 0")
             }
         } else {
-            val saved = Prefs.savedForceLandscape(ctx)
-            if (saved > 0 && cur == 0) Priv.sh("settings put system $FORCE_LANDSCAPE $saved")
+            if (cur == 0) Priv.sh("settings put system $FORCE_LANDSCAPE $saved")
             Prefs.setSavedForceLandscape(ctx, 0)
         }
     }

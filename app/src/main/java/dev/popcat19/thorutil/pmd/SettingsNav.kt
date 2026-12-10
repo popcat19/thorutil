@@ -33,6 +33,7 @@ enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: Strin
     PRIVILEGE(SettingsPane.SYSTEM, 0, "Privilege"),
     THEME(SettingsPane.SYSTEM, 1, "PMD Theme"),
     CHANGELOG(SettingsPane.SYSTEM, 2, "Changelog"),
+    PROFILE(SettingsPane.SYSTEM, 3, "Setup profile"),
 
     PIN(SettingsPane.DISPLAY, 0, "IME Pin"),
     ROTATION(SettingsPane.DISPLAY, 1, "Rotation"),

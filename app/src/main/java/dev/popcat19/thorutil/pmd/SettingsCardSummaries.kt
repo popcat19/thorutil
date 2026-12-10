@@ -61,7 +61,7 @@ object SettingsCardSummaries {
             peek = when (deps.backend) {
                 Priv.Backend.SHIZUKU -> "Persistent Shizuku shell active"
                 Priv.Backend.ROOT -> "Root shell active"
-                Priv.Backend.NONE -> "Start Shizuku or grant root access"
+                Priv.Backend.NONE -> "Start Shizuku or use Recheck to check root"
             },
         )
         SettingsCardId.THEME -> {
@@ -85,8 +85,12 @@ object SettingsCardSummaries {
             peek = if (deps.pendingCount > 0) {
                 "${deps.pendingCount} opt-in preference updates waiting"
             } else {
-                "All opt-in preference changes reviewed"
+                "Review individual opt-in settings"
             },
+        )
+        SettingsCardId.PROFILE -> PmdCardSummary(
+            title = "Setup profile",
+            peek = Prefs.profileState(ctx).label,
         )
         SettingsCardId.PIN -> {
             val managed = Prefs.pinManaged(ctx)
@@ -426,11 +430,11 @@ object SettingsCardSummaries {
         SettingsCardId.MOUSE -> listOf(
             PmdQuickAction(PromptGlyph.X, "Toggle") {
                 Bg.post {
-                    if (Daemon.state().running) Daemon.toggle() else Daemon.start(ctx)
+                    if (Daemon.state().running) Daemon.toggle() else Daemon.startManually(ctx)
                 }
             },
             PmdQuickAction(PromptGlyph.Y, "Stop", style = PmdButtonStyle.DANGER) {
-                Bg.post { Daemon.stop() }
+                Bg.post { Daemon.stopManually(ctx) }
             },
         )
         SettingsCardId.MOUSE_MAP, SettingsCardId.STICK_RGB, SettingsCardId.TRACKPAD -> emptyList()
@@ -522,7 +526,7 @@ object SettingsCardSummaries {
                 emptyList()
             }
         }
-        SettingsCardId.EXPORT -> emptyList()
+        SettingsCardId.EXPORT, SettingsCardId.PROFILE -> emptyList()
         SettingsCardId.DIAG -> {
             val on = Prefs.diagTelemetry(ctx)
             listOf(

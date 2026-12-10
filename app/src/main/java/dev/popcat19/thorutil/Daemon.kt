@@ -36,6 +36,27 @@ object Daemon {
     var stopped = false
         private set
 
+    @Volatile
+    internal var manuallyStarted = false
+        private set
+
+    fun startManually(ctx: Context): Boolean {
+        if (!start(ctx)) return false
+        if (!Prefs.legacyDefaults(ctx)) {
+            manuallyStarted = true
+            KeeperService.sync(ctx.applicationContext)
+        }
+        return true
+    }
+
+    fun stopManually(ctx: Context) {
+        stop()
+        if (manuallyStarted) {
+            manuallyStarted = false
+            KeeperService.sync(ctx.applicationContext)
+        }
+    }
+
     fun start(ctx: Context): Boolean = synchronized(proc.lock) {
         stopped = false
         val dpad = if (Prefs.mouseRotateDpad(ctx)) " -r" else ""

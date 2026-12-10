@@ -60,15 +60,19 @@ class KeeperService : Service() {
         override fun onDisplayChanged(id: Int) = syncRotation()
     }
 
-    private fun syncRotation() {
+    private fun syncRotation(forceMouseSync: Boolean = false) {
         val dm = getSystemService(DisplayManager::class.java)
         val top = dm.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: return
         val bottom = dm.getDisplay(Rotation.BOTTOM_DISPLAY)?.rotation ?: return
         val key = "$top $bottom"
-        if (key == lastRot) return
+        val changed = key != lastRot
+        if (!changed && !forceMouseSync) return
         val hadPrev = lastRot.isNotEmpty()
         lastRot = key
-        handler.post { Daemon.rotation(top, bottom) }
+        handler.post {
+            if (mouseSupportNeeded(this)) Daemon.rotation(top, bottom)
+        }
+        if (!changed) return
         if (hadPrev && Prefs.imeRebindFix(this)) {
             scheduleImeRebind(600, 1500)
         }
@@ -108,7 +112,9 @@ class KeeperService : Service() {
         override fun run() {
             val nativeDir = applicationInfo.nativeLibraryDir
             val dirChanged = Prefs.lastNativeDir(this@KeeperService) != nativeDir
-            val upgraded = dirChanged && Priv.backend() != Priv.Backend.NONE
+            val wantNative = Prefs.daemonOnBoot(this@KeeperService) || Prefs.fanManaged(this@KeeperService) ||
+                Prefs.perfAdaptive(this@KeeperService)
+            val upgraded = wantNative && dirChanged && Priv.backend() != Priv.Backend.NONE
             if (upgraded) {
                 Prefs.setLastNativeDir(this@KeeperService, nativeDir)
                 if (Prefs.daemonOnBoot(this@KeeperService) && !Daemon.stopped) {
@@ -196,7 +202,6 @@ class KeeperService : Service() {
         startForeground(NOTIF_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
         getSystemService(DisplayManager::class.java).registerDisplayListener(displays, handler)
-        syncRotation()
 
         observer = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
@@ -248,6 +253,7 @@ class KeeperService : Service() {
             return START_NOT_STICKY
         }
         val keyguardLocked = isKeyguardLockedForAction("start")
+        syncRotation(forceMouseSync = true)
         handler.post { enforce("start"); syncLock("start", keyguardLocked); AynActions.ensureBottomHomeIfQuickstep(this) }
         val rot = Prefs.rotation(this)
         Rotation.apply(this, rot, keyguardLocked)
@@ -314,6 +320,7 @@ class KeeperService : Service() {
     }
 
     private fun syncLock(why: String, keyguardLocked: Boolean) {
+        if (!mouseSupportNeeded(this)) return
         val locked = Prefs.lockSuspend(this) && keyguardLocked
         if (Daemon.setSuspended(Daemon.SuspendReason.KEYGUARD, locked)) {
             Log.i(TAG, "$why: mouse ${if (locked) "suspended" else "resumed"}")
@@ -364,8 +371,11 @@ class KeeperService : Service() {
         private const val CHANNEL = "pin_keeper"
         private const val NOTIF_ID = 1
 
+        private fun mouseSupportNeeded(ctx: Context) = Prefs.daemonOnBoot(ctx) || Daemon.manuallyStarted ||
+            Prefs.lockSuspend(ctx) || Prefs.legacyDefaults(ctx)
+
         private fun needed(ctx: Context) = Prefs.pinManaged(ctx) || Prefs.imeRebindFix(ctx) ||
-            Prefs.lockSuspend(ctx) || Prefs.rotation(ctx) != RotationMode.AUTO ||
+            Prefs.lockSuspend(ctx) || Daemon.manuallyStarted || Prefs.rotation(ctx) != RotationMode.AUTO ||
             Prefs.rotationHint(ctx) || Prefs.rotationLockscreenLandscape(ctx) ||
             Prefs.pipFixMode(ctx) != PipFixMode.OFF ||
             Prefs.volumeLink(ctx) || Prefs.appVolumeEnabled(ctx) || Prefs.multiSound(ctx) ||
@@ -376,7 +386,7 @@ class KeeperService : Service() {
         fun sync(ctx: Context) {
             val i = Intent(ctx, KeeperService::class.java)
             val app = ctx.applicationContext
-            if (Prefs.rotation(app) == RotationMode.AUTO) {
+            if (Prefs.rotation(app) == RotationMode.AUTO && Prefs.savedForceLandscape(app) > 0) {
                 Bg.post { Rotation.syncForceLandscape(app, RotationMode.AUTO) }
             }
             if (needed(ctx)) ctx.startForegroundService(i) else ctx.stopService(i)

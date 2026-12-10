@@ -12,7 +12,7 @@ class MouseEmuTileService : TileService() {
         Bg.post {
             val s = Daemon.state()
             if (!s.running) {
-                if (Daemon.start(applicationContext)) {
+                if (Daemon.startManually(applicationContext)) {
                     Thread.sleep(300)
                     Daemon.toggle()
                 }

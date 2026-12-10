@@ -1,6 +1,8 @@
 package dev.popcat19.thorutil
 
 import android.content.Context
+import android.content.SharedPreferences
+import dev.popcat19.thorutil.onboarding.ProfileOption
 import org.json.JSONObject
 
 object Export {
@@ -30,9 +32,9 @@ object Export {
         "scroll_speed" to Section.MOUSE,
         "daemon_on_boot" to Section.MOUSE,
         "lock_suspend" to Section.MOUSE,
-        "mouse_rotate_dpad" to Section.MOUSE,
+        ProfileOption.ROTATE_DPAD.key to Section.MOUSE,
         "mouse_ignore_touch_focus" to Section.MOUSE,
-        "mouse_idle_hide" to Section.MOUSE,
+        ProfileOption.HIDE_CURSOR.key to Section.MOUSE,
         "mouse_idle_hide_s" to Section.MOUSE,
         "odin_key_first" to Section.MOUSE,
         "odin_key_second" to Section.MOUSE,
@@ -40,7 +42,7 @@ object Export {
         "rotation_hint" to Section.ROTATION,
         "rotation_bottom" to Section.ROTATION,
         "rotation_lockscreen_landscape" to Section.ROTATION,
-        "rotation_reverse_in_cycle" to Section.ROTATION,
+        ProfileOption.REVERSE_PORTRAIT.key to Section.ROTATION,
         "pip_fix_mode" to Section.PIP,
         "density_presets" to Section.DENSITY,
         "volume_link" to Section.VOLUME,
@@ -91,34 +93,58 @@ object Export {
         val p = Prefs.prefs(ctx)
         val j = JSONObject()
         for ((k, v) in p.all) {
-            val sec = if (k.startsWith("fb_")) Section.FEEDBACK else sections[k]
+            val sec = section(k)
             if (sec != null && sec in s) j.put(k, v)
+        }
+        // Back up resolved defaults without transferring install origin or profile state.
+        for ((key, value) in mapOf(
+            "lock_suspend" to Prefs.lockSuspend(ctx),
+            "rotation_lockscreen_landscape" to Prefs.rotationLockscreenLandscape(ctx),
+            "app_volume_enabled" to Prefs.appVolumeEnabled(ctx),
+            ProfileOption.ROTATE_DPAD.key to Prefs.mouseRotateDpad(ctx),
+            ProfileOption.HIDE_CURSOR.key to Prefs.mouseIdleHide(ctx),
+            ProfileOption.REVERSE_PORTRAIT.key to Prefs.rotationReverseInCycle(ctx),
+        )) {
+            if (sections[key] in s) j.put(key, value)
         }
         return JSONObject().put("app", "thorutil").put("format", FORMAT).put("prefs", j).toString(2)
     }
 
-    // Returns the number of keys applied. Throws on malformed or foreign files.
-    fun import(ctx: Context, json: String, s: Set<Section>): Int {
+    internal class Import(private val values: Map<String, Any>) {
+        val affectedSections = values.keys.mapNotNull(::section).toSet()
+
+        fun apply(prefs: SharedPreferences): Int {
+            if (values.isEmpty()) return 0
+            val e = prefs.edit()
+            for ((k, v) in values) {
+                when (v) {
+                    is Float -> e.putFloat(k, v)
+                    is Boolean -> e.putBoolean(k, v)
+                    is Int -> e.putInt(k, v)
+                    is String -> e.putString(k, v)
+                }
+            }
+            check(e.commit()) { "Could not save config" }
+            return values.size
+        }
+    }
+
+    internal fun stage(json: String, selected: Set<Section>): Import {
         val root = JSONObject(json)
         require(root.optString("app") == "thorutil") { "Not a ThorUtil config" }
         val j = root.getJSONObject("prefs")
-        val p = Prefs.prefs(ctx)
-        val e = p.edit()
-        var n = 0
-        for (k in j.keys()) {
-            val sec = if (k.startsWith("fb_")) Section.FEEDBACK else sections[k]
-            if (sec == null || sec !in s) continue
-            val v = j.get(k)
-            when {
-                k in floats && v is Number -> e.putFloat(k, v.toFloat())
-                v is Boolean -> e.putBoolean(k, v)
-                v is Int -> e.putInt(k, v)
-                v is String -> e.putString(k, v)
-                else -> continue
-            }
-            n++
-        }
-        e.commit()
-        return n
+        return stage(j.keys().asSequence().map { it to j.get(it) }, selected)
     }
+
+    internal fun stage(entries: Sequence<Pair<String, Any>>, selected: Set<Section>): Import = Import(buildMap {
+        for ((k, v) in entries) {
+            if (section(k) !in selected) continue
+            when {
+                k in floats && v is Number -> put(k, v.toFloat())
+                v is Boolean || v is Int || v is String -> put(k, v)
+            }
+        }
+    })
+
+    private fun section(key: String) = if (key.startsWith("fb_")) Section.FEEDBACK else sections[key]
 }

@@ -80,7 +80,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
                     }
                 } else {
                     PmdQuickAction(PromptGlyph.X, "Start daemon", style = PmdButtonStyle.CTA) {
-                        act { Daemon.start(ctx) }
+                        act { Daemon.startManually(ctx) }
                     }
                 },
                 PmdQuickAction(
@@ -89,7 +89,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
                     enabled = state.running,
                     style = PmdButtonStyle.DANGER,
                 ) {
-                    act { Daemon.stop() }
+                    act { Daemon.stopManually(ctx) }
                 },
                 PmdQuickAction(
                     glyph = PromptGlyph.START,

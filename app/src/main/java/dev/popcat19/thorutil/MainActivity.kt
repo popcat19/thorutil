@@ -83,6 +83,10 @@ import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.FeedbackCard
 import dev.popcat19.thorutil.launcher.LauncherActivity
 import dev.popcat19.thorutil.launcher.LauncherCard
+import dev.popcat19.thorutil.onboarding.ProfileAction
+import dev.popcat19.thorutil.onboarding.ProfileCard
+import dev.popcat19.thorutil.onboarding.ProfileDialog
+import dev.popcat19.thorutil.onboarding.ProfileState
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
@@ -714,6 +718,8 @@ private fun SettingsBentoScreen(
     var backend by remember { mutableStateOf(Priv.Backend.NONE) }
     var tick by remember { mutableIntStateOf(0) }
     var prefsEpoch by remember { mutableIntStateOf(0) }
+    val profileState = remember(prefsEpoch) { Prefs.profileState(ctx) }
+    var showProfile by remember { mutableStateOf(profileState == ProfileState.PENDING) }
     var showChangelog by remember { mutableStateOf(false) }
     var showAllChangelog by remember { mutableStateOf(false) }
     var cardHasFocus by remember { mutableStateOf(false) }
@@ -860,7 +866,9 @@ private fun SettingsBentoScreen(
     }
 
     LaunchedEffect(tick) {
-        backend = withContext(Dispatchers.IO) { Priv.backend() }
+        backend = withContext(Dispatchers.IO) {
+            Priv.backend(probeRoot = tick > 0 || Prefs.legacyDefaults(ctx))
+        }
     }
 
     // Large viewport/scroll transitions animate smoothly for spatial continuity when OS animations are enabled;
@@ -1184,6 +1192,7 @@ private fun SettingsBentoScreen(
                                                     onRecheckPriv = summaryDeps.onRecheckPriv,
                                                     onOpenChangelog = summaryDeps.onOpenChangelog,
                                                     onDismissPending = summaryDeps.onDismissPending,
+                                                    onReviewProfile = { showProfile = true },
                                                     onExperimentalShellChange = onExperimentalShellChange,
                                                     onImported = {
                                                         prefsEpoch++
@@ -1255,7 +1264,19 @@ private fun SettingsBentoScreen(
         )
     }
 
-    if (showChangelog) {
+    if (showProfile) {
+        ProfileDialog(
+            state = profileState,
+            onDismiss = {
+                Prefs.updateProfile(ctx, ProfileAction.NOT_NOW)
+                showProfile = false
+            },
+            onAction = { action ->
+                Prefs.updateProfile(ctx, action)
+                showProfile = false
+            },
+        )
+    } else if (showChangelog) {
         val items = if (showAllChangelog || pending.isEmpty()) Changelog.changes else pending
         ChangelogDialog(
             ctx = ctx,
@@ -1290,6 +1311,7 @@ private fun CardSlot(
     onRecheckPriv: () -> Unit,
     onOpenChangelog: (Boolean) -> Unit,
     onDismissPending: () -> Unit,
+    onReviewProfile: () -> Unit,
     onExperimentalShellChange: (Boolean) -> Unit,
     onImported: () -> Unit,
     onBumpPrefs: () -> Unit,
@@ -1317,7 +1339,7 @@ private fun CardSlot(
                     when (backend) {
                         Priv.Backend.SHIZUKU -> "Persistent Shizuku shell active."
                         Priv.Backend.ROOT -> "Root shell active."
-                        Priv.Backend.NONE -> "Start Shizuku and grant access, or grant root."
+                        Priv.Backend.NONE -> "Start Shizuku and grant access, or use Recheck to check root."
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -1364,6 +1386,7 @@ private fun CardSlot(
                 }
             }
         }
+        SettingsCardId.PROFILE -> ProfileCard(Prefs.profileState(LocalContext.current), onReviewProfile)
         SettingsCardId.PIN -> PinCard(prefsEpoch)
         SettingsCardId.ROTATION -> RotationCard(prefsEpoch)
         SettingsCardId.PIP -> PipCard(prefsEpoch)

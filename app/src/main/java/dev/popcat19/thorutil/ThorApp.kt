@@ -21,6 +21,7 @@ class ThorApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Prefs.prefs(this)
         dev.popcat19.thorutil.diag.DiagLog.init(this)
         Shizuku.addBinderReceivedListenerSticky(onBinder)
         Shizuku.addBinderDeadListener(onBinderDead)
@@ -36,7 +37,7 @@ class ThorApp : Application() {
                 Log.i(TAG, "$why: shizuku not ready")
                 return@post
             }
-            if (wantAudio) {
+            if (Prefs.appVolumeEnabled(this) || Prefs.multiSound(this)) {
                 AppVolumeController.sync(this, force = true)
             }
             if (Prefs.daemonOnBoot(this) && !Daemon.state().running) {
