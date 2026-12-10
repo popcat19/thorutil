@@ -47,6 +47,35 @@ class DspTest {
         assertEquals(DspRoute.UNKNOWN, routePolicy(emptyList(), listOf(s), true))
     }
 
+    @Test fun conflictingClientsAreIdentified() {
+        val dump = """
+            Effect ID 35:
+                - name: JamesDSP v4.01
+                2 Clients:
+                    Pid Priority Ctrl Locked client server
+                    1234 0 yes yes 0 0
+                    5678${'\t'}0 no yes 0 0
+                Status Engine:
+                    000 other
+            Effect ID 36:
+                - name: Equalizer
+                1 Clients:
+                    Pid Priority Ctrl Locked client server
+                    9012 0 yes yes 0 0
+        """.trimIndent()
+        assertEquals(listOf(1234, 5678), jamesDspClientPids(dump))
+    }
+
+    @Test fun stopActionIsScopedToJamesDsp() {
+        assertTrue(DspController.canStopJamesDsp("DSP stopped: JamesDSP controller (james.dsp) is running; stop it first"))
+        assertFalse(DspController.canStopJamesDsp("DSP stopped: backend not installed"))
+        assertTrue(DspController.stopJamesDsp { command ->
+            assertEquals("am force-stop --user current james.dsp && ! pidof james.dsp >/dev/null", command)
+            dev.popcat19.thorutil.Priv.Result(0, "")
+        })
+        assertFalse(DspController.stopJamesDsp { dev.popcat19.thorutil.Priv.Result(1, "") })
+    }
+
     @Test fun ownershipRequiresExactlyOneControllingClient() {
         val dump = """
             Effect ID 35:

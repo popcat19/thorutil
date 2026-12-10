@@ -87,6 +87,19 @@ internal fun DspCard() {
             }
         }
         if (status.startsWith("DSP stopped") && DspStore.requested(ctx)) {
+            if (DspController.canStopJamesDsp(status)) {
+                Text("Conflicting app: JamesDSP (james.dsp). Stopping the app keeps the audio backend installed.", style = MaterialTheme.typography.bodySmall)
+                PmdButton("Stop JamesDSP & retry", onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val stopped = withContext(Dispatchers.IO) { DspController.stopJamesDsp() }
+                            if (stopped) KeeperService.sync(ctx) else error = "Could not stop JamesDSP (james.dsp)."
+                        } finally { busy = false }
+                    }
+                }, enabled = supported && !busy)
+            }
             PmdButton("Retry DSP", onClick = { KeeperService.sync(ctx) }, enabled = supported && !busy)
         }
         Text(if (supported) status else "Available on AYN Thor Android 13", style = MaterialTheme.typography.bodySmall)
