@@ -748,6 +748,7 @@ fun PmdTextField(
     editSignal: Int = 0,
     onEditingChange: ((editing: Boolean, restoreParentFocus: Boolean) -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    maxLines: Int = 1,
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
@@ -957,9 +958,9 @@ fun PmdTextField(
     val shellHeight = if (useContract) PmdMouseTokens.fieldHeight.dp else PmdDimen.controlMinH
     val shellFill = contractPaint?.fill?.color(p) ?: p.base00
     val stroke = if (useContract) PmdMouseTokens.stroke.dp else PmdDimen.stroke0xs
-    val contentWidth = if (useContract) Modifier else Modifier.fillMaxWidth()
-    val shellAlign = if (centered) Alignment.Center else Alignment.CenterStart
-    val effectiveKeyboardOptions = if (keyboardOptions.imeAction == ImeAction.Default) {
+    val contentWidth = if (useContract && maxLines == 1) Modifier else Modifier.fillMaxWidth()
+    val shellAlign = if (centered) Alignment.Center else if (maxLines > 1) Alignment.TopStart else Alignment.CenterStart
+    val effectiveKeyboardOptions = if (maxLines == 1 && keyboardOptions.imeAction == ImeAction.Default) {
         keyboardOptions.copy(imeAction = ImeAction.Done)
     } else {
         keyboardOptions
@@ -1011,7 +1012,7 @@ fun PmdTextField(
         contentAlignment = shellAlign,
     ) {
         if (editing) {
-            // Reset BringIntoViewSpec inside BasicTextField so its single-line internal text scroll
+            // Reset BringIntoViewSpec inside BasicTextField so its internal text scroll
             // does not inherit the parent column's 1/3 vertical lookahead spec.
             val defaultBringIntoViewSpec = remember { object : BringIntoViewSpec {} }
             CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
@@ -1019,7 +1020,8 @@ fun PmdTextField(
                     value = value,
                     onValueChange = onValueChange,
                     enabled = enabled,
-                    singleLine = true,
+                    singleLine = maxLines == 1,
+                    maxLines = maxLines,
                     textStyle = textStyle,
                     cursorBrush = SolidColor(p.base07),
                     keyboardOptions = effectiveKeyboardOptions,
@@ -1072,7 +1074,7 @@ fun PmdTextField(
                     },
                     fontFamily = if (value.isEmpty() && placeholder.isNotEmpty()) PmdFonts.fredoka else textStyle.fontFamily,
                 ),
-                maxLines = 1,
+                maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = contentWidth,
             )

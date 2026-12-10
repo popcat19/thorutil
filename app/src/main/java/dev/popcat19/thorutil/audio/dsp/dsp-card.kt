@@ -5,15 +5,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdDialog
+import dev.popcat19.thorutil.pmd.PmdTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -21,6 +25,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun DspCard() {
     val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val status by DspController.status.collectAsState()
     val supported = Build.MODEL == "AYN Thor" && Build.VERSION.SDK_INT == 33
@@ -28,25 +33,27 @@ internal fun DspCard() {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf(DspStore.Layer.PERSONAL) }
+    var editor by remember { mutableStateOf<DspStore.Layer?>(null) }
+    var draft by remember { mutableStateOf("") }
+    fun save(layer: DspStore.Layer, readText: () -> String) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { DspStore.import(ctx, layer, readText()) }
+                editor = null
+                revision++
+                KeeperService.sync(ctx)
+            } catch (e: Exception) { error = e.message ?: "Import failed" }
+            finally { busy = false }
+        }
+    }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            busy = true
-            val layer = target
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        val text = checkNotNull(ctx.contentResolver.openInputStream(uri)).use { stream ->
-                            val bytes = stream.readNBytes(DspPreset.MAX_BYTES + 1)
-                            require(bytes.size <= DspPreset.MAX_BYTES) { "Preset too large" }
-                            bytes.toString(Charsets.UTF_8)
-                        }
-                        DspStore.import(ctx, layer, text)
-                    }
-                    error = null
-                    revision++
-                    KeeperService.sync(ctx)
-                } catch (e: Exception) { error = e.message ?: "Import failed" }
-                finally { busy = false }
+        if (uri != null) save(target) {
+            checkNotNull(ctx.contentResolver.openInputStream(uri)).use { stream ->
+                val bytes = stream.readNBytes(DspPreset.MAX_BYTES + 1)
+                require(bytes.size <= DspPreset.MAX_BYTES) { "Preset too large" }
+                bytes.toString(Charsets.UTF_8)
             }
         }
     }
@@ -57,10 +64,17 @@ internal fun DspCard() {
             val source = remember(revision, layer) { DspStore.source(ctx, layer) }
             val enabled = remember(revision, layer) { DspStore.enabled(ctx, layer) }
             val personal = layer == DspStore.Layer.PERSONAL
-            PmdButton(if (personal) "Import APO bell preset" else "Import GraphicEQ text", onClick = {
-                target = layer
-                open.launch(arrayOf("text/*", "application/octet-stream"))
-            }, enabled = supported && !busy)
+            Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+                PmdButton(if (personal) "Import APO" else "Import GraphicEQ", onClick = {
+                    target = layer
+                    open.launch(arrayOf("text/*", "application/octet-stream"))
+                }, enabled = supported && !busy)
+                PmdButton("Edit text", onClick = {
+                    draft = source.orEmpty()
+                    error = null
+                    editor = layer
+                }, enabled = supported && !busy)
+            }
             SwitchRow(
                 title = if (personal) "Personal EQ" else "Speaker EQ",
                 checked = enabled,
@@ -76,6 +90,38 @@ internal fun DspCard() {
             PmdButton("Retry DSP", onClick = { KeeperService.sync(ctx) }, enabled = supported && !busy)
         }
         Text(if (supported) status else "Available on AYN Thor Android 13", style = MaterialTheme.typography.bodySmall)
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (editor == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
+    editor?.let { layer ->
+        val dismiss = { if (!busy) { editor = null; error = null } }
+        PmdDialog(
+            title = if (layer == DspStore.Layer.PERSONAL) "Edit APO preset" else "Edit GraphicEQ preset",
+            onDismissRequest = dismiss,
+            confirmButton = { PmdButton("Save", onClick = {
+                val text = draft
+                save(layer) { text }
+            }, enabled = !busy && draft.isNotBlank()) },
+            dismissButton = { PmdButton("Cancel", onClick = dismiss, enabled = !busy) },
+        ) {
+            PmdButton("Paste clipboard", onClick = {
+                val text = clipboard.getText()?.text
+                when {
+                    text.isNullOrBlank() -> error = "Clipboard is empty"
+                    text.length > DspPreset.MAX_BYTES -> error = "Preset too large"
+                    else -> { draft = text; error = null }
+                }
+            }, enabled = !busy)
+            PmdTextField(
+                value = draft,
+                onValueChange = { if (it.length <= DspPreset.MAX_BYTES) draft = it else error = "Preset too large" },
+                placeholder = if (layer == DspStore.Layer.PERSONAL) "Preamp: 0 dB\nFilter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1" else "GraphicEQ: 100 -4; 1000 -8;",
+                maxLines = 8,
+                monospace = true,
+                isError = error != null,
+                enabled = !busy,
+            )
+            Text("Saving validates the text and turns this layer off until you enable it again.", style = MaterialTheme.typography.bodySmall)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
     }
 }
