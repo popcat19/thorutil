@@ -21,7 +21,8 @@ flowchart TD
     dsp_attach["Verified: isolated JamesDSP attachment"] --> dsp_cut["Verified: speaker GraphicEQ cut"]
     dsp_cut --> dsp_bells["Verified: APO bell response shape on 48 kHz speakers"]
     dsp_bells --> dsp_stack["Verified: independent and combined EQ stages on speakers"]
-    dsp_stack --> dsp["Verify preset routing and backend persistence"]
+    dsp_stack --> dsp_routes["Verified: preset commands across A2DP / speaker transitions"]
+    dsp_routes --> dsp["Verify backend persistence and real-playback route policy"]
     dsp --> boost
     dsp --> packs["Ship local data pack import and rollback"]
     packs --> updates["Later: check for pack updates"]
