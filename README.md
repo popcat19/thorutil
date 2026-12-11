@@ -8,7 +8,7 @@ IME pin persistence, native mouse emulation and top display rotation control for
 - **Native Mouse Mode**: OS-level pointer driven by left stick, right stick vertical and horizontal wheel scroll, with proper dead zone and no fake touch events
 - Quick Settings tiles for mouse mode, IME pin and top display rotation
 - **Top display rotation**: Auto, Portrait or Landscape via tile or app, plus an optional rotate button when the device is held the other way. Portrait works by holding a 1×1 overlay; it turns off Odin's Force Landscape while active and restores it on Auto
-- **Gesture pill**: Display → Gesture pill hides the visual handle on rooted AYN Thor Android 13 firmware without changing gesture settings or navigation insets
+- **Gesture pill**: Display → Gesture pill configures the SystemUI handle on rooted AYN Thor Android 13 firmware. The change can wait until Android recreates the navbar. The separate AYN bottom home bar setting stays unchanged and can be opened from the card when it is hiding the bar.
 - **Odin shortcut clear**: one button empties Odin's gamepad-to-mouse shortcut so it can't fight the daemon, with restore
 - Toggle mouse via QS tile or double-press Select
 - A = left click, X = right, R3 = middle, B = back, Y = forward; L3 moves the pointer between screens
