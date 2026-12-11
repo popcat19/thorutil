@@ -33,6 +33,24 @@ internal enum class PmdRole {
 internal data class PmdControlPaint(val fill: PmdRole, val text: PmdRole?, val outline: PmdRole?, val weight: Int = 0)
 internal data class PmdControlCorners(val topLeft: Int, val topRight: Int, val bottomRight: Int, val bottomLeft: Int) {
     fun shape() = RoundedCornerShape(topLeft.dp, topRight.dp, bottomRight.dp, bottomLeft.dp)
+
+    fun railRadii(width: Float, height: Float, density: Float, out: FloatArray) {
+        val limit = height / 2
+        val tl = minOf(topLeft * density, limit)
+        val tr = minOf(topRight * density, limit)
+        val br = minOf(bottomRight * density, limit)
+        val bl = minOf(bottomLeft * density, limit)
+        val widestPair = maxOf(tl + tr, bl + br)
+        val scale = if (widestPair > width) width / widestPair else 1f
+        out[0] = tl * scale
+        out[1] = out[0]
+        out[2] = tr * scale
+        out[3] = out[2]
+        out[4] = br * scale
+        out[5] = out[4]
+        out[6] = bl * scale
+        out[7] = out[6]
+    }
 }
 
 internal data class PmdControlInput(

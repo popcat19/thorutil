@@ -9,6 +9,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -108,6 +109,7 @@ fun resolvePmdInputArgb(
 }
 
 internal class PmdSearchShell(context: Context) : LinearLayout(context) {
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     var onPointerChange: (() -> Unit)? = null
     var pointerHovered = false
         private set
@@ -128,7 +130,8 @@ internal class PmdSearchShell(context: Context) : LinearLayout(context) {
         val held = when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> true
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
-            MotionEvent.ACTION_MOVE -> pointerHeld && event.x >= 0 && event.x < width && event.y >= 0 && event.y < height
+            MotionEvent.ACTION_MOVE -> pointerHeld && event.x >= -touchSlop && event.x < width + touchSlop &&
+                event.y >= -touchSlop && event.y < height + touchSlop
             else -> pointerHeld
         }
         setPointerHeld(held)

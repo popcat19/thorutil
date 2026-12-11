@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,52 +100,9 @@ fun NumberSetting(
 
     val invalid = text.toFloatOrNull()?.let { it !in range } ?: true
 
-    if (inlineRail && slider) {
-        PmdFlatSlider(
-            value, range, step,
-            enabled = enabled,
-            semanticsLabel = spokenLabel,
-            activateBeforeStepping = true,
-            frame = { outline, rail ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .sliderOutline(outline)
-                        .padding(PmdAtomTokens.spacingCompact.dp),
-                    verticalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
-                ) {
-                    Text(spokenLabel, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.base05 else p.base03)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingPair.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        rail(Modifier.weight(1f))
-                        PmdTextField(
-                            value = text,
-                            onValueChange = { t ->
-                                text = t
-                                t.toFloatOrNull()?.takeIf { it in range }?.let(onChange)
-                            },
-                            isError = invalid,
-                            enabled = enabled,
-                            compact = true,
-                            centered = true,
-                            onEditingChange = { nowEditing, _ -> if (!nowEditing) text = fmt(value) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.widthIn(min = PmdAtomTokens.fieldMinWidth.dp, max = 96.dp).semantics {
-                                contentDescription = spokenLabel
-                                if (invalid) error("Enter a number between ${fmt(range.start)} and ${fmt(range.endInclusive)}")
-                            },
-                        )
-                    }
-                }
-            },
-        ) { onChange(snap(it)) }
-        return
-    }
-
+    val standaloneField = inlineRail && slider
     val clusterRequester = remember { FocusRequester() }
+    val railRequester = remember { FocusRequester() }
     val clusterInteraction = remember { MutableInteractionSource() }
     val clusterRawFocused by clusterInteraction.collectIsFocusedAsState()
     var fieldEditing by remember { mutableStateOf(false) }
@@ -162,10 +120,13 @@ fun NumberSetting(
         }
     }
 
-    val clusterFocusMod = if (allowFocus && enabled && !fieldEditing) {
+    val clusterFocusMod = if (!standaloneField && allowFocus && enabled && !fieldEditing) {
         Modifier
             .focusRequester(clusterRequester)
-            .focusProperties { canFocus = true }
+            .focusProperties {
+                canFocus = true
+                if (slider) down = railRequester
+            }
             .onPreviewKeyEvent { ev ->
                 if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
@@ -192,28 +153,16 @@ fun NumberSetting(
     val decShape = PmdAtomTokens.joinedLeft.shape()
     val incShape = PmdAtomTokens.joinedRight.shape()
 
-    Column(verticalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp)) {
+    val editor: @Composable () -> Unit = {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
                 .then(if (clusterFocused) Modifier.border(PmdAtomTokens.stroke.dp, p.base06, clusterShape) else Modifier)
                 .then(clusterFocusMod)
-                .padding(PmdAtomTokens.spacingCompact.dp),
+                .then(if (!standaloneField) Modifier.padding(PmdAtomTokens.spacingCompact.dp) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
         ) {
-            Text(
-                spokenLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (enabled) p.base05 else p.base03,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = PmdAtomTokens.spacingPair.dp),
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
-            ) {
+            if (!standaloneField) {
                 PmdIconButton(
                     painter = painterResource(R.drawable.ic_tabler_minus),
                     contentDescription = "Decrease $label",
@@ -222,34 +171,34 @@ fun NumberSetting(
                     shape = decShape,
                     onClick = { onChange(snap(value - step)) },
                 )
-                PmdTextField(
-                    value = text,
-                    onValueChange = { t ->
-                        text = t
-                        t.toFloatOrNull()?.takeIf { it in range }?.let(onChange)
-                    },
-                    isError = invalid,
-                    enabled = enabled,
-                    compact = true,
-                    centered = true,
-                    focusableShell = false,
-                    editSignal = editSignal,
-                    onEditingChange = { nowEditing, restoreParentFocus ->
-                        val wasEditing = fieldEditing
-                        fieldEditing = nowEditing
-                        if (wasEditing && !nowEditing) {
-                            text = fmt(value)
-                            if (restoreParentFocus && allowFocus) {
-                                restoreClusterSignal++
-                            }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.widthIn(min = PmdAtomTokens.fieldMinWidth.dp, max = 96.dp).semantics {
-                        contentDescription = spokenLabel
-                        if (invalid) error("Enter a number between ${fmt(range.start)} and ${fmt(range.endInclusive)}")
-                    },
-                )
+            }
+            PmdTextField(
+                value = text,
+                onValueChange = { t ->
+                    text = t
+                    t.toFloatOrNull()?.takeIf { it in range }?.let(onChange)
+                },
+                isError = invalid,
+                enabled = enabled,
+                compact = true,
+                centered = true,
+                focusableShell = standaloneField,
+                editSignal = editSignal,
+                onEditingChange = { nowEditing, restoreParentFocus ->
+                    val wasEditing = fieldEditing
+                    fieldEditing = nowEditing
+                    if (!nowEditing && (standaloneField || wasEditing)) {
+                        text = fmt(value)
+                        if (!standaloneField && restoreParentFocus && allowFocus) restoreClusterSignal++
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.widthIn(min = PmdAtomTokens.fieldMinWidth.dp, max = 96.dp).semantics {
+                    contentDescription = spokenLabel
+                    if (invalid) error("Enter a number between ${fmt(range.start)} and ${fmt(range.endInclusive)}")
+                },
+            )
+            if (!standaloneField) {
                 PmdIconButton(
                     painter = painterResource(R.drawable.ic_tabler_plus),
                     contentDescription = "Increase $label",
@@ -260,15 +209,55 @@ fun NumberSetting(
                 )
             }
         }
-        if (slider) {
-            PmdFlatSlider(
-                value = value,
-                range = range,
-                step = step,
-                enabled = enabled,
-                semanticsLabel = spokenLabel,
-                onValueChange = { onChange(snap(it)) },
-            )
+    }
+    val caption: @Composable (Modifier) -> Unit = { modifier ->
+        Text(spokenLabel, modifier = modifier, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.base05 else p.base03)
+    }
+    if (slider) {
+        PmdFlatSlider(
+            value, range, step,
+            enabled = enabled,
+            semanticsLabel = spokenLabel,
+            activateBeforeStepping = standaloneField,
+            frame = { outline, rail ->
+                Column(
+                    modifier = Modifier.fillMaxWidth().sliderOutline(outline).padding(PmdAtomTokens.spacingCompact.dp),
+                    verticalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
+                ) {
+                    caption(Modifier)
+                    val railFocus = if (standaloneField) Modifier else Modifier
+                        .focusRequester(railRequester)
+                        .focusProperties { if (!fieldEditing) up = clusterRequester }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (!standaloneField && maxWidth < 256.dp) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.End,
+                            ) {
+                                editor()
+                                rail(railFocus)
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingPair.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                rail(Modifier.weight(1f).then(railFocus))
+                                editor()
+                            }
+                        }
+                    }
+                }
+            },
+        ) { onChange(snap(it)) }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            caption(Modifier.weight(1f).padding(start = PmdAtomTokens.spacingCompact.dp, end = PmdAtomTokens.spacingPair.dp))
+            editor()
         }
     }
 }
@@ -284,8 +273,8 @@ private fun PmdFlatSlider(
     step: Float,
     enabled: Boolean = true,
     semanticsLabel: String,
-    activateBeforeStepping: Boolean = false,
-    frame: (@Composable (Color?, @Composable (Modifier) -> Unit) -> Unit)? = null,
+    activateBeforeStepping: Boolean,
+    frame: @Composable (Color?, @Composable (Modifier) -> Unit) -> Unit,
     onValueChange: (Float) -> Unit,
 ) {
     val p = LocalPmdPalette.current
@@ -308,8 +297,6 @@ private fun PmdFlatSlider(
         p, enabled, hovered, focused, adjusting && !activateBeforeStepping, dragging || pointerPressed,
     )
     val frameOutline = paint.rowRing?.let { Color(it) }
-    val railPad = (if (frame == null) PmdAtomTokens.spacingCompact else 0).dp
-    val railPadPx by rememberUpdatedState(with(density) { railPad.roundToPx() })
     val latestHandleW by rememberUpdatedState(with(density) { PmdAtomTokens.railKnob.dp.toPx() })
     val steps = ((range.endInclusive - range.start) / step).roundToInt().minus(1).coerceAtLeast(0)
 
@@ -333,7 +320,7 @@ private fun PmdFlatSlider(
     fun updateAt(x: Float) {
         if (!enabled) return
         val curSpan = (latestRange.endInclusive - latestRange.start).coerceAtLeast(1e-6f)
-        val f = pmdRailFractionAt(trackWidthPx - 2 * railPadPx, latestHandleW, x - railPadPx) ?: return
+        val f = pmdRailFractionAt(trackWidthPx, latestHandleW, x) ?: return
         latestOnValueChange(latestRange.start + f * curSpan)
     }
 
@@ -413,17 +400,10 @@ private fun PmdFlatSlider(
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .sliderOutline(if (frame == null) frameOutline else null)
-                    .padding(railPad),
-            ) {
-                PmdRail(frac, Color(paint.active), PmdAtomTokens.railTrack.color(p))
-            }
+            PmdRail(frac, Color(paint.active), PmdAtomTokens.railTrack.color(p))
         }
     }
-    if (frame == null) rail(Modifier) else frame(frameOutline, rail)
+    frame(frameOutline, rail)
 }
 
 @Composable

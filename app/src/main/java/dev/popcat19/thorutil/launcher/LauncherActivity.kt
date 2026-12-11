@@ -1926,7 +1926,19 @@ open class LauncherActivity : Activity() {
             setCanceledOnTouchOutside(true)
         }
 
-        val rowsScroll = ScrollView(uiCtx).apply {
+        val maxListHeight = (uiCtx.resources.displayMetrics.heightPixels * 0.56f).toInt().coerceAtLeast(dp(180))
+        val rowsScroll = object : ScrollView(uiCtx) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val cappedHeightSpec = when (View.MeasureSpec.getMode(heightMeasureSpec)) {
+                    View.MeasureSpec.EXACTLY -> heightMeasureSpec
+                    View.MeasureSpec.AT_MOST -> View.MeasureSpec.makeMeasureSpec(
+                        minOf(View.MeasureSpec.getSize(heightMeasureSpec), maxListHeight), View.MeasureSpec.AT_MOST,
+                    )
+                    else -> View.MeasureSpec.makeMeasureSpec(maxListHeight, View.MeasureSpec.AT_MOST)
+                }
+                super.onMeasure(widthMeasureSpec, cappedHeightSpec)
+            }
+        }.apply {
             noFocus()
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -1985,7 +1997,6 @@ open class LauncherActivity : Activity() {
         )
         val dm = uiCtx.resources.displayMetrics
         val cardWidth = kotlin.math.min((dm.widthPixels * 0.86f).toInt(), dp(360))
-        val maxListHeight = (dm.heightPixels * 0.56f).toInt().coerceAtLeast(dp(180))
 
         val scrim = object : FrameLayout(uiCtx) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -2145,10 +2156,9 @@ open class LauncherActivity : Activity() {
             rowsContainer.addView(row)
         }
         rowsScroll.addView(rowsContainer)
-        val estimatedListHeight = items.size * dp(44)
         rowsScroll.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            if (estimatedListHeight > maxListHeight) maxListHeight else ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
         )
         card.addView(rowsScroll)
 

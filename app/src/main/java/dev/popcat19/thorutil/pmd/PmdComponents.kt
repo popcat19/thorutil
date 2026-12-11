@@ -338,6 +338,7 @@ fun PmdBentoCard(
     val p = LocalPmdPalette.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val fill = when {
         passive -> p.base00
         atomic -> p.base02
@@ -347,6 +348,7 @@ fun PmdBentoCard(
         BorderStroke(PmdDimen.stroke0xs, p.base01)
     } else {
         when {
+            pressed -> null
             focusState == PmdCardFocus.CARD_SELECTED -> BorderStroke(PmdDimen.stroke0xs, p.base06)
             focusState == PmdCardFocus.CARD_ACTIVE -> BorderStroke(PmdDimen.stroke0xs, p.base05)
             hovered && onSelectCard != null -> BorderStroke(PmdDimen.stroke0xs, p.base05)

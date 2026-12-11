@@ -88,6 +88,26 @@ class PmdAtomContractTest {
     }
 
     @Test
+    fun railCornersScaleTogetherWhenSegmentsNarrow() {
+        val radii = FloatArray(8)
+        for (density in listOf(1f, 1.5f, 2f)) {
+            PmdAtomTokens.railLeading.railRadii(12f * density, 12f * density, density, radii)
+            assertEquals(6f * density, radii[0], 0.0001f)
+            assertEquals(4f * density, radii[2], 0.0001f)
+            for (width in 1..9) {
+                val px = width * density
+                PmdAtomTokens.railLeading.railRadii(px, 12f * density, density, radii)
+                assertEquals(px * 0.6f, radii[0], 0.0001f)
+                assertEquals(px * 0.4f, radii[2], 0.0001f)
+                assertEquals(px, radii[4] + radii[6], 0.0001f)
+                PmdAtomTokens.railTrailing.railRadii(px, 12f * density, density, radii)
+                assertEquals(px * 0.4f, radii[0], 0.0001f)
+                assertEquals(px * 0.6f, radii[2], 0.0001f)
+            }
+        }
+    }
+
+    @Test
     fun railPointerMappingInvertsDrawnKnobCenters() {
         val width = 100f
         val knob = PmdAtomTokens.railKnob.toFloat()

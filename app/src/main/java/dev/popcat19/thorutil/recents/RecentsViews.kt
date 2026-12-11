@@ -118,16 +118,7 @@ internal class PmdVolumeSeekView(
 
     private fun drawSegment(canvas: Canvas, left: Float, width: Float, cy: Float, height: Float, corners: PmdControlCorners, color: Int) {
         if (width <= 0f) return
-        val limit = minOf(width, height) / 2
-        fun radius(token: Int) = (token * density).coerceAtMost(limit)
-        radii[0] = radius(corners.topLeft)
-        radii[1] = radii[0]
-        radii[2] = radius(corners.topRight)
-        radii[3] = radii[2]
-        radii[4] = radius(corners.bottomRight)
-        radii[5] = radii[4]
-        radii[6] = radius(corners.bottomLeft)
-        radii[7] = radii[6]
+        corners.railRadii(width, height, density, radii)
         rect.set(left, cy - height / 2, left + width, cy + height / 2)
         path.rewind()
         path.addRoundRect(rect, radii, Path.Direction.CW)
