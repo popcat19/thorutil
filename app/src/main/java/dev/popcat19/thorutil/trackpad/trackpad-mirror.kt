@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil.trackpad
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -22,6 +23,7 @@ import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.popcat19.thorutil.R
+import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.pmd.PmdColor
 
 // Purpose: Capture the top display with Android consent for the Absolute aim preview.
@@ -46,6 +48,7 @@ class TrackpadMirrorConsent : ComponentActivity() {
         } else {
             manager.createScreenCaptureIntent()
         }
+        request.putExtra(ActivityResultContracts.StartActivityForResult.EXTRA_ACTIVITY_OPTIONS_BUNDLE, topDisplayOptions())
         consent.launch(request)
     }
 
@@ -147,6 +150,11 @@ internal class TrackpadMirror(private val projection: MediaProjection, private v
 
 internal fun requestTrackpadMirror(ctx: Context) {
     runCatching {
-        ctx.startActivity(Intent(ctx, TrackpadMirrorConsent::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(
+            Intent(ctx, TrackpadMirrorConsent::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            topDisplayOptions(),
+        )
     }.onFailure { TrackpadSession.reportError(ctx, "Could not open Android’s screen capture prompt.") }
 }
+
+private fun topDisplayOptions(): Bundle = ActivityOptions.makeBasic().setLaunchDisplayId(AynActions.TOP).toBundle()
