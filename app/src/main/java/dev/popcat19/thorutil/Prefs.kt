@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import dev.popcat19.thorutil.onboarding.ProfileAction
 import dev.popcat19.thorutil.onboarding.ProfileOption
 import dev.popcat19.thorutil.onboarding.ProfileStore
+import dev.popcat19.thorutil.trackpad.AbsoluteAimMap
+import dev.popcat19.thorutil.trackpad.AimTapMode
 
 // Device-protected storage so the pin choice is readable before first unlock.
 object Prefs {
@@ -50,6 +52,13 @@ object Prefs {
     private const val MOUSE_IGNORE_TOUCH_FOCUS = "mouse_ignore_touch_focus"
     private const val MOUSE_IDLE_HIDE_S = "mouse_idle_hide_s"
     private const val TRACKPAD_ALT_OPACITY = "trackpad_alt_opacity"
+    private const val TRACKPAD_SENSITIVITY = "trackpad_sensitivity"
+    private const val TRACKPAD_AIM_HEIGHT = "trackpad_aim_height"
+    private const val TRACKPAD_AIM_MIRROR = "trackpad_aim_mirror"
+    private const val TRACKPAD_AIM_KEYS = "trackpad_aim_keys"
+    private const val TRACKPAD_AIM_TAP_MODE = "trackpad_aim_tap_mode"
+    private const val TRACKPAD_PLAYFIELD = "trackpad_aim_playfield"
+    private const val TRACKPAD_TAP_TARGET = "trackpad_aim_tap_target"
     private const val AYN_FOCUS_COMBOS = "ayn_focus_combos"
     private const val AYN_FOCUS_MOVES_PAD = "ayn_focus_moves_pad"
     private const val AYN_HOME_DOUBLE_RECENTS = "ayn_home_double_recents"
@@ -247,6 +256,49 @@ object Prefs {
     fun trackpadAltOpacity(ctx: Context) = sp(ctx).getInt(TRACKPAD_ALT_OPACITY, 80).coerceIn(0, 100)
     fun setTrackpadAltOpacity(ctx: Context, percent: Int) =
         sp(ctx).edit().putInt(TRACKPAD_ALT_OPACITY, percent.coerceIn(0, 100)).apply()
+
+    fun trackpadSensitivity(ctx: Context) = sp(ctx).getInt(TRACKPAD_SENSITIVITY, 100).coerceIn(25, 300)
+    fun setTrackpadSensitivity(ctx: Context, percent: Int) =
+        sp(ctx).edit().putInt(TRACKPAD_SENSITIVITY, percent.coerceIn(25, 300)).apply()
+
+    fun trackpadAimHeight(ctx: Context) = sp(ctx).getInt(TRACKPAD_AIM_HEIGHT, 75).coerceIn(25, 80)
+    fun setTrackpadAimHeight(ctx: Context, percent: Int) =
+        sp(ctx).edit().putInt(TRACKPAD_AIM_HEIGHT, percent.coerceIn(25, 80)).apply()
+
+    fun trackpadAimMirror(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_MIRROR, false)
+    fun setTrackpadAimMirror(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_MIRROR, value).apply()
+    internal fun trackpadAimKeys(ctx: Context) = dev.popcat19.thorutil.trackpad.AimKeys.entries.firstOrNull {
+        it.name == sp(ctx).getString(TRACKPAD_AIM_KEYS, null)
+    } ?: dev.popcat19.thorutil.trackpad.AimKeys.PASSTHROUGH
+    internal fun setTrackpadAimKeys(ctx: Context, value: dev.popcat19.thorutil.trackpad.AimKeys) =
+        sp(ctx).edit().putString(TRACKPAD_AIM_KEYS, value.name).apply()
+
+    internal fun trackpadAimTapMode(ctx: Context): AimTapMode {
+        val saved = sp(ctx).getString(TRACKPAD_AIM_TAP_MODE, null)
+        return AimTapMode.entries.firstOrNull { it.name == saved } ?: AimTapMode.KEYBOARD
+    }
+
+    internal fun setTrackpadAimTapMode(ctx: Context, value: AimTapMode) =
+        sp(ctx).edit().putString(TRACKPAD_AIM_TAP_MODE, value.name).apply()
+
+    internal fun trackpadPlayfield(ctx: Context) = aimPlacement(ctx, TRACKPAD_PLAYFIELD, AbsoluteAimMap.Placement(100, 100))
+    internal fun setTrackpadPlayfield(ctx: Context, value: AbsoluteAimMap.Placement) =
+        setAimPlacement(ctx, TRACKPAD_PLAYFIELD, value)
+
+    internal fun trackpadTapTarget(ctx: Context) = aimPlacement(ctx, TRACKPAD_TAP_TARGET, AbsoluteAimMap.Placement(20, 20, 100, 100))
+    internal fun setTrackpadTapTarget(ctx: Context, value: AbsoluteAimMap.Placement) =
+        setAimPlacement(ctx, TRACKPAD_TAP_TARGET, value)
+
+    private fun aimPlacement(ctx: Context, key: String, default: AbsoluteAimMap.Placement): AbsoluteAimMap.Placement {
+        val parts = sp(ctx).getString(key, null)?.split(',')?.mapNotNull { it.toIntOrNull() } ?: return default
+        if (parts.size != 4) return default
+        val (width, height, x, y) = parts
+        return AbsoluteAimMap.Placement(width.coerceIn(5, 100), height.coerceIn(5, 100), x.coerceIn(0, 100), y.coerceIn(0, 100))
+    }
+
+    private fun setAimPlacement(ctx: Context, key: String, value: AbsoluteAimMap.Placement) =
+        sp(ctx).edit().putString(key, "${value.width},${value.height},${value.x},${value.y}").apply()
+
     fun setMouseIdleHideSec(ctx: Context, v: Int) = sp(ctx).edit().putInt(MOUSE_IDLE_HIDE_S, v.coerceIn(1, 15)).apply()
 
     fun aynFocusCombos(ctx: Context) = sp(ctx).getBoolean(AYN_FOCUS_COMBOS, true)

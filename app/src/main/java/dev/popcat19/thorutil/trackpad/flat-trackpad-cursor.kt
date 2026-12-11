@@ -8,18 +8,23 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.view.Display
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import dev.popcat19.thorutil.feedback.Feedback
 
-internal class FlatTrackpadCursor(private val display: Display) {
+internal class FlatTrackpadCursor(private val display: Display, remembered: FlatCursorPosition.Snapshot?) {
     private val service = checkNotNull(Feedback.a11y)
     private val type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
     private val context = service.createDisplayContext(display).createWindowContext(type, null)
     private val windows = context.getSystemService(WindowManager::class.java)
     private val bounds = windows.maximumWindowMetrics.bounds
     private val rotation = display.rotation
-    private val position = FlatCursorPosition(bounds.width(), bounds.height())
+    private val position = FlatCursorPosition(bounds.width(), bounds.height()).apply {
+        if (remembered != null && remembered.width == width && remembered.height == height && remembered.rotation == rotation) {
+            place(remembered.point)
+        }
+    }
     private val view = CursorView(context, position)
     private var shown = false
 
@@ -50,15 +55,40 @@ internal class FlatTrackpadCursor(private val display: Display) {
         return redraw()
     }
 
-    fun aimSurface(ctx: Context, guideColor: Int, send: (String) -> Unit): AbsoluteAimView =
-        AbsoluteAimView(ctx, position.width, position.height, guideColor) { point ->
-            position.place(point)
-            send(redraw())
+    fun aimSurface(
+        ctx: Context,
+        guideColor: Int,
+        target: AbsoluteAimMap.Region,
+        mirror: TrackpadMirror?,
+        exit: () -> Unit,
+        onTouchDown: (Long) -> Unit,
+        send: (String) -> Unit,
+    ): AbsoluteAimView = AbsoluteAimView(
+        ctx, position.width, position.height, target, guideColor, mirror, context.resources.displayMetrics.densityDpi, exit, onTouchDown,
+    ) { point ->
+        position.place(point)
+        send(redraw())
+    }
+
+    fun snapshot() = FlatCursorPosition.Snapshot(AbsoluteAimMap.Point(position.x, position.y), position.width, position.height, rotation)
+
+    fun aimKey(mapping: AimKeys, right: Boolean, pressed: Boolean): String {
+        val state = if (pressed) "down" else "up"
+        return when (mapping) {
+            AimKeys.KEYBOARD -> "key-$state ${if (right) KeyEvent.KEYCODE_X else KeyEvent.KEYCODE_Z}"
+            AimKeys.MOUSE -> hold(if (right) TrackpadButton.SECONDARY else TrackpadButton.PRIMARY, pressed)
+            AimKeys.PASSTHROUGH -> error("Unmapped aim key")
         }
+    }
 
     private fun redraw(): String {
         view.invalidate()
         return "hover ${position.x} ${position.y}"
+    }
+
+    fun hold(button: TrackpadButton, pressed: Boolean): String {
+        val name = if (button == TrackpadButton.SECONDARY) "right" else "left"
+        return "$name-${if (pressed) "down" else "up"} ${position.x} ${position.y}"
     }
 
     fun click(button: TrackpadButton): String = "${button.command} ${position.x} ${position.y}"

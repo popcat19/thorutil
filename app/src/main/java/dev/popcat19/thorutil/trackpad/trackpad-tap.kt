@@ -3,13 +3,13 @@ package dev.popcat19.thorutil.trackpad
 import kotlin.math.abs
 
 internal enum class TrackpadButton(val command: String) {
-    PRIMARY("click"), SECONDARY("right"), TERTIARY("middle"), BACK("back"), FORWARD("forward"),
+    PRIMARY("click"), SECONDARY("right"), TERTIARY("middle"), EXIT("exit"),
 }
 
 internal class TrackpadTap(private val slop: Float, private val tapMs: Long = 220L) {
-    private val ids = IntArray(3)
-    private val startX = FloatArray(3)
-    private val startY = FloatArray(3)
+    private val ids = IntArray(4)
+    private val startX = FloatArray(ids.size)
+    private val startY = FloatArray(ids.size)
     private var count = 0
     private var downAt = 0L
     private var eligible = false
@@ -54,6 +54,7 @@ internal class TrackpadTap(private val slop: Float, private val tapMs: Long = 22
             when (count) {
                 2 -> TrackpadButton.SECONDARY
                 3 -> TrackpadButton.TERTIARY
+                4 -> TrackpadButton.EXIT
                 else -> null
             }
         } else null

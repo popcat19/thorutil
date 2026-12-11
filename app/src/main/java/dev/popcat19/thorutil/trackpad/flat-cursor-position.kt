@@ -1,6 +1,8 @@
 package dev.popcat19.thorutil.trackpad
 
 internal class FlatCursorPosition(val width: Int, val height: Int) {
+    data class Snapshot(val point: AbsoluteAimMap.Point, val width: Int, val height: Int, val rotation: Int)
+
     var x = width / 2
         private set
     var y = height / 2

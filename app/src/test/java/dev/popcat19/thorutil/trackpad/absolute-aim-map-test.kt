@@ -8,27 +8,46 @@ import org.junit.Test
 
 class AbsoluteAimMapTest {
     @Test
-    fun centeredAreaMapsCornersAndCenterWithoutStretching() {
-        val map = AbsoluteAimMap(1240, 960, 1920, 1080)
-        assertEquals(0f, map.left, 0.01f)
-        assertEquals(131.25f, map.top, 0.01f)
-        assertEquals(AbsoluteAimMap.Point(0, 0), map.point(map.left, map.top))
-        assertEquals(AbsoluteAimMap.Point(1919, 1079), map.point(map.right, map.bottom))
-        assertEquals(AbsoluteAimMap.Point(960, 540), map.point(620f, 480f))
-        assertEquals(16f / 9f, (map.right - map.left) / (map.bottom - map.top), 0.001f)
+    fun playfieldDefaultsToLargestCenteredSquareAndCanMoveToAnEdge() {
+        val default = AbsoluteAimMap.Placement(100, 100)
+        assertEquals(AbsoluteAimMap.Region(420, 0, 1080, 1080), default.square(1920, 1080))
+        assertEquals(AbsoluteAimMap.Region(0, 420, 1080, 1080), default.square(1080, 1920))
+        val corner = default.copy(width = 50, x = 100, y = 0).square(1920, 1080)
+        assertEquals(AbsoluteAimMap.Region(1380, 0, 540, 540), corner)
+        assertEquals(AbsoluteAimMap.Point(1650, 270), corner.point(0.5f, 0.5f))
     }
 
     @Test
-    fun excessTouchTravelClampsToNearestDisplayEdge() {
-        val map = AbsoluteAimMap(1200, 600, 1080, 1920)
-        assertTrue(map.left > 0f)
-        assertEquals(AbsoluteAimMap.Point(0, 960), map.point(0f, 300f))
-        assertEquals(AbsoluteAimMap.Point(1079, 960), map.point(1199f, 300f))
+    fun touchStripMapsAcrossTheConfiguredRectangle() {
+        val target = AbsoluteAimMap.Placement(25, 50, 100, 50).rectangle(1920, 1080)
+        assertEquals(AbsoluteAimMap.Region(1440, 270, 480, 540), target)
+        assertEquals(AbsoluteAimMap.Point(1440, 270), target.point(0f, 0f))
+        assertEquals(AbsoluteAimMap.Point(1919, 809), target.point(1f, 1f))
         val random = Random(87)
         repeat(1_000) {
-            val point = map.point(random.nextInt(-2000, 2500).toFloat(), random.nextInt(-2000, 2500).toFloat())
-            assertTrue(point.x in 0..1079 && point.y in 0..1919)
+            val point = target.point(random.nextFloat() * 4 - 2, random.nextFloat() * 4 - 2)
+            assertTrue(point.x in 1440..1919 && point.y in 270..809)
         }
+    }
+
+    @Test
+    fun aimSquareFitsTheWidthAndAlwaysLeavesRoomForTheTapStrip() {
+        assertEquals(810, AbsoluteAimMap.aimSide(1240, 1080, 75))
+        assertEquals(700, AbsoluteAimMap.aimSide(700, 1080, 75))
+        assertEquals(864, AbsoluteAimMap.aimSide(1240, 1080, 100))
+    }
+
+    @Test
+    fun tapAndShoulderCanHoldTheSameKeyIndependently() {
+        val events = mutableListOf<Pair<Boolean, Boolean>>()
+        val holds = AimKeyHolds { right, pressed -> events.add(right to pressed) }
+        holds.update(false, AimKeyHolds.TAP, true)
+        holds.update(true, AimKeyHolds.TAP, true)
+        holds.update(false, AimKeyHolds.SHOULDER, true)
+        holds.update(false, AimKeyHolds.TAP, false)
+        holds.update(true, AimKeyHolds.TAP, false)
+        holds.update(false, AimKeyHolds.SHOULDER, false)
+        assertEquals(listOf(false to true, true to true, true to false, false to false), events)
     }
 
     @Test

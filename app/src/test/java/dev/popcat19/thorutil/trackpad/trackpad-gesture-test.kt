@@ -10,6 +10,35 @@ import org.junit.Test
 
 class TrackpadGestureTest {
     @Test
+    fun secondContactHoldsUntilReleasedOrCancelled() {
+        val drag = TrackpadDrag(doubleTapMs = 300L, slop = 8f)
+        drag.arm(30f, 40f, 100L)
+        assertTrue(drag.down(32f, 38f, 240L))
+        assertTrue(drag.active)
+        assertTrue(drag.cancel())
+        assertFalse(drag.active)
+        assertFalse(drag.cancel())
+        assertFalse(drag.down(32f, 38f, 250L))
+    }
+
+    @Test
+    fun lateOrDistantContactStartsANewGesture() {
+        val drag = TrackpadDrag(doubleTapMs = 300L, slop = 8f)
+        drag.arm(30f, 40f, 100L)
+        assertFalse(drag.down(30f, 40f, 401L))
+        drag.arm(30f, 40f, 500L)
+        assertFalse(drag.down(40f, 40f, 550L))
+    }
+
+    @Test
+    fun sensitivityScalesMovementBeforeRounding() {
+        val gesture = TrackpadGesture(0f) { 0.5f }
+        gesture.down(0f, 0f, 100L)
+        assertNull(gesture.move(1f, -1f))
+        assertEquals(TrackpadGesture.Move(1, -1), gesture.move(2f, -2f))
+    }
+
+    @Test
     fun quickTapAllowsJitterWithoutMoving() {
         val gesture = TrackpadGesture(8f)
         gesture.down(100f, 100f, 10L)

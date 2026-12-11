@@ -186,7 +186,7 @@ object SettingsCardSummaries {
                 title = "AYN combos",
                 badges = listOf(PmdSummaryBadge(if (on) "ON" else "OFF")),
                 peek = if (on) {
-                    val trackpad = if (Prefs.aynTrackpadShortcut(ctx)) " · Trackpad on AYN + A" else ""
+                    val trackpad = if (Prefs.aynTrackpadShortcut(ctx)) " · Trackpad on AYN + L3" else ""
                     "Recents on $recents$trackpad"
                 } else {
                     "Accessibility combo service off"

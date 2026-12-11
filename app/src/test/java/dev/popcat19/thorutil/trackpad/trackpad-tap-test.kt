@@ -35,12 +35,14 @@ class TrackpadTapTest {
     }
 
     @Test
-    fun fourAndFiveFingerTapsDoNotTriggerMouseNavigation() {
-        for (fingerCount in 4..5) {
-            val tap = startTap()
-            for (id in 3..fingerCount) tap.add(id, id * 30f, 40f)
-            assertNull(tap.finish(200))
-        }
+    fun fourFingersExitAndFiveCancel() {
+        val four = startTap().apply { add(3, 90f, 40f); add(4, 120f, 40f) }
+        assertEquals(TrackpadButton.EXIT, four.finish(200))
+        assertNull(four.finish(201))
+
+        val five = startTap()
+        for (id in 3..5) five.add(id, id * 30f, 40f)
+        assertNull(five.finish(200))
     }
 
     @Test

@@ -15,12 +15,14 @@ enum class AynAction(val label: String) {
     RECENTS_TOGGLE("Recents toggle"),
     SCREEN_LOCK("Lock screen"),
     MOUSE("Mouse mode"),
-    TRACKPAD_TOGGLE("Toggle Trackpad"),
+    TRACKPAD_TOGGLE("Trackpad / Absolute aim (double)"),
     BRIGHTNESS_UP("Brightness up (both)"),
     BRIGHTNESS_DOWN("Brightness down (both)"),
 }
 
 object AynBinds {
+    internal const val TRACKPAD_KEY = KeyEvent.KEYCODE_BUTTON_THUMBL
+
     val DEFAULT = mapOf(
         KeyEvent.KEYCODE_BUTTON_L1 to AynAction.FOCUS_TOP,
         KeyEvent.KEYCODE_BUTTON_R1 to AynAction.FOCUS_BOTTOM,
@@ -76,7 +78,7 @@ object AynBinds {
             m[KeyEvent.KEYCODE_BUTTON_Y] = AynAction.SCREEN_LOCK
         }
         if (trackpadShortcut) {
-            m[KeyEvent.KEYCODE_BUTTON_A] = AynAction.TRACKPAD_TOGGLE
+            m[TRACKPAD_KEY] = AynAction.TRACKPAD_TOGGLE
         }
         m[KeyEvent.KEYCODE_BUTTON_X] = AynAction.MOUSE
         m[KeyEvent.KEYCODE_VOLUME_UP] = AynAction.BRIGHTNESS_UP
@@ -87,5 +89,6 @@ object AynBinds {
     fun backBinds(ctx: Context): Map<Int, AynAction> =
         if (Prefs.aynBackGestures(ctx) || Prefs.aynScopedShoulders(ctx)) emptyMap() else BACK
 
-    fun label(code: Int) = KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").removePrefix("BUTTON_")
+    fun label(code: Int) = if (code == KeyEvent.KEYCODE_BUTTON_THUMBL) "L3"
+        else KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").removePrefix("BUTTON_")
 }

@@ -250,7 +250,10 @@ static int trackpad_stream(void) {
         int button = !strcmp(line, "click\n") ? BTN_LEFT :
                      !strcmp(line, "right\n") ? BTN_RIGHT :
                      !strcmp(line, "middle\n") ? BTN_MIDDLE : 0;
-        if (button) {
+        if (!strcmp(line, "left-down\n") || !strcmp(line, "left-up\n")) {
+            emit(fd, EV_KEY, BTN_LEFT, line[5] == 'd');
+            emit(fd, EV_SYN, SYN_REPORT, 0);
+        } else if (button) {
             emit(fd, EV_KEY, button, 1);
             emit(fd, EV_SYN, SYN_REPORT, 0);
             emit(fd, EV_KEY, button, 0);
@@ -267,6 +270,8 @@ static int trackpad_stream(void) {
             if (dx || dy) emit(fd, EV_SYN, SYN_REPORT, 0);
         }
     }
+    emit(fd, EV_KEY, BTN_LEFT, 0);
+    emit(fd, EV_SYN, SYN_REPORT, 0);
     ioctl(fd, UI_DEV_DESTROY);
     close(fd);
     return 0;

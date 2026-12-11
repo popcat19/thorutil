@@ -12,7 +12,7 @@ import org.junit.Test
 
 class AynBindsTest {
     @Test
-    fun trackpadShortcutOnlyAddsAynPlusAWhenEnabled() {
+    fun trackpadShortcutOnlyAddsAynPlusL3WhenEnabled() {
         val disabled = AynBinds.aynBinds(
             focusCombos = true, swapWindows = true, recents = true,
             screenLock = false, trackpadShortcut = false,
@@ -23,7 +23,7 @@ class AynBindsTest {
         )
 
         assertEquals(AynBinds.DEFAULT, disabled)
-        assertEquals(disabled + (KeyEvent.KEYCODE_BUTTON_A to AynAction.TRACKPAD_TOGGLE), enabled)
+        assertEquals(disabled + (KeyEvent.KEYCODE_BUTTON_THUMBL to AynAction.TRACKPAD_TOGGLE), enabled)
         assertFalse(AynAction.TRACKPAD_TOGGLE in AynKeyService.REPEATING)
     }
 

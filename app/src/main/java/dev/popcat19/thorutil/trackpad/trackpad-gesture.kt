@@ -4,7 +4,11 @@ import kotlin.math.abs
 
 internal fun trackpadPointerSlop(touchSlop: Float): Float = touchSlop * 0.25f
 
-internal class TrackpadGesture(private val slop: Float, private val tapMs: Long = 220L) {
+internal class TrackpadGesture(
+    private val slop: Float,
+    private val tapMs: Long = 220L,
+    private val gain: () -> Float = { 1f },
+) {
     data class Move(val x: Int, val y: Int)
 
     private var active = false
@@ -37,8 +41,9 @@ internal class TrackpadGesture(private val slop: Float, private val tapMs: Long 
         lastX = x
         lastY = y
         moved = true
-        remainderX += dx
-        remainderY += dy
+        val sensitivity = gain()
+        remainderX += dx * sensitivity
+        remainderY += dy * sensitivity
         val stepX = remainderX.toInt()
         val stepY = remainderY.toInt()
         remainderX -= stepX
@@ -55,6 +60,33 @@ internal class TrackpadGesture(private val slop: Float, private val tapMs: Long 
 
     fun cancel() {
         active = false
+    }
+}
+
+internal class TrackpadDrag(private val doubleTapMs: Long, private val slop: Float) {
+    private var armedAt: Long? = null
+    private var x = 0f
+    private var y = 0f
+    var active = false
+        private set
+
+    fun arm(x: Float, y: Float, time: Long) {
+        this.x = x
+        this.y = y
+        armedAt = time
+    }
+
+    fun down(x: Float, y: Float, time: Long): Boolean {
+        active = armedAt?.let { time - it in 0..doubleTapMs && abs(x - this.x) <= slop && abs(y - this.y) <= slop } == true
+        armedAt = null
+        return active
+    }
+
+    fun cancel(): Boolean {
+        val wasActive = active
+        active = false
+        armedAt = null
+        return wasActive
     }
 }
 

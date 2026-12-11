@@ -268,7 +268,8 @@ object AynActions {
                         if (!resume(TOP)) Priv.sh("input keyevent BACK")
                         Feedback.show(ctx, FeedbackType.RECENTS, "Recents hidden", true, TOP)
                     } else {
-                        Priv.sh("input keyevent APP_SWITCH")
+                        if (TrackpadSession.routesToTop) Priv.sh("input -d $TOP keyevent APP_SWITCH")
+                        else Priv.sh("input keyevent APP_SWITCH")
                         Feedback.show(ctx, FeedbackType.RECENTS, "Recents", true, TOP)
                     }
                 }
@@ -399,9 +400,12 @@ object AynActions {
 
     // Last touched screen if touched after the last focus action, else pad focus.
     fun targetDisplay(ctx: Context): Int {
+        if (TrackpadSession.routesToTop) return TOP
         val p = Priv.sh("cat $TOUCH 2>/dev/null").out.trim().split(' ')
         val at = p.getOrNull(1)?.toLongOrNull() ?: 0L
         val d = p.getOrNull(0)?.toIntOrNull()
+        if (TrackpadSession.routesToTop) return TOP
+        if (d == BOTTOM && TrackpadSession.ignoresBottomTouch(at)) return TOP
         if (d != null && at > focusAt) return if (d == BOTTOM) BOTTOM else TOP
         return padDisplay(ctx)
     }

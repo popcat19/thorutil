@@ -1,0 +1,27 @@
+package dev.popcat19.thorutil.trackpad
+
+// Purpose: Select input sources for the Absolute aim tap area and shoulder buttons.
+internal enum class AimKeys(val label: String) {
+    PASSTHROUGH("Passthrough"), KEYBOARD("Z / X"), MOUSE("M1 / M2"),
+}
+
+internal enum class AimTapMode(val label: String) {
+    KEYBOARD("Z / X"), TOUCHSCREEN("Touchscreen"),
+}
+
+internal class AimKeyHolds(private val send: (right: Boolean, pressed: Boolean) -> Unit) {
+    private val sources = IntArray(2)
+
+    fun update(right: Boolean, source: Int, pressed: Boolean) {
+        val index = if (right) 1 else 0
+        val before = sources[index]
+        val after = if (pressed) before or source else before and source.inv()
+        sources[index] = after
+        if ((before == 0) != (after == 0)) send(right, after != 0)
+    }
+
+    companion object {
+        const val TAP = 1
+        const val SHOULDER = 2
+    }
+}

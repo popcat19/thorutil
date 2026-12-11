@@ -3,6 +3,7 @@ package dev.popcat19.thorutil.trackpad;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.InputEvent;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import java.io.BufferedReader;
@@ -22,6 +23,11 @@ public final class FlatMouseProcess {
     private final MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
     private final MotionEvent.PointerCoords[] points = {coords};
     private final MotionEvent.PointerProperties[] properties = {new MotionEvent.PointerProperties()};
+    private final long[] keyDownTimes = new long[2];
+    private final MotionEvent.PointerCoords[] touchSlots = new MotionEvent.PointerCoords[2];
+    private long touchDownTime;
+    private int heldButtons;
+    private long mouseDownTime;
 
     private FlatMouseProcess() throws Exception {
         Class<?> inputManager = Class.forName("android.hardware.input.InputManager");
@@ -42,8 +48,24 @@ public final class FlatMouseProcess {
             System.out.println("ready");
             for (String line; (line = commands.readLine()) != null; ) {
                 String[] parts = line.split(" ");
-                if (parts.length != 3 && parts.length != 5) continue;
                 try {
+                    if (parts.length == 2) {
+                        int code = Integer.parseInt(parts[1]);
+                        switch (parts[0]) {
+                            case "key-down" -> mouse.key(code, true);
+                            case "key-up" -> mouse.key(code, false);
+                            case "touch-up" -> mouse.liftTouch(code);
+                        }
+                        continue;
+                    }
+                    if (parts.length == 4 && parts[0].equals("touch-down")) {
+                        int slot = Integer.parseInt(parts[1]);
+                        int x = Integer.parseInt(parts[2]);
+                        int y = Integer.parseInt(parts[3]);
+                        if (x >= 0 && x < width && y >= 0 && y < height) mouse.pressTouch(slot, x, y);
+                        continue;
+                    }
+                    if (parts.length != 3 && parts.length != 5) continue;
                     int x = Integer.parseInt(parts[1]);
                     int y = Integer.parseInt(parts[2]);
                     if (x < 0 || x >= width || y < 0 || y >= height) continue;
@@ -54,8 +76,10 @@ public final class FlatMouseProcess {
                             case "click" -> mouse.click(MotionEvent.BUTTON_PRIMARY);
                             case "right" -> mouse.click(MotionEvent.BUTTON_SECONDARY);
                             case "middle" -> mouse.click(MotionEvent.BUTTON_TERTIARY);
-                            case "back" -> mouse.navigate(MotionEvent.BUTTON_BACK, KeyEvent.KEYCODE_BACK);
-                            case "forward" -> mouse.navigate(MotionEvent.BUTTON_FORWARD, KeyEvent.KEYCODE_FORWARD);
+                            case "left-down" -> mouse.button(MotionEvent.BUTTON_PRIMARY, true);
+                            case "left-up" -> mouse.button(MotionEvent.BUTTON_PRIMARY, false);
+                            case "right-down" -> mouse.button(MotionEvent.BUTTON_SECONDARY, true);
+                            case "right-up" -> mouse.button(MotionEvent.BUTTON_SECONDARY, false);
                             case "hover" -> mouse.hover();
                         }
                     } else if (parts[0].equals("scroll")) {
@@ -68,11 +92,18 @@ public final class FlatMouseProcess {
                 } catch (NumberFormatException ignored) {
                 }
             }
+        } finally {
+            if (mouse.touchCount() != 0) mouse.sendTouch(MotionEvent.ACTION_CANCEL);
+            mouse.key(KeyEvent.KEYCODE_Z, false);
+            mouse.key(KeyEvent.KEYCODE_X, false);
+            mouse.button(MotionEvent.BUTTON_PRIMARY, false);
+            mouse.button(MotionEvent.BUTTON_SECONDARY, false);
         }
     }
 
     private void hover() throws Exception {
-        send(MotionEvent.ACTION_HOVER_MOVE, 0, 0, SystemClock.uptimeMillis());
+        if (heldButtons == 0) send(MotionEvent.ACTION_HOVER_MOVE, 0, 0, SystemClock.uptimeMillis());
+        else send(MotionEvent.ACTION_MOVE, heldButtons, 0, mouseDownTime);
     }
 
     private void scroll(float horizontal, float vertical) throws Exception {
@@ -88,34 +119,98 @@ public final class FlatMouseProcess {
     }
 
     private void click(int button) throws Exception {
-        long downTime = SystemClock.uptimeMillis();
-        if (!send(MotionEvent.ACTION_DOWN, button, 0, downTime)) return;
+        if ((heldButtons & button) != 0) return;
         try {
-            send(MotionEvent.ACTION_BUTTON_PRESS, button, button, downTime);
-            send(MotionEvent.ACTION_BUTTON_RELEASE, 0, button, downTime);
+            button(button, true);
         } finally {
-            send(MotionEvent.ACTION_UP, 0, 0, downTime);
+            button(button, false);
         }
         hover();
     }
 
-    private void navigate(int button, int keyCode) throws Exception {
-        // InputReader synthesizes key events for mouse navigation buttons without a pointer down.
-        long downTime = SystemClock.uptimeMillis();
-        sendNavigationKey(KeyEvent.ACTION_DOWN, keyCode, downTime);
-        try {
-            send(MotionEvent.ACTION_HOVER_MOVE, button, 0, downTime);
-            send(MotionEvent.ACTION_BUTTON_PRESS, button, button, downTime);
-            send(MotionEvent.ACTION_BUTTON_RELEASE, 0, button, downTime);
-            hover();
-        } finally {
-            sendNavigationKey(KeyEvent.ACTION_UP, keyCode, downTime);
+    private void button(int button, boolean pressed) throws Exception {
+        if (pressed == ((heldButtons & button) != 0)) return;
+        if (pressed) {
+            if (heldButtons == 0) {
+                mouseDownTime = SystemClock.uptimeMillis();
+                if (!send(MotionEvent.ACTION_DOWN, button, 0, mouseDownTime)) return;
+            }
+            heldButtons |= button;
+            send(MotionEvent.ACTION_BUTTON_PRESS, heldButtons, button, mouseDownTime);
+        } else {
+            heldButtons &= ~button;
+            send(MotionEvent.ACTION_BUTTON_RELEASE, heldButtons, button, mouseDownTime);
+            if (heldButtons == 0) send(MotionEvent.ACTION_UP, 0, 0, mouseDownTime);
         }
     }
 
-    private void sendNavigationKey(int action, int keyCode, long downTime) throws Exception {
-        KeyEvent event = new KeyEvent(downTime, SystemClock.uptimeMillis(), action, keyCode, 0,
-                0, 0, 0, 0, InputDevice.SOURCE_MOUSE);
+    private int touchCount() {
+        int count = 0;
+        for (MotionEvent.PointerCoords point : touchSlots) {
+            if (point != null) count++;
+        }
+        return count;
+    }
+
+    private int pointerAction(int action, int slot) {
+        int index = slot == 1 && touchSlots[0] != null ? 1 : 0;
+        return action | (index << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+    }
+
+    private void pressTouch(int slot, int x, int y) throws Exception {
+        if (slot < 0 || slot >= touchSlots.length || touchSlots[slot] != null) return;
+        boolean first = touchCount() == 0;
+        if (first) touchDownTime = SystemClock.uptimeMillis();
+        MotionEvent.PointerCoords point = new MotionEvent.PointerCoords();
+        point.x = x;
+        point.y = y;
+        point.pressure = 1f;
+        point.size = 1f;
+        touchSlots[slot] = point;
+        if (!sendTouch(first ? MotionEvent.ACTION_DOWN : pointerAction(MotionEvent.ACTION_POINTER_DOWN, slot))) {
+            touchSlots[slot] = null;
+        }
+    }
+
+    private void liftTouch(int slot) throws Exception {
+        if (slot < 0 || slot >= touchSlots.length || touchSlots[slot] == null) return;
+        int action = touchCount() == 1 ? MotionEvent.ACTION_UP : pointerAction(MotionEvent.ACTION_POINTER_UP, slot);
+        sendTouch(action);
+        touchSlots[slot] = null;
+    }
+
+    private boolean sendTouch(int action) throws Exception {
+        int count = touchCount();
+        MotionEvent.PointerProperties[] fingers = new MotionEvent.PointerProperties[count];
+        MotionEvent.PointerCoords[] locations = new MotionEvent.PointerCoords[count];
+        int index = 0;
+        for (int slot = 0; slot < touchSlots.length; slot++) {
+            if (touchSlots[slot] == null) continue;
+            MotionEvent.PointerProperties finger = new MotionEvent.PointerProperties();
+            finger.id = slot;
+            finger.toolType = MotionEvent.TOOL_TYPE_FINGER;
+            fingers[index] = finger;
+            locations[index++] = touchSlots[slot];
+        }
+        MotionEvent event = MotionEvent.obtain(touchDownTime, SystemClock.uptimeMillis(), action, count,
+                fingers, locations, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+        try {
+            setMotionDisplayId.invoke(event, TOP_DISPLAY);
+            return Boolean.TRUE.equals(inject.invoke(manager, event, WAIT_FOR_RESULT));
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private void key(int keyCode, boolean pressed) throws Exception {
+        if (keyCode != KeyEvent.KEYCODE_Z && keyCode != KeyEvent.KEYCODE_X) return;
+        int index = keyCode == KeyEvent.KEYCODE_Z ? 0 : 1;
+        if (pressed == (keyDownTimes[index] != 0)) return;
+        long now = SystemClock.uptimeMillis();
+        long downTime = pressed ? now : keyDownTimes[index];
+        keyDownTimes[index] = pressed ? downTime : 0;
+        KeyEvent event = new KeyEvent(downTime, now, pressed ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP,
+                keyCode, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
         setKeyDisplayId.invoke(event, TOP_DISPLAY);
         inject.invoke(manager, event, WAIT_FOR_FINISH);
     }
