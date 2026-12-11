@@ -11,6 +11,11 @@ internal data class DspConfig(
     val speakerEnabled: Boolean = false,
 ) {
     val requested get() = personalEnabled || speakerEnabled
+
+    fun stagePersonal(source: String): DspConfig {
+        DspPreset.apo(source)
+        return copy(personal = source, personalEnabled = false)
+    }
 }
 
 internal object DspStore {
@@ -25,6 +30,7 @@ internal object DspStore {
             prefs.getInt("dsp_makeup", SpeakerBundle.seed.makeup).coerceIn(0, 13),
             prefs.getInt("dsp_bass", SpeakerBundle.seed.bass).coerceIn(0, 6),
             prefs.getBoolean("dsp_wide", SpeakerBundle.seed.wide),
+            prefs.getInt("dsp_quiet_bass_lift", 0).coerceIn(0, MAX_QUIET_BASS_LIFT),
         ),
         speakerEnabled = prefs.getBoolean("dsp_speaker_enabled", false),
     )
@@ -44,6 +50,7 @@ internal object DspStore {
             .putInt("dsp_makeup", config.speaker.makeup)
             .putInt("dsp_bass", config.speaker.bass)
             .putBoolean("dsp_wide", config.speaker.wide)
+            .putInt("dsp_quiet_bass_lift", config.speaker.quietBassLift)
             .apply()
     }
 }

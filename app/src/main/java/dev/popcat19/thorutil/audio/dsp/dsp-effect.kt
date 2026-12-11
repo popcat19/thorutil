@@ -63,7 +63,7 @@ internal class DspEffect : AutoCloseable {
     }
 
     fun updateParameters(tuning: DspTuning) {
-        param(112, bytes(2).putShort(tuning.bass.toShort()).array())
+        param(112, bytes(2).putShort(tuning.bassLimit.toShort()).array())
         flag(1201, tuning.bassRequested)
         param(1500, bytes(12).putFloat(-0.1f).putFloat(60f).putFloat(tuning.postgain.toFloat()).array())
     }

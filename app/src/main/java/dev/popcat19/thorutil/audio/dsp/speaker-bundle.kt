@@ -5,14 +5,23 @@ import java.io.StringReader
 import org.xml.sax.InputSource
 import javax.xml.parsers.DocumentBuilderFactory
 
-internal data class SpeakerBundle(val graphic: String, val makeup: Int, val bass: Int, val wide: Boolean) {
+internal data class SpeakerBundle(
+    val graphic: String,
+    val makeup: Int,
+    val bass: Int,
+    val wide: Boolean,
+    val quietBassLift: Int = 0,
+) {
     fun validate() {
         DspPreset.graphic(graphic)
-        require(makeup in 0..13 && bass in 0..6) { "Speaker tuning outside supported range" }
+        require(makeup in 0..13 && bass in 0..6 && quietBassLift in 0..MAX_QUIET_BASS_LIFT) {
+            "Speaker tuning outside supported range"
+        }
     }
 
     fun json(): String = JSONObject().put("format", "thorutil-speaker-1")
-        .put("graphicEq", graphic).put("makeupDb", makeup).put("bassDb", bass).put("stereoWide", wide).toString(2)
+        .put("graphicEq", graphic).put("makeupDb", makeup).put("bassDb", bass).put("stereoWide", wide)
+        .put("quietBassLiftDb", quietBassLift).toString(2)
 
     companion object {
         val seed = SpeakerBundle("GraphicEQ: 70 -32; 110 -4.5; 120 -4; 200 -4; 300 -5; 444 -9; 600 -13.5; 700 -17; 850 -17; 1200 -18.5; 1860 -20; 2800 -19.5; 3800 -21.5; 5000 -13; 7000 -6; 9050 -0.5; 11000 0.5; 12000 -0.5; 16000 -3;", 8, 4, true)
@@ -22,7 +31,12 @@ internal data class SpeakerBundle(val graphic: String, val makeup: Int, val bass
             val json = JSONObject(text)
             require(json.getString("format") == "thorutil-speaker-1") { "Unknown speaker bundle format" }
             require(json.get("makeupDb") is Int && json.get("bassDb") is Int && json.get("stereoWide") is Boolean) { "Invalid tuning values" }
-            return SpeakerBundle(json.getString("graphicEq"), json.getInt("makeupDb"), json.getInt("bassDb"), json.getBoolean("stereoWide")).also { it.validate() }
+            val quietBassLift = if (json.has("quietBassLiftDb")) json.get("quietBassLiftDb") else 0
+            require(quietBassLift is Int) { "Invalid quiet bass lift" }
+            return SpeakerBundle(
+                json.getString("graphicEq"), json.getInt("makeupDb"), json.getInt("bassDb"),
+                json.getBoolean("stereoWide"), quietBassLift,
+            ).also { it.validate() }
         }
     }
 }

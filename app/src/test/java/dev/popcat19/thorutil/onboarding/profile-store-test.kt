@@ -140,6 +140,7 @@ class ProfileStoreTest {
         assertEquals(SpeakerBundle.seed, dsp.speaker)
         assertEquals(8, dsp.speaker.makeup)
         assertEquals(4, dsp.speaker.bass)
+        assertEquals(0, dsp.speaker.quietBassLift)
         assertTrue(dsp.speaker.wide)
         assertNull(dsp.personal)
         assertFalse(dsp.requested)

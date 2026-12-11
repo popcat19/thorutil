@@ -57,6 +57,24 @@ class DspTest {
         assertTrue(config.copy(speakerEnabled = true).requested)
     }
 
+    @Test fun bundledPersonalApoStagesInactiveAndLeavesSpeakerBundleUntouched() {
+        val saved = DspConfig(personal = "Preamp: 0 dB", speaker = SpeakerBundle.seed.copy(wide = false))
+        val staged = saved.stagePersonal(DspPreset.personalSeed)
+        assertEquals(DspPreset.personalSeed, staged.personal)
+        assertFalse(staged.requested)
+        assertEquals(saved.speaker, staged.speaker)
+        assertEquals("Preamp: 0 dB", saved.personal)
+        val enabled = staged.copy(personalEnabled = true)
+        assertTrue(enabled.requested)
+        assertFalse(enabled.speakerEnabled)
+        val fromActive = saved.copy(personalEnabled = true, speakerEnabled = true).stagePersonal(DspPreset.personalSeed)
+        assertFalse(fromActive.personalEnabled)
+        assertTrue(fromActive.speakerEnabled)
+        val payload = DspPreset.apo(DspPreset.personalSeed).lines()
+        assertEquals(listOf("SR_44100", "SR_48000"), payload.map { it.substringBefore(':') })
+        assertTrue(payload.all { it.substringAfter(':').split(',').size == 50 })
+    }
+
     @Test fun managerImportClampsGainAndNeverImportsArbitraryPrograms() {
         val entries = mapOf(
             "dsp_graphiceq.xml" to "<map><string name=\"geq_nodes\">GraphicEQ: 100 -4; 1000 -8;</string><boolean name=\"geq_enable\" value=\"true\"/></map>".toByteArray(),
@@ -103,6 +121,25 @@ class DspTest {
         assertTrue(high.copy(bassRequested = false).isParameterOnlyChange(low))
         assertTrue(high.copy(makeup = 8).isParameterOnlyChange(low))
         assertTrue(DspTuning(false, false, 0, 0, false, bassRequested = true).enabled)
+    }
+
+    @Test fun quietBassLiftSpendsHeadroomOnlyAtLowVolume() {
+        assertEquals(0, quietBassLift(3, 0, 15))
+        assertEquals(3, quietBassLift(9, 3, 15))
+        assertEquals(2, quietBassLift(3, 5, 15))
+        assertEquals(1, quietBassLift(3, 6, 15))
+        assertEquals(0, quietBassLift(3, 8, 15))
+        assertEquals(0, quietBassLift(3, 15, 15))
+        assertEquals(0, quietBassLift(3, 1, 0))
+        assertEquals(0, quietBassLift(0, 3, 15))
+        val stock = DspTuning(personal = false, speaker = true, makeup = 8, bass = 4, wide = true)
+        val lifted = stock.copy(quietBassLift = 3)
+        assertEquals(4, stock.bassLimit)
+        assertEquals(7, lifted.bassLimit)
+        assertEquals(stock.postgain, lifted.postgain)
+        assertTrue(lifted.isParameterOnlyChange(stock))
+        assertEquals(0, SpeakerBundle.seed.quietBassLift)
+        assertTrue(runCatching { SpeakerBundle.seed.copy(quietBassLift = 4).validate() }.isFailure)
     }
 
     @Test fun bassTapersAndGainStaysBounded() {

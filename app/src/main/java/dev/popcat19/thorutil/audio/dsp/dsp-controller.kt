@@ -99,7 +99,8 @@ internal class DspController(private val ctx: Context) {
             }
             val layers = listOfNotNull(
                 "personal EQ".takeIf { next.personal }, "speaker EQ".takeIf { next.speaker },
-                "bass +${next.bass} dB".takeIf { next.bass > 0 }, "StereoWide 2×".takeIf { next.wide },
+                "bass up to +${next.bassLimit} dB".takeIf { next.bassLimit > 0 },
+                "StereoWide 2×".takeIf { next.wide },
             )
             mutableStatus.value = if (next.enabled) "Active: ${layers.joinToString(" + ")} · gain ${next.postgain} dB"
                 else "Bypassed: unsupported or external route"
@@ -113,13 +114,17 @@ internal class DspController(private val ctx: Context) {
     private fun tuning(config: DspConfig, route: DspRoute): DspTuning {
         val speaker = route == DspRoute.SPEAKER && config.speakerEnabled
         val bundle = config.speaker
+        val bassRequested = speaker && bundle.bass > 0
+        val index = if (bassRequested) audio.getStreamVolume(AudioManager.STREAM_MUSIC) else 0
+        val maxIndex = if (bassRequested) audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) else 0
         return DspTuning(
-            config.personalEnabled && route != DspRoute.UNKNOWN,
-            speaker,
-            if (speaker) bundle.makeup else 0,
-            if (speaker) taperedBass(bundle.bass, audio.getStreamVolume(AudioManager.STREAM_MUSIC), audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) else 0,
-            speaker && bundle.wide,
-            speaker && bundle.bass > 0,
+            personal = config.personalEnabled && route != DspRoute.UNKNOWN,
+            speaker = speaker,
+            makeup = if (speaker) bundle.makeup else 0,
+            bass = taperedBass(bundle.bass, index, maxIndex),
+            wide = speaker && bundle.wide,
+            bassRequested = bassRequested,
+            quietBassLift = quietBassLift(bundle.quietBassLift, index, maxIndex),
         )
     }
 

@@ -48,7 +48,7 @@ internal fun DspCard() {
         error = null
         notes = emptyList()
         draft = when (mode) {
-            Editor.APO -> { DspPreset.apo(source); draft.copy(personal = source, personalEnabled = false) }
+            Editor.APO -> draft.stagePersonal(source)
             Editor.GRAPHIC -> { DspPreset.graphic(source); draft.copy(speaker = draft.speaker.copy(graphic = source), speakerEnabled = false) }
             Editor.BUNDLE -> draft.copy(speaker = SpeakerBundle.fromJson(source), speakerEnabled = false)
         }
@@ -120,7 +120,15 @@ internal fun DspCard() {
             PmdButton("Import APO", onClick = { choose(Editor.APO) }, enabled = editable)
             PmdButton("Edit APO", onClick = { edit(Editor.APO, draft.personal.orEmpty()) }, enabled = editable)
         }
-        SwitchRow("Personal EQ", draft.personalEnabled, if (draft.personal == null) "No preset imported" else "Supported media routes", enabled = editable && draft.personal != null) {
+        PmdButton(
+            "Stage bundled APO",
+            enabled = editable && draft.personal?.trim() != DspPreset.personalSeed,
+            onClick = {
+                stage(Editor.APO, DspPreset.personalSeed)
+                notes = listOf("Bundled APO staged disabled. Turn on Personal EQ and confirm Apply to use it.")
+            },
+        )
+        SwitchRow("Personal EQ", draft.personalEnabled, if (draft.personal == null) "No preset loaded" else "Supported media routes", enabled = editable && draft.personal != null) {
             draft = draft.copy(personalEnabled = it)
         }
         PmdCardHeader("Speaker bundle")
@@ -141,6 +149,10 @@ internal fun DspCard() {
         NumberSetting("Dynamic speaker bass", draft.speaker.bass.toFloat(), 0f..6f, 1f, 0, "dB", slider = false, enabled = editable) {
             draft = draft.copy(speaker = draft.speaker.copy(bass = it.toInt()))
         }
+        NumberSetting("Quiet bass lift", draft.speaker.quietBassLift.toFloat(), 0f..MAX_QUIET_BASS_LIFT.toFloat(), 1f, 0, "dB", slider = false, enabled = editable && draft.speaker.bass > 0) {
+            draft = draft.copy(speaker = draft.speaker.copy(quietBassLift = it.toInt()))
+        }
+        Text("Adds bass at low speaker volume using some DSP headroom. Fades out by half volume.", style = MaterialTheme.typography.bodySmall)
         SwitchRow("StereoWide 2×", draft.speaker.wide, "Fixed Thor LiveProg matrix", enabled = editable) {
             draft = draft.copy(speaker = draft.speaker.copy(wide = it))
         }

@@ -8,6 +8,20 @@ import kotlin.math.sin
 
 internal object DspPreset {
     const val MAX_BYTES = 8192
+    val personalSeed = """
+        Preamp: 0 db
+        Filter 1: ON PK Fc 29.952623 Hz Gain 2 dB Q 1.5047603
+        Filter 2: ON PK Fc 59.76334 Hz Gain 2 dB Q 1.5047603
+        Filter 3: ON PK Fc 119.24354 Hz Gain 2.0000002 dB Q 1.5047603
+        Filter 4: ON PK Fc 237.92215 Hz Gain 0 dB Q 1.5047603
+        Filter 5: ON PK Fc 474.71707 Hz Gain -3.9999998 dB Q 1.5047603
+        Filter 6: ON PK Fc 947.1851 Hz Gain -8 dB Q 1.5047603
+        Filter 7: ON PK Fc 1889.8828 Hz Gain -6 dB Q 1.5047603
+        Filter 8: ON PK Fc 3770.8118 Hz Gain -8 dB Q 1.5047603
+        Filter 9: ON PK Fc 7523.759 Hz Gain -6 dB Q 1.5047603
+        Filter 10: ON PK Fc 15011.872 Hz Gain 0 dB Q 1.5047603
+    """.trimIndent()
+
     private val bell = Regex("Filter \\d+: ON PK Fc (\\S+) Hz Gain (\\S+) dB Q (\\S+)", RegexOption.IGNORE_CASE)
     private val preamp = Regex("Preamp: 0(?:\\.0+)? dB", RegexOption.IGNORE_CASE)
     private data class Band(val hz: Double, val gain: Double, val q: Double)
