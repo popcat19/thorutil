@@ -77,7 +77,7 @@ fun PinCard(epoch: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader(
             title = "Keep IME pin",
-            trailing = { PmdPillToggle(checked = managed, onCheckedChange = { commit(it, mode) }) },
+            trailing = { PmdPillToggle(checked = managed, label = "IME pinning", onCheckedChange = { commit(it, mode) }) },
         )
         val choices = listOf(PinMode.TOP, PinMode.BOTTOM)
         PmdSegmentedRow(

@@ -42,10 +42,10 @@ fun FeedbackCard(epoch: Int = 0) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
-                    PmdPillToggle(checked = toast, onCheckedChange = { toast = it; Feedback.setToast(ctx, t, it) })
+                    PmdPillToggle(checked = toast, label = "${t.label} toast", onCheckedChange = { toast = it; Feedback.setToast(ctx, t, it) })
                 }
                 Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
-                    PmdPillToggle(checked = haptic, onCheckedChange = { haptic = it; Feedback.setHaptic(ctx, t, it) })
+                    PmdPillToggle(checked = haptic, label = "${t.label} haptic feedback", onCheckedChange = { haptic = it; Feedback.setHaptic(ctx, t, it) })
                 }
             }
         }

@@ -135,8 +135,10 @@ class PmdInvarianceFuzzTest {
 
                                 val st = resolvePmdInputArgb(p, enabled = true, isError = isError, editing = editing, hovered = hovered, focused = focused, pressed = pressed)
                                 assertNotEquals(st.fg, st.bg)
-                                if (pressed && !isError) {
-                                    assertNull("non-error pressed input clears border", st.border)
+                                if (isError || editing) {
+                                    assertEquals(p.base07Argb, st.border)
+                                } else if (pressed) {
+                                    assertNull("held input shell clears border", st.border)
                                 }
                             }
                         }

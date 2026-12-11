@@ -1,4 +1,4 @@
-// Purpose: Projects the pinned PMD component contract into typed Android control data.
+// Purpose: Verifies the pinned PMD projection and generates typed Android atom data.
 
 import groovy.json.JsonSlurper
 import java.security.MessageDigest
@@ -14,10 +14,11 @@ final def generatePmdControls = tasks.register('generatePmdControls') {
         def digest = MessageDigest.getInstance('SHA-256').digest(snapshot.bytes).encodeHex().toString()
         if (digest != pin.text.trim()) throw new GradleException('PMD component contract digest does not match the pin')
         def spec = new JsonSlurper().parse(snapshot)
-        if (spec.schemaVersion != 1) throw new GradleException('Expected PMD component contract schema 1')
-        def length = { token ->
-            def value = spec.lengths[token]
-            if (!(value instanceof Integer) || value <= 0) throw new GradleException("Invalid PMD length: $token")
+        if (spec.schemaVersion != 2 || !(spec.source.revision ==~ /[a-f0-9]{40}/)) {
+            throw new GradleException('Expected PMD component contract schema 2 and Git revision')
+        }
+        def length = { value ->
+            if (!(value instanceof Integer) || value <= 0) throw new GradleException("Invalid PMD length: $value")
             value
         }
         def role = { value ->
@@ -25,74 +26,66 @@ final def generatePmdControls = tasks.register('generatePmdControls') {
             if (!(value ==~ /base0[0-9A-F]/)) throw new GradleException("Invalid PMD palette role: $value")
             "PmdRole.${value.toUpperCase(Locale.ROOT)}"
         }
-        def state = { table, key ->
-            if (!table.containsKey(key)) throw new GradleException("Missing PMD state: $key")
-            table[key]
+        def lengths = { prefix, values ->
+            values.collect { key, value -> "    const val ${prefix}${key.capitalize()} = ${length(value)}" }.join('\n')
         }
-        def paint = { group, key ->
-            def value = state(group.states, key)
-            def foreground = value.text == null ? 'null' : role(value.text)
-            "PmdControlPaint(${role(value.fill)}, $foreground, ${role(value.ring ?: value.outline)})"
+        def corners = { prefix, values ->
+            values.collect { key, tokens ->
+                if (tokens.size() != 4) throw new GradleException('Expected four PMD corners')
+                "    val ${prefix}${key.capitalize()} = PmdControlCorners(${tokens.collect(length).join(', ')})"
+            }.join('\n')
         }
-        def paints = { group, keys ->
-            keys.collect { "        \"$it\" to ${paint(group, it)}," }.join('\n')
+        def type = { prefix, value ->
+            if (value.family != 'Fredoka' || !(value.weight instanceof Integer) || !(value.lineHeight instanceof Number)) {
+                throw new GradleException('Unsupported PMD atom typography')
+            }
+            """    const val ${prefix}FontSize = ${length(value.size)}
+    const val ${prefix}FontWeight = ${value.weight}
+    const val ${prefix}LineHeight = ${value.lineHeight}f"""
         }
-        def corners = { tokens ->
-            if (tokens.size() != 4) throw new GradleException('Expected four PMD corners')
-            "PmdControlCorners(${tokens.collect(length).join(', ')})"
+        def paints = { values ->
+            values.collect { key, value ->
+                def weight = value.weight == null ? '' : ", ${value.weight}"
+                "        \"$key\" to PmdControlPaint(${role(value.fill)}, ${role(value.text)}, ${role(value.ring ?: value.outline)}$weight),"
+            }.join('\n')
         }
-        def fieldType = spec.typography[state(spec.field.states, 'rest').typography]
-        if (fieldType.family != 'Fredoka' || !(fieldType.weight instanceof Integer) || !(fieldType.lineHeight instanceof Number)) {
-            throw new GradleException('Unsupported PMD field typography')
-        }
-        def text = """// Generated from app/pmd/pmd-components.json. Do not edit.
+        def text = """// Purpose: Holds generated atom data from app/pmd/pmd-components.json.
 package dev.popcat19.thorutil.pmd
 
-internal object PmdMouseTokens {
+internal object PmdAtomTokens {
     const val stroke = ${length(spec.stroke)}
-    const val stencilPadding = ${length(spec.stencil.padding)}
+${lengths('spacing', spec.spacing)}
     const val stencilHeight = ${length(spec.stencil.height)}
     const val stencilRadius = ${length(spec.stencil.radius)}
-    const val stencilGap = ${length(spec.stencil.gap)}
-    val stencilHover = ${role(state(spec.stencil.outlines, 'hover'))}
-    val stencilFocus = ${role(state(spec.stencil.outlines, 'focus'))}
-    val stencilPressed: PmdRole? = ${role(state(spec.stencil.outlines, 'pressed'))}
-    const val toggleWidth = ${length(spec.checkbox.geometry.width)}
-    const val toggleHeight = ${length(spec.checkbox.geometry.height)}
-    const val toggleRadius = ${length(spec.checkbox.geometry.radius)}
-    const val fieldHeight = ${length(spec.field.geometry.height)}
-    const val fieldMinWidth = ${length(spec.field.geometry.minWidth)}
-    const val fieldShell = ${length(spec.field.geometry.shell)}
-    const val fieldLabel = ${length(spec.field.geometry.label)}
-    const val fieldRadius = ${length(spec.field.geometry.radius)}
-    const val fieldFontSize = ${length(fieldType.size)}
-    const val fieldFontWeight = ${fieldType.weight}
-    const val fieldLineHeight = ${fieldType.lineHeight}f
-    const val pairGap = ${length('spacing-px.0md')}
-    const val railHeight = ${length(spec.rail.geometry.height)}
-    const val railBar = ${length(spec.rail.geometry.bar)}
-    const val railKnob = ${length(spec.rail.geometry.knob)}
-    const val railGap = ${length(spec.rail.geometry.gap)}
-    const val railRadius = ${length(spec.rail.geometry.outer)}
-    val railLeading = ${corners(spec.rail.radii.leading)}
-    val railTrailing = ${corners(spec.rail.radii.trailing)}
-    val railTrack = ${role(state(spec.rail.paint, 'track'))}
-    val railRest = ${role(state(spec.rail.paint, 'rest'))}
-    val railHover = ${role(state(spec.rail.paint, 'hover'))}
-    val railFocus = ${role(state(spec.rail.paint, 'focus'))}
-    val railDisabled = ${role(state(spec.rail.paint, 'disabled'))}
-    val railPressed = ${role(state(spec.rail.paint, 'pressed'))}
+    val stencilHover = ${role(spec.stencil.hover)}
+    val stencilFocus = ${role(spec.stencil.focus)}
+${lengths('action', spec.action.geometry)}
+${corners('joined', spec.action.joined)}
+${type('action', spec.action.type)}
+    const val ctaWeight = ${spec.action.ctaWeight}
+${lengths('toggle', spec.checkbox.geometry)}
+${lengths('field', spec.field.geometry)}
+${lengths('menuOption', spec.dropdownOption)}
+${type('field', spec.field.type)}
+${lengths('rail', spec.rail.geometry)}
+${corners('rail', spec.rail.radii)}
+${spec.rail.paint.collect { key, value -> "    val rail${key.capitalize()} = ${role(value)}" }.join('\n')}
+    val actions = mapOf(
+${paints(spec.action.states)}
+    )
     val toggles = mapOf(
-${paints(spec.checkbox, ['selected', 'selected-hover', 'selected-focus', 'selected-pressed', 'selected-unavailable', 'unselected', 'unselected-hover', 'unselected-focus', 'unselected-pressed', 'unavailable'])}
+${paints(spec.checkbox.states)}
     )
     val fields = mapOf(
-${paints(spec.field, ['rest', 'hover', 'focus', 'pressed', 'editing', 'error', 'disabled'])}
+${paints(spec.field.states)}
     )
 }
 """
-        def destination = generated.get().file('pmd-mouse-tokens.kt').asFile
+        def destination = generated.get().file('pmd-atom-tokens.kt').asFile
+        // Remove obsolete generated classes when upgrading an existing build directory.
+        project.delete(generated)
         destination.parentFile.mkdirs()
-        destination.text = text
+        destination.setText(text, 'UTF-8')
     }
 }
 

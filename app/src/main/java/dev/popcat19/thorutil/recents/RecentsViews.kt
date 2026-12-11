@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -17,15 +18,21 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.audio.AppVolumeCodec
 import dev.popcat19.thorutil.audio.AppVolumeEntry
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
+import dev.popcat19.thorutil.pmd.PmdControlCorners
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdPrompts
 import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.pmd.pmdRailFractionAt
+import dev.popcat19.thorutil.pmd.pmdRailRole
+import dev.popcat19.thorutil.pmd.pmdRailSegments
 import kotlin.math.roundToInt
 
 internal data class RecentsTabViews(
@@ -48,20 +55,23 @@ internal data class RecentsVolumeViews(
     val muteBtn: TextView,
 )
 
-// Flat PMD touch-draggable volume bar (6dp pill rail + 4x16dp handle, 5% snap steps).
 internal class PmdVolumeSeekView(
     ctx: Context,
     private val pmd: PmdPalette,
     private val onPercent: (Int) -> Unit,
 ) : View(ctx) {
-    private val railPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pmd.base02Argb }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pmd.base06Argb }
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pmd.base06Argb }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
+    private val path = Path()
+    private val radii = FloatArray(8)
     private val density = ctx.resources.displayMetrics.density
+    private val trackColor = PmdAtomTokens.railTrack.color(pmd).toArgb()
+    private val railWidth get() = (width - paddingLeft - paddingRight).coerceAtLeast(0).toFloat()
+    private val knobWidth get() = (PmdAtomTokens.railKnob * density).coerceAtMost(railWidth)
     private var percent = 100
     private var muted = false
     private var dragging = false
+    private var pointerHovered = false
 
     init {
         isFocusable = false
@@ -86,45 +96,57 @@ internal class PmdVolumeSeekView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val handleW = 4f * density
-        val handleH = 16f * density
-        val railH = 6f * density
-        val railR = railH * 0.5f
+        val railWidth = railWidth
+        val knob = knobWidth
+        if (railWidth <= 0f) return
+        val fraction = (if (muted) 0 else percent) / 100f
+        val segments = pmdRailSegments(railWidth, knob, PmdAtomTokens.railGap * density, fraction)
+        val active = pmdRailRole(
+            enabled = isEnabled, hovered = pointerHovered, focused = muted && !pointerHovered, pressed = dragging,
+        ).color(pmd).toArgb()
+        val barHeight = PmdAtomTokens.railBar * density
+        val knobHeight = PmdAtomTokens.railHeight * density
         val cy = height * 0.5f
         val left = paddingLeft.toFloat()
-        val right = (width - paddingRight).toFloat().coerceAtLeast(left + handleW)
-        val usable = (right - left - handleW).coerceAtLeast(1f)
-        val frac = (if (muted) 0 else percent) / 100f
-        val handleLeft = left + frac * usable
+        drawSegment(canvas, left, segments.fillEnd, cy, barHeight, PmdAtomTokens.railLeading, active)
+        drawSegment(canvas, left + segments.trackStart, railWidth - segments.trackStart, cy, barHeight, PmdAtomTokens.railTrailing, trackColor)
+        rect.set(left + segments.knobStart, cy - knobHeight / 2, left + segments.knobStart + knob, cy + knobHeight / 2)
+        paint.color = active
+        val knobRadius = minOf(knob / 2, PmdAtomTokens.railOuter * density)
+        canvas.drawRoundRect(rect, knobRadius, knobRadius, paint)
+    }
 
-        rect.set(left, cy - railH * 0.5f, right, cy + railH * 0.5f)
-        canvas.drawRoundRect(rect, railR, railR, railPaint)
+    private fun drawSegment(canvas: Canvas, left: Float, width: Float, cy: Float, height: Float, corners: PmdControlCorners, color: Int) {
+        if (width <= 0f) return
+        val limit = minOf(width, height) / 2
+        fun radius(token: Int) = (token * density).coerceAtMost(limit)
+        radii[0] = radius(corners.topLeft)
+        radii[1] = radii[0]
+        radii[2] = radius(corners.topRight)
+        radii[3] = radii[2]
+        radii[4] = radius(corners.bottomRight)
+        radii[5] = radii[4]
+        radii[6] = radius(corners.bottomLeft)
+        radii[7] = radii[6]
+        rect.set(left, cy - height / 2, left + width, cy + height / 2)
+        path.rewind()
+        path.addRoundRect(rect, radii, Path.Direction.CW)
+        paint.color = color
+        canvas.drawPath(path, paint)
+    }
 
-        val activeColor = when {
-            muted -> pmd.base07Argb
-            dragging -> pmd.base06Argb
-            else -> pmd.base06Argb
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        super.onHoverEvent(event)
+        val hovered = event.actionMasked != MotionEvent.ACTION_HOVER_EXIT
+        if (pointerHovered != hovered) {
+            pointerHovered = hovered
+            invalidate()
         }
-        fillPaint.color = activeColor
-        handlePaint.color = activeColor
-
-        if (frac > 0f) {
-            val fillRight = (handleLeft + handleW * 0.5f).coerceIn(left, right)
-            rect.set(left, cy - railH * 0.5f, fillRight, cy + railH * 0.5f)
-            canvas.drawRoundRect(rect, railR, railR, fillPaint)
-        }
-
-        val hr = handleW * 0.5f
-        rect.set(handleLeft, cy - handleH * 0.5f, handleLeft + handleW, cy + handleH * 0.5f)
-        canvas.drawRoundRect(rect, hr, hr, handlePaint)
+        return true
     }
 
     private fun updateFromX(x: Float) {
-        val handleW = 4f * density
-        val left = paddingLeft.toFloat()
-        val right = (width - paddingRight).toFloat().coerceAtLeast(left + handleW)
-        val usable = (right - left - handleW).coerceAtLeast(1f)
-        val f = ((x - left - handleW * 0.5f) / usable).coerceIn(0f, 1f)
+        val f = pmdRailFractionAt(railWidth, knobWidth, x - paddingLeft) ?: return
         val snapped = AppVolumeCodec.snapPercent(f * 100f, step = 5)
         if (snapped != (if (muted) 0 else percent)) {
             percent = snapped
@@ -314,7 +336,8 @@ internal object RecentsViews {
     }
 
     private fun weightForTone(tone: RecentsButtonTone): Int = when (tone) {
-        RecentsButtonTone.CTA, RecentsButtonTone.ACTIVE, RecentsButtonTone.CONFIRM -> 600
+        RecentsButtonTone.CTA -> PmdAtomTokens.ctaWeight
+        RecentsButtonTone.ACTIVE, RecentsButtonTone.CONFIRM -> 600
         else -> 500
     }
 

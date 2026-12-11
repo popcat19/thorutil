@@ -174,25 +174,29 @@ class PmdColorAndNavTest {
 
         // Standard button: rest base02/base05, hover +border base05, pressed borderless base02.
         val stdRest = resolvePmdButtonArgb(p, PmdButtonStyle.STANDARD, enabled = true, selected = false, hovered = false, focused = false, pressed = false)
-        assertEquals(PmdButtonArgb(p.base02Argb, p.base05Argb, null), stdRest)
+        assertEquals(PmdButtonArgb(p.base02Argb, p.base05Argb, null, 500), stdRest)
         val stdHover = resolvePmdButtonArgb(p, PmdButtonStyle.STANDARD, enabled = true, selected = false, hovered = true, focused = false, pressed = false)
-        assertEquals(PmdButtonArgb(p.base02Argb, p.base05Argb, p.base05Argb), stdHover)
+        assertEquals(PmdButtonArgb(p.base02Argb, p.base05Argb, p.base05Argb, 500), stdHover)
         val stdDisabled = resolvePmdButtonArgb(p, PmdButtonStyle.STANDARD, enabled = false, selected = false, hovered = false, focused = false, pressed = false)
-        assertEquals(PmdButtonArgb(p.base00Argb, p.base03Argb, p.base03Argb), stdDisabled)
+        assertEquals(PmdButtonArgb(p.base00Argb, p.base03Argb, p.base03Argb, 500), stdDisabled)
 
         // CTA button: borderless base06/base00, hover base05/base00.
         val ctaRest = resolvePmdButtonArgb(p, PmdButtonStyle.CTA, enabled = true, selected = false, hovered = false, focused = false, pressed = false)
-        assertEquals(PmdButtonArgb(p.base06Argb, p.base00Argb, null), ctaRest)
+        assertEquals(PmdButtonArgb(p.base06Argb, p.base00Argb, null, 500), ctaRest)
         val ctaHover = resolvePmdButtonArgb(p, PmdButtonStyle.CTA, enabled = true, selected = false, hovered = true, focused = false, pressed = false)
-        assertEquals(PmdButtonArgb(p.base05Argb, p.base00Argb, null), ctaHover)
+        assertEquals(PmdButtonArgb(p.base05Argb, p.base00Argb, null, 500), ctaHover)
 
         // Danger button: rest base01/base06 + base07 border; hover/selected invert to borderless base07/base00; pressed base06/base00.
         val dngRest = resolvePmdButtonArgb(p, PmdButtonStyle.DANGER, enabled = true, selected = false, hovered = false, focused = false, pressed = false)
-        assertEquals(PmdButtonArgb(p.base01Argb, p.base06Argb, p.base07Argb), dngRest)
+        assertEquals(PmdButtonArgb(p.base01Argb, p.base06Argb, p.base07Argb, 500), dngRest)
         val dngSelected = resolvePmdButtonArgb(p, PmdButtonStyle.DANGER, enabled = true, selected = true, hovered = false, focused = false, pressed = false)
-        assertEquals(PmdButtonArgb(p.base07Argb, p.base00Argb, null), dngSelected)
-        val dngPressed = resolvePmdButtonArgb(p, PmdButtonStyle.DANGER, enabled = true, selected = false, hovered = false, focused = false, pressed = true)
-        assertEquals(PmdButtonArgb(p.base06Argb, p.base00Argb, null), dngPressed)
+        assertEquals(PmdButtonArgb(p.base07Argb, p.base00Argb, null, 600), dngSelected)
+        val dngHover = resolvePmdButtonArgb(p, PmdButtonStyle.DANGER, enabled = true, selected = false, hovered = true, focused = false, pressed = false)
+        assertEquals(PmdButtonArgb(p.base07Argb, p.base00Argb, null, 600), dngHover)
+        val dngFocused = resolvePmdButtonArgb(p, PmdButtonStyle.DANGER, enabled = true, selected = false, hovered = false, focused = true, pressed = false)
+        assertEquals(PmdButtonArgb(p.base07Argb, p.base00Argb, null, 600), dngFocused)
+        val dngPressed = resolvePmdButtonArgb(p, PmdButtonStyle.DANGER, enabled = true, selected = false, hovered = true, focused = true, pressed = true)
+        assertEquals(PmdButtonArgb(p.base06Argb, p.base00Argb, null, 500), dngPressed)
 
         // Prompt glyph contrast: passive hints use muted base04/base02; CTA inverts to base00/base06; danger rest uses base07/base00.
         val passiveFace = resolvePmdPromptGlyphArgb(p, face = true, interactable = false, style = PmdButtonStyle.STANDARD, enabled = true, selected = false, hovered = false, focused = false, pressed = false)

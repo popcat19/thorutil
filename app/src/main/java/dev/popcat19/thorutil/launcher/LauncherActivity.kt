@@ -5,6 +5,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.Dialog
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -48,6 +49,8 @@ import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
+import dev.popcat19.thorutil.pmd.PmdAtomTokens
+import dev.popcat19.thorutil.pmd.PmdButtonArgb
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdDisplayScale
@@ -58,6 +61,9 @@ import dev.popcat19.thorutil.pmd.PmdPromptItem
 import dev.popcat19.thorutil.pmd.PmdPrompts
 import dev.popcat19.thorutil.pmd.PmdPrompts.noFocus
 import dev.popcat19.thorutil.pmd.PmdScroll
+import dev.popcat19.thorutil.pmd.PmdSearchShell
+import dev.popcat19.thorutil.pmd.resolvePmdButtonArgb
+import dev.popcat19.thorutil.pmd.resolvePmdInputArgb
 import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.PromptRowBar
 import dev.popcat19.thorutil.recents.RecentsOverlay
@@ -109,7 +115,7 @@ open class LauncherActivity : Activity() {
     private lateinit var appsGrid: LinearLayout
     private lateinit var searchPrompt: TextView
     private lateinit var search: EditText
-    private lateinit var searchBox: LinearLayout
+    private lateinit var searchBox: PmdSearchShell
     private lateinit var searchClearBtn: ImageButton
     private lateinit var footerBar: PmdPromptFooterBar
     private lateinit var pmd: PmdPalette
@@ -656,7 +662,8 @@ open class LauncherActivity : Activity() {
             setOnClickListener { toggleCardEntry(BentoCard.ALL_APPS) }
             layoutParams = LinearLayout.LayoutParams(rightColW, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        searchBox = LinearLayout(uiCtx).apply {
+        searchBox = PmdSearchShell(uiCtx).apply {
+            onPointerChange = ::updateSearchStyle
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             noFocus()
@@ -708,9 +715,9 @@ open class LauncherActivity : Activity() {
         }.apply {
             hint = "Search apps (Y / type)"
             isSingleLine = true
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
-            setTextColor(pmd.base06Argb)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, PmdAtomTokens.fieldFontSize.toFloat())
+            typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, PmdAtomTokens.fieldFontWeight)
+            setTextColor(pmd.base05Argb)
             setHintTextColor(pmd.base04Argb)
             background = null
             setPadding(0, 0, 0, 0)
@@ -1025,7 +1032,7 @@ open class LauncherActivity : Activity() {
             b.imageTintList = ColorStateList.valueOf(pmd.base06Argb)
         }
         searchPrompt.setTextColor(pmd.base06Argb)
-        search.setTextColor(pmd.base06Argb)
+        search.setTextColor(pmd.base05Argb)
         search.setHintTextColor(pmd.base04Argb)
         searchClearBtn.imageTintList = ColorStateList.valueOf(pmd.base05Argb)
         searchClearBtn.background = GradientDrawable().apply {
@@ -1547,10 +1554,14 @@ open class LauncherActivity : Activity() {
 
     // PMD text field: base00 fill, 2dp base02 rest, 2dp base07 accent focus when IME active.
     private fun updateSearchStyle() {
+        val paint = resolvePmdInputArgb(
+            pmd, enabled = true, isError = false, editing = imeActive,
+            hovered = searchBox.pointerHovered, focused = false, pressed = searchBox.pointerHeld,
+        )
         searchBox.background = GradientDrawable().apply {
-            setColor(pmd.base00Argb)
-            cornerRadius = dp(8).toFloat()
-            setStroke(max(1, dp(STROKE_DP)), if (imeActive) pmd.base07Argb else pmd.base02Argb)
+            setColor(paint.bg)
+            cornerRadius = dp(PmdAtomTokens.fieldRadius).toFloat()
+            paint.border?.let { setStroke(dp(PmdAtomTokens.stroke), it) }
         }
     }
 
@@ -1849,6 +1860,43 @@ open class LauncherActivity : Activity() {
         val action: () -> Unit,
     )
 
+    private class PmdMenuOptionView(
+        context: Context,
+        private val palette: PmdPalette,
+        private val style: PmdButtonStyle,
+    ) : TextView(context) {
+        private var paint: PmdButtonArgb? = null
+        private var controllerFocused = false
+
+        fun updateControllerFocus(focused: Boolean) {
+            controllerFocused = focused
+            updatePaint()
+        }
+
+        override fun drawableStateChanged() {
+            super.drawableStateChanged()
+            // TextView can dispatch drawable-state changes before subclass initialization.
+            if (paint != null) updatePaint()
+        }
+
+        private fun updatePaint() {
+            val next = resolvePmdButtonArgb(palette, style, isEnabled, false, isHovered, controllerFocused, isPressed)
+            val previous = paint
+            if (next == previous) return
+            paint = next
+            if (next.fg != previous?.fg) setTextColor(next.fg)
+            if (next.weight != previous?.weight) typeface = PmdFonts.fredokaTypeface(context, next.weight)
+            if (next.bg != previous?.bg || next.border != previous?.border) {
+                background = PmdPrompts.solidRect(
+                    next.bg,
+                    PmdPrompts.radiiAll(PmdPrompts.dp(context, PmdAtomTokens.menuOptionRadius).toFloat()),
+                    if (next.border != null) PmdPrompts.dp(context, PmdAtomTokens.stroke) else 0,
+                    next.border ?: 0,
+                )
+            }
+        }
+    }
+
     private fun showPmdMenu(title: String, items: List<PmdMenuItem>) {
         if (items.isEmpty()) return
         stopKeyRepeat()
@@ -1865,7 +1913,7 @@ open class LauncherActivity : Activity() {
         var selectedIdx = 0
         var menuStickY = 0
         var menuStickRepeat: Runnable? = null
-        val rowViews = ArrayList<TextView>(items.size)
+        val rowViews = ArrayList<PmdMenuOptionView>(items.size)
 
         fun stopMenuStickRepeat() {
             menuStickRepeat?.let { mediaHandler.removeCallbacks(it) }
@@ -1885,32 +1933,7 @@ open class LauncherActivity : Activity() {
         }
 
         fun updateRowStyles() {
-            val radii = PmdPrompts.radiiAll(dp(8).toFloat())
-            val strokePx = dp(2)
-            rowViews.forEachIndexed { idx, tv ->
-                val item = items[idx]
-                val sel = idx == selectedIdx
-                val style = if (item.danger) PmdButtonStyle.DANGER else PmdButtonStyle.STANDARD
-                tv.setTextColor(
-                    PmdPrompts.buttonTextColor(
-                        pmd = palette,
-                        style = style,
-                        enabled = true,
-                        selected = false,
-                        focused = sel,
-                    ),
-                )
-                tv.typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, if (sel) 600 else 500)
-                tv.background = PmdPrompts.buttonBackground(
-                    pmd = palette,
-                    style = style,
-                    radii = radii,
-                    strokePx = strokePx,
-                    enabled = true,
-                    selected = false,
-                    focused = sel,
-                )
-            }
+            rowViews.forEachIndexed { idx, view -> view.updateControllerFocus(idx == selectedIdx) }
             val selView = rowViews.getOrNull(selectedIdx)
             if (selView != null && rowsScroll.height > 0) {
                 val top = selView.top
@@ -2098,20 +2121,23 @@ open class LauncherActivity : Activity() {
             noFocus()
         }
         items.forEachIndexed { idx, item ->
-            val row = TextView(uiCtx).apply {
+            val style = if (item.danger) PmdButtonStyle.DANGER else PmdButtonStyle.STANDARD
+            val row = PmdMenuOptionView(uiCtx, palette, style).apply {
                 text = item.label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, PmdAtomTokens.actionFontSize.toFloat())
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(38)
+                minimumHeight = dp(44)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 noFocus()
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                val inline = dp(PmdAtomTokens.menuOptionInline)
+                val block = dp(PmdAtomTokens.menuOptionBlock)
+                setPadding(inline, block, inline, block)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ).apply {
-                    if (idx > 0) topMargin = dp(4)
+                    if (idx > 0) topMargin = dp(PmdAtomTokens.spacingCompact)
                 }
                 setOnClickListener { commit(idx) }
             }

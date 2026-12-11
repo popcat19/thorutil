@@ -1162,6 +1162,7 @@ private fun SettingsBentoScreen(
                                         PmdBentoCard(
                                             focusState = cardFocus,
                                             dimmed = dimSibling,
+                                            atomic = !allowInnerFocus,
                                             onSelectCard = {
                                                 if (isSelected && navLevel == SettingsNavLevel.INSIDE) {
                                                     onExitToCards()
@@ -1170,7 +1171,7 @@ private fun SettingsBentoScreen(
                                                 }
                                             },
                                         ) {
-                                            if (navLevel == SettingsNavLevel.INSIDE && isSelected) {
+                                            if (allowInnerFocus) {
                                                 CardSlot(
                                                     cardId = cardId,
                                                     backend = backend,

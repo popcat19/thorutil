@@ -113,7 +113,7 @@ fun PmdCollapsedCardBody(
                 modifier = Modifier.weight(1f),
             )
             summary.badges.forEach { b ->
-                PmdBadge(text = b.text, critical = b.critical)
+                PmdBadge(text = b.text, critical = b.critical, stepDown = true)
             }
         }
         Text(
@@ -144,7 +144,7 @@ fun PmdPromptChip(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val chipShape = RoundedCornerShape(PmdDimen.radiusPill)
+    val chipShape = RoundedCornerShape(PmdAtomTokens.actionRadius.dp)
     val interactable = onClick != null
     val clickable = enabled && interactable
 
@@ -182,10 +182,10 @@ fun PmdPromptChip(
 
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = PmdDimen.controlMinH)
+            .defaultMinSize(minHeight = PmdAtomTokens.actionHeight.dp)
             .clip(chipShape)
             .then(if (chipBg != null) Modifier.background(chipBg, chipShape) else Modifier)
-            .then(if (chipBorder != null) Modifier.border(PmdDimen.stroke0xs, chipBorder, chipShape) else Modifier)
+            .then(if (chipBorder != null) Modifier.border(PmdAtomTokens.stroke.dp, chipBorder, chipShape) else Modifier)
             .focusProperties { canFocus = false }
             .hoverable(interactionSource = interaction, enabled = clickable)
             .then(
@@ -248,8 +248,8 @@ fun PmdPromptChip(
             text = label,
             color = textColor,
             fontFamily = PmdFonts.fredoka,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = PmdAtomTokens.actionFontSize.sp,
+            fontWeight = FontWeight(btnColors?.weight ?: PmdAtomTokens.actionFontWeight),
             maxLines = 1,
         )
     }

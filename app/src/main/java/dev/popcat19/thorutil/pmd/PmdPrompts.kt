@@ -7,11 +7,13 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 
 enum class PmdButtonStyle {
     STANDARD,
@@ -41,6 +43,7 @@ data class PmdButtonArgb(
     val bg: Int,
     val fg: Int,
     val border: Int?,
+    val weight: Int,
 )
 
 data class PmdGlyphArgb(
@@ -62,26 +65,8 @@ fun resolvePmdToggleArgb(
     focused: Boolean,
     pressed: Boolean,
 ): PmdToggleArgb {
-    val fill = when {
-        !enabled && checked -> p.base03Argb
-        !enabled -> p.base00Argb
-        checked && pressed -> p.base06Argb
-        checked && focused -> p.base07Argb
-        checked && hovered -> p.base05Argb
-        checked -> p.base06Argb
-        pressed -> p.base02Argb
-        focused -> p.base00Argb
-        hovered -> p.base02Argb
-        else -> p.base00Argb
-    }
-    val ring: Int? = when {
-        !enabled && !checked -> p.base03Argb
-        !enabled || pressed || checked -> null
-        focused -> p.base07Argb
-        hovered -> p.base06Argb
-        else -> p.base05Argb
-    }
-    return PmdToggleArgb(fill, ring)
+    val paint = PmdControlInput(enabled, hovered, focused, pressed).toggle(checked)
+    return PmdToggleArgb(paint.fill.color(p).toArgb(), paint.outline?.color(p)?.toArgb())
 }
 
 data class PmdSliderArgb(
@@ -97,20 +82,10 @@ fun resolvePmdSliderArgb(
     adjusting: Boolean,
     dragging: Boolean,
 ): PmdSliderArgb {
-    val active = when {
-        !enabled -> p.base03Argb
-        dragging -> p.base06Argb
-        focused || adjusting -> p.base07Argb
-        hovered -> p.base05Argb
-        else -> p.base06Argb
-    }
-    val rowRing: Int? = when {
-        !enabled || dragging -> null
-        adjusting && focused -> p.base07Argb
-        focused -> p.base06Argb
-        else -> null
-    }
-    return PmdSliderArgb(active, rowRing)
+    val state = PmdControlInput(enabled, hovered, focused, dragging)
+    val stencil = state.stencil()
+    val ring = if (stencil != null && focused && adjusting) PmdAtomTokens.railFocus else stencil
+    return PmdSliderArgb(state.rail().color(p).toArgb(), ring?.color(p)?.toArgb())
 }
 
 data class PmdInputArgb(
@@ -128,20 +103,46 @@ fun resolvePmdInputArgb(
     focused: Boolean,
     pressed: Boolean,
 ): PmdInputArgb {
-    val border: Int? = when {
-        !enabled -> p.base03Argb
-        isError -> p.base07Argb
-        pressed -> null
-        editing -> p.base07Argb
-        focused -> p.base06Argb
-        hovered -> p.base05Argb
-        else -> p.base02Argb
+    val paint = PmdControlInput(enabled, hovered, focused, pressed).field(isError, editing)
+    return PmdInputArgb(paint.fill.color(p).toArgb(), checkNotNull(paint.text).color(p).toArgb(), paint.outline?.color(p)?.toArgb())
+}
+
+internal class PmdSearchShell(context: Context) : LinearLayout(context) {
+    var onPointerChange: (() -> Unit)? = null
+    var pointerHovered = false
+        private set
+    var pointerHeld = false
+        private set
+
+    // Observe before ViewGroup routes the event to the editor or clear button.
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        val hovered = event.actionMasked != MotionEvent.ACTION_HOVER_EXIT
+        if (pointerHovered != hovered) {
+            pointerHovered = hovered
+            onPointerChange?.invoke()
+        }
+        return super.dispatchHoverEvent(event)
     }
-    return PmdInputArgb(
-        bg = p.base00Argb,
-        fg = if (enabled) p.base05Argb else p.base03Argb,
-        border = border,
-    )
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val held = when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
+            MotionEvent.ACTION_MOVE -> pointerHeld && event.x >= 0 && event.x < width && event.y >= 0 && event.y < height
+            else -> pointerHeld
+        }
+        setPointerHeld(held)
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && !handled) setPointerHeld(false)
+        return handled
+    }
+
+    private fun setPointerHeld(held: Boolean) {
+        if (pointerHeld != held) {
+            pointerHeld = held
+            onPointerChange?.invoke()
+        }
+    }
 }
 
 // Single canonical PMD button/chip/menu-option/trigger state truth table shared by Compose
@@ -160,40 +161,10 @@ fun resolvePmdButtonArgb(
     pressed: Boolean,
     open: Boolean = false,
 ): PmdButtonArgb {
-    val isBright = style == PmdButtonStyle.CTA || (style != PmdButtonStyle.DANGER && selected)
-    val dangerActive = style == PmdButtonStyle.DANGER && (selected || pressed || hovered || focused || open)
-    val bg = when {
-        !enabled && selected -> p.base03Argb
-        !enabled -> p.base00Argb
-        style == PmdButtonStyle.DANGER && pressed -> p.base06Argb
-        dangerActive -> p.base07Argb
-        style == PmdButtonStyle.DANGER -> p.base01Argb
-        isBright && pressed -> p.base06Argb
-        isBright && (focused || open) -> p.base07Argb
-        isBright && hovered -> p.base05Argb
-        isBright -> p.base06Argb
-        style == PmdButtonStyle.STEP_DOWN -> p.base01Argb
-        else -> p.base02Argb
-    }
-    val fg = when {
-        !enabled && selected -> p.base00Argb
-        !enabled -> p.base03Argb
-        dangerActive -> p.base00Argb
-        style == PmdButtonStyle.DANGER -> p.base06Argb
-        isBright -> p.base00Argb
-        else -> p.base05Argb
-    }
-    val border: Int? = when {
-        !enabled && selected -> null
-        !enabled -> p.base03Argb
-        style == PmdButtonStyle.DANGER && dangerActive -> null
-        style == PmdButtonStyle.DANGER -> p.base07Argb
-        isBright || pressed -> null
-        focused || open -> p.base06Argb
-        hovered -> p.base05Argb
-        else -> null
-    }
-    return PmdButtonArgb(bg, fg, border)
+    val paint = PmdControlInput(enabled, hovered, focused, pressed).action(style, selected, open)
+    return PmdButtonArgb(
+        paint.fill.color(p).toArgb(), checkNotNull(paint.text).color(p).toArgb(), paint.outline?.color(p)?.toArgb(), paint.weight,
+    )
 }
 
 // Single canonical glyph-badge color resolver for both Compose PmdPromptChip and View prompt chips.

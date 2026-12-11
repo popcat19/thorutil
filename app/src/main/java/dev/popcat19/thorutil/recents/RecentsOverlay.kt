@@ -52,6 +52,7 @@ import dev.popcat19.thorutil.launcher.LauncherApp
 import dev.popcat19.thorutil.launcher.LauncherApps
 import dev.popcat19.thorutil.launcher.LauncherStore
 import dev.popcat19.thorutil.launcher.LauncherUsage
+import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdDisplayScale
@@ -61,6 +62,8 @@ import dev.popcat19.thorutil.pmd.PmdPromptFooterBar
 import dev.popcat19.thorutil.pmd.PmdPromptItem
 import dev.popcat19.thorutil.pmd.PmdPrompts
 import dev.popcat19.thorutil.pmd.PmdScroll
+import dev.popcat19.thorutil.pmd.PmdSearchShell
+import dev.popcat19.thorutil.pmd.resolvePmdInputArgb
 import dev.popcat19.thorutil.recents.RecentsViews.dp
 import dev.popcat19.thorutil.recents.RecentsViews.noFocus
 import java.util.concurrent.atomic.AtomicLong
@@ -125,7 +128,7 @@ object RecentsOverlay {
     private var rootView: FrameLayout? = null
     private var scrollView: ScrollView? = null
     private var listContainer: LinearLayout? = null
-    private var searchRowView: LinearLayout? = null
+    private var searchRowView: PmdSearchShell? = null
     private var searchIconView: ImageView? = null
     private var searchInput: EditText? = null
     private var searchClearBtn: ImageButton? = null
@@ -1244,7 +1247,8 @@ object RecentsOverlay {
             tabsRow.addView(tv.container)
         }
 
-        val searchBox = LinearLayout(wctx).apply {
+        val searchBox = PmdSearchShell(wctx).apply {
+            onPointerChange = ::updateSearchStyle
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(wctx, 32)
@@ -1288,8 +1292,8 @@ object RecentsOverlay {
         }.apply {
             hint = "Search tasks & apps"
             isSingleLine = true
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = PmdFonts.fredokaTypeface(wctx, 500)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, PmdAtomTokens.fieldFontSize.toFloat())
+            typeface = PmdFonts.fredokaTypeface(wctx, PmdAtomTokens.fieldFontWeight)
             setTextColor(pmd.base05Argb)
             setHintTextColor(pmd.base04Argb)
             background = null
@@ -1666,13 +1670,14 @@ object RecentsOverlay {
     private fun updateSearchStyle() {
         val box = searchRowView ?: return
         val wctx = box.context
+        val paint = resolvePmdInputArgb(
+            pmd, enabled = true, isError = false, editing = imeActive,
+            hovered = box.pointerHovered, focused = false, pressed = box.pointerHeld,
+        )
         box.background = GradientDrawable().apply {
-            setColor(pmd.base00Argb)
-            cornerRadius = dp(wctx, 8).toFloat()
-            setStroke(
-                dp(wctx, 2),
-                if (imeActive) pmd.base07Argb else pmd.base02Argb,
-            )
+            setColor(paint.bg)
+            cornerRadius = dp(wctx, PmdAtomTokens.fieldRadius).toFloat()
+            paint.border?.let { setStroke(dp(wctx, PmdAtomTokens.stroke), it) }
         }
         searchIconView?.imageTintList = ColorStateList.valueOf(
             if (imeActive) pmd.base06Argb else pmd.base04Argb,

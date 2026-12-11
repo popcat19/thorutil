@@ -141,7 +141,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
                 ) {
                     val overrideCount = snapshots.count { !it.entry.isDefault }
                     if (overrideCount > 0) PmdBadge("$overrideCount")
-                    PmdPillToggle(checked = appVolEnabled, onCheckedChange = { on ->
+                    PmdPillToggle(checked = appVolEnabled, label = "Per-app volume", onCheckedChange = { on ->
                         appVolEnabled = on
                         Prefs.setAppVolumeEnabled(ctx, on)
                         KeeperService.sync(ctx.applicationContext)

@@ -1,7 +1,6 @@
 package dev.popcat19.thorutil
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -16,9 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -63,18 +60,15 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
-import dev.popcat19.thorutil.pmd.LocalPmdMouseContract
+import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.LocalPmdSubBack
 import dev.popcat19.thorutil.pmd.PmdControlCorners
-import dev.popcat19.thorutil.pmd.PmdControlInput
-import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdIconButton
-import dev.popcat19.thorutil.pmd.PmdMouseTokens
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.pmdRailFractionAt
 import dev.popcat19.thorutil.pmd.pmdRailSegments
 import dev.popcat19.thorutil.pmd.resolvePmdSliderArgb
 import kotlin.math.roundToInt
@@ -92,51 +86,61 @@ fun NumberSetting(
     unit: String = "",
     slider: Boolean = true,
     enabled: Boolean = true,
+    inlineRail: Boolean = false,
     onChange: (Float) -> Unit,
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
-    val useContract = LocalPmdMouseContract.current && slider
+    val spokenLabel = if (unit.isEmpty()) label else "$label ($unit)"
     fun fmt(v: Float) = if (decimals == 0) v.roundToInt().toString() else "%.${decimals}f".format(v)
     fun snap(v: Float) = (Math.round(v / step) * step).coerceIn(range.start, range.endInclusive)
     var text by remember { mutableStateOf(fmt(value)) }
     LaunchedEffect(value) { if (text.toFloatOrNull() != value) text = fmt(value) }
 
-    if (useContract) {
-        val spokenLabel = if (unit.isEmpty()) label else "$label ($unit)"
-        val invalid = text.toFloatOrNull()?.let { it !in range } ?: true
-        Column(verticalArrangement = Arrangement.spacedBy(PmdMouseTokens.stencilGap.dp)) {
-            Text(spokenLabel, style = MaterialTheme.typography.labelMedium, color = if (enabled) p.base05 else p.base03)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(PmdMouseTokens.pairGap.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PmdFlatSlider(
-                    value, range, step,
-                    modifier = Modifier.weight(1f),
-                    enabled = enabled,
-                    semanticsLabel = spokenLabel,
-                ) { onChange(snap(it)) }
-                PmdTextField(
-                    value = text,
-                    onValueChange = { t ->
-                        text = t
-                        t.toFloatOrNull()?.takeIf { it in range }?.let(onChange)
-                    },
-                    isError = invalid,
-                    enabled = enabled,
-                    compact = true,
-                    centered = true,
-                    onEditingChange = { nowEditing, _ -> if (!nowEditing) text = fmt(value) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.widthIn(min = PmdMouseTokens.fieldMinWidth.dp, max = 96.dp).semantics {
-                        contentDescription = spokenLabel
-                        if (invalid) error("Enter a number between ${fmt(range.start)} and ${fmt(range.endInclusive)}")
-                    },
-                )
-            }
-        }
+    val invalid = text.toFloatOrNull()?.let { it !in range } ?: true
+
+    if (inlineRail && slider) {
+        PmdFlatSlider(
+            value, range, step,
+            enabled = enabled,
+            semanticsLabel = spokenLabel,
+            activateBeforeStepping = true,
+            frame = { outline, rail ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sliderOutline(outline)
+                        .padding(PmdAtomTokens.spacingCompact.dp),
+                    verticalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
+                ) {
+                    Text(spokenLabel, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.base05 else p.base03)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingPair.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        rail(Modifier.weight(1f))
+                        PmdTextField(
+                            value = text,
+                            onValueChange = { t ->
+                                text = t
+                                t.toFloatOrNull()?.takeIf { it in range }?.let(onChange)
+                            },
+                            isError = invalid,
+                            enabled = enabled,
+                            compact = true,
+                            centered = true,
+                            onEditingChange = { nowEditing, _ -> if (!nowEditing) text = fmt(value) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.widthIn(min = PmdAtomTokens.fieldMinWidth.dp, max = 96.dp).semantics {
+                                contentDescription = spokenLabel
+                                if (invalid) error("Enter a number between ${fmt(range.start)} and ${fmt(range.endInclusive)}")
+                            },
+                        )
+                    }
+                }
+            },
+        ) { onChange(snap(it)) }
         return
     }
 
@@ -147,7 +151,7 @@ fun NumberSetting(
     var editSignal by remember { mutableIntStateOf(0) }
     var restoreClusterSignal by remember { mutableIntStateOf(0) }
     val clusterFocused = clusterRawFocused && allowFocus && enabled && !fieldEditing
-    val clusterShape = RoundedCornerShape(PmdDimen.radius0md)
+    val clusterShape = RoundedCornerShape(PmdAtomTokens.stencilRadius.dp)
 
     LaunchedEffect(restoreClusterSignal) {
         if (restoreClusterSignal > 0 && allowFocus && enabled && !fieldEditing) {
@@ -185,41 +189,30 @@ fun NumberSetting(
         Modifier
     }
 
-    val decShape = RoundedCornerShape(
-        topStart = PmdDimen.radius0xl,
-        bottomStart = PmdDimen.radius0xl,
-        topEnd = PmdDimen.radius0md,
-        bottomEnd = PmdDimen.radius0md,
-    )
-    val incShape = RoundedCornerShape(
-        topStart = PmdDimen.radius0md,
-        bottomStart = PmdDimen.radius0md,
-        topEnd = PmdDimen.radius0xl,
-        bottomEnd = PmdDimen.radius0xl,
-    )
+    val decShape = PmdAtomTokens.joinedLeft.shape()
+    val incShape = PmdAtomTokens.joinedRight.shape()
 
-    Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(clusterShape)
-                .then(if (clusterFocused) Modifier.border(PmdDimen.stroke0xs, p.base06, clusterShape) else Modifier)
+                .then(if (clusterFocused) Modifier.border(PmdAtomTokens.stroke.dp, p.base06, clusterShape) else Modifier)
                 .then(clusterFocusMod)
-                .padding(PmdDimen.space0sm),
+                .padding(PmdAtomTokens.spacingCompact.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                if (unit.isEmpty()) label else "$label ($unit)",
-                style = MaterialTheme.typography.labelMedium,
+                spokenLabel,
+                style = MaterialTheme.typography.labelLarge,
                 color = if (enabled) p.base05 else p.base03,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = PmdDimen.space0md),
+                    .padding(end = PmdAtomTokens.spacingPair.dp),
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
+                horizontalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
             ) {
                 PmdIconButton(
                     painter = painterResource(R.drawable.ic_tabler_minus),
@@ -235,9 +228,8 @@ fun NumberSetting(
                         text = t
                         t.toFloatOrNull()?.takeIf { it in range }?.let(onChange)
                     },
-                    isError = text.toFloatOrNull()?.let { it !in range } ?: true,
+                    isError = invalid,
                     enabled = enabled,
-                    monospace = true,
                     compact = true,
                     centered = true,
                     focusableShell = false,
@@ -253,7 +245,10 @@ fun NumberSetting(
                         }
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.width(64.dp),
+                    modifier = Modifier.widthIn(min = PmdAtomTokens.fieldMinWidth.dp, max = 96.dp).semantics {
+                        contentDescription = spokenLabel
+                        if (invalid) error("Enter a number between ${fmt(range.start)} and ${fmt(range.endInclusive)}")
+                    },
                 )
                 PmdIconButton(
                     painter = painterResource(R.drawable.ic_tabler_plus),
@@ -271,24 +266,29 @@ fun NumberSetting(
                 range = range,
                 step = step,
                 enabled = enabled,
+                semanticsLabel = spokenLabel,
                 onValueChange = { onChange(snap(it)) },
             )
         }
     }
 }
 
+private fun Modifier.sliderOutline(outline: Color?): Modifier = if (outline == null) this else border(
+    PmdAtomTokens.stroke.dp, outline, RoundedCornerShape(PmdAtomTokens.stencilRadius.dp),
+)
+
 @Composable
-internal fun PmdFlatSlider(
+private fun PmdFlatSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     step: Float,
-    modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    semanticsLabel: String = "",
+    semanticsLabel: String,
+    activateBeforeStepping: Boolean = false,
+    frame: (@Composable (Color?, @Composable (Modifier) -> Unit) -> Unit)? = null,
     onValueChange: (Float) -> Unit,
 ) {
     val p = LocalPmdPalette.current
-    val useContract = LocalPmdMouseContract.current
     val allowFocus = LocalPmdAllowFocus.current
     val subBack = LocalPmdSubBack.current
     val density = LocalDensity.current
@@ -304,31 +304,14 @@ internal fun PmdFlatSlider(
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     val span = (range.endInclusive - range.start).coerceAtLeast(1e-6f)
     val frac = ((value - range.start) / span).coerceIn(0f, 1f)
-    val sliderColors = resolvePmdSliderArgb(p, enabled, hovered, focused, adjusting, dragging)
-    val input = if (useContract) PmdControlInput(enabled, hovered, focused, dragging || pointerPressed) else null
-    val activeColor = input?.rail()?.color(p) ?: Color(sliderColors.active)
-    val handleColor = activeColor
-    val fillColor = activeColor
-    val frameShape = RoundedCornerShape(if (useContract) PmdMouseTokens.stencilRadius.dp else PmdDimen.radius0md)
-    val frameOutline = if (input != null) input.stencil()?.color(p) else sliderColors.rowRing?.let(::Color)
-    val handleW = with(density) { (if (useContract) PmdMouseTokens.railKnob.dp else 4.dp).toPx() }
-    val stroke = if (useContract) PmdMouseTokens.stroke.dp else PmdDimen.stroke0xs
-    val horizontalPad = if (useContract) PmdMouseTokens.stencilPadding.dp else PmdDimen.space0sm
-    val height = if (useContract) 48.dp else 24.dp
-    val semantics = if (useContract) Modifier.semantics {
-        contentDescription = semanticsLabel
-        progressBarRangeInfo = ProgressBarRangeInfo(value, range)
-        if (enabled) {
-            setProgress { target ->
-                latestOnValueChange(target.coerceIn(range))
-                true
-            }
-        } else {
-            disabled()
-        }
-    } else Modifier
-    val usable = (trackWidthPx - handleW).coerceAtLeast(1f)
-    val handleX = (frac * usable).roundToInt()
+    val paint = resolvePmdSliderArgb(
+        p, enabled, hovered, focused, adjusting && !activateBeforeStepping, dragging || pointerPressed,
+    )
+    val frameOutline = paint.rowRing?.let { Color(it) }
+    val railPad = (if (frame == null) PmdAtomTokens.spacingCompact else 0).dp
+    val railPadPx by rememberUpdatedState(with(density) { railPad.roundToPx() })
+    val latestHandleW by rememberUpdatedState(with(density) { PmdAtomTokens.railKnob.dp.toPx() })
+    val steps = ((range.endInclusive - range.start) / step).roundToInt().minus(1).coerceAtLeast(0)
 
     LaunchedEffect(focused, enabled) {
         if (!focused || !enabled) adjusting = false
@@ -350,140 +333,113 @@ internal fun PmdFlatSlider(
     fun updateAt(x: Float) {
         if (!enabled) return
         val curSpan = (latestRange.endInclusive - latestRange.start).coerceAtLeast(1e-6f)
-        val curUsable = (trackWidthPx - handleW).coerceAtLeast(1f)
-        val f = ((x - handleW * 0.5f) / curUsable).coerceIn(0f, 1f)
+        val f = pmdRailFractionAt(trackWidthPx - 2 * railPadPx, latestHandleW, x - railPadPx) ?: return
         latestOnValueChange(latestRange.start + f * curSpan)
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(frameShape)
-            .then(if (!useContract && frameOutline != null) Modifier.border(stroke, frameOutline, frameShape) else Modifier)
-            .padding(horizontal = horizontalPad)
-            .then(semantics)
-            .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .focusProperties { canFocus = allowFocus && enabled }
-            .onPreviewKeyEvent { ev ->
-                if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (ev.key) {
-                    Key.DirectionLeft -> {
-                        if (useContract && !adjusting) return@onPreviewKeyEvent false
-                        onValueChange(value - step)
-                        true
-                    }
-                    Key.DirectionRight -> {
-                        if (useContract && !adjusting) return@onPreviewKeyEvent false
-                        onValueChange(value + step)
-                        true
-                    }
-                    Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
-                        adjusting = !adjusting
-                        true
-                    }
-                    Key.Escape, Key.Back, Key.ButtonB -> {
-                        if (adjusting) {
-                            adjusting = false
+    val rail: @Composable (Modifier) -> Unit = { modifier ->
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .semantics {
+                    contentDescription = semanticsLabel
+                    progressBarRangeInfo = ProgressBarRangeInfo(value, range, steps)
+                    if (enabled) {
+                        setProgress { target ->
+                            latestOnValueChange(target.coerceIn(range))
                             true
-                        } else {
-                            false
                         }
+                    } else {
+                        disabled()
                     }
-                    else -> false
                 }
-            }
-            .hoverable(interactionSource = interaction, enabled = enabled)
-            .focusable(enabled = allowFocus && enabled, interactionSource = interaction)
-            .pointerInput(enabled, useContract) {
-                if (!enabled) return@pointerInput
-                detectTapGestures(
-                    onPress = {
-                        if (useContract) {
+                .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .focusProperties { canFocus = allowFocus && enabled }
+                .onPreviewKeyEvent { ev ->
+                    if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (ev.key) {
+                        Key.DirectionLeft -> {
+                            if (activateBeforeStepping && !adjusting) return@onPreviewKeyEvent false
+                            onValueChange(value - step)
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            if (activateBeforeStepping && !adjusting) return@onPreviewKeyEvent false
+                            onValueChange(value + step)
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
+                            adjusting = !adjusting
+                            true
+                        }
+                        Key.Escape, Key.Back, Key.ButtonB -> {
+                            if (adjusting) {
+                                adjusting = false
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                }
+                .hoverable(interactionSource = interaction, enabled = enabled)
+                .focusable(enabled = allowFocus && enabled, interactionSource = interaction)
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectTapGestures(
+                        onPress = {
                             pointerPressed = true
                             try {
                                 tryAwaitRelease()
                             } finally {
                                 pointerPressed = false
                             }
-                        }
-                    },
-                    onTap = { updateAt(it.x) },
-                )
-            }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragStart = { dragging = true },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
-                ) { change, _ ->
-                    change.consume()
-                    updateAt(change.position.x)
+                        },
+                        onTap = { updateAt(it.x) },
+                    )
                 }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (useContract) {
-            val trackColor = PmdMouseTokens.railTrack.color(p)
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragging = true },
+                        onDragEnd = { dragging = false },
+                        onDragCancel = { dragging = false },
+                    ) { change, _ ->
+                        change.consume()
+                        updateAt(change.position.x)
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(PmdMouseTokens.railHeight.dp)
-                    .then(if (frameOutline != null) Modifier.border(stroke, frameOutline, frameShape) else Modifier),
+                    .sliderOutline(if (frame == null) frameOutline else null)
+                    .padding(railPad),
             ) {
-                ContractRail(frac, activeColor, trackColor)
+                PmdRail(frac, Color(paint.active), PmdAtomTokens.railTrack.color(p))
             }
-            return@Box
         }
-        val railShape = RoundedCornerShape(PmdDimen.radiusPill)
-        val fillShape = RoundedCornerShape(
-            topStart = PmdDimen.radiusPill,
-            bottomStart = PmdDimen.radiusPill,
-            topEnd = 0.dp,
-            bottomEnd = 0.dp,
-        )
-        val handleShape = RoundedCornerShape(PmdDimen.radiusPill)
-        // 6dp borderless pill rail (outer radius-px-max, inner fill edge 0dp square under the 4x16 pill handle).
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(railShape)
-                .background(p.base02, railShape),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(frac.coerceAtLeast(0f))
-                    .height(6.dp)
-                    .background(fillColor, fillShape),
-            )
-        }
-        Box(
-            Modifier
-                .offset { IntOffset(handleX, 0) }
-                .width(4.dp)
-                .height(16.dp)
-                .clip(handleShape)
-                .background(handleColor, handleShape),
-        )
     }
+    if (frame == null) rail(Modifier) else frame(frameOutline, rail)
 }
 
 @Composable
-private fun ContractRail(fraction: Float, active: Color, track: Color) {
-    fun PmdControlCorners.shape(): RoundedCornerShape {
-        val radiusLimit = PmdMouseTokens.railBar / 2
+private fun PmdRail(fraction: Float, active: Color, track: Color) {
+    fun PmdControlCorners.railShape(): RoundedCornerShape {
+        val radiusLimit = PmdAtomTokens.railBar / 2
         fun radius(value: Int) = minOf(value, radiusLimit).dp
         return RoundedCornerShape(radius(topLeft), radius(topRight), radius(bottomRight), radius(bottomLeft))
     }
-    val leading = PmdMouseTokens.railLeading.shape()
-    val trailing = PmdMouseTokens.railTrailing.shape()
-    val handle = RoundedCornerShape(PmdMouseTokens.railRadius.dp)
-    Canvas(Modifier.fillMaxWidth().height(PmdMouseTokens.railHeight.dp)) {
-        val knob = PmdMouseTokens.railKnob.dp.toPx().coerceAtMost(size.width)
-        val bar = PmdMouseTokens.railBar.dp.toPx()
-        val segments = pmdRailSegments(size.width, knob, PmdMouseTokens.railGap.dp.toPx(), fraction)
+    val leading = PmdAtomTokens.railLeading.railShape()
+    val trailing = PmdAtomTokens.railTrailing.railShape()
+    val handle = RoundedCornerShape(PmdAtomTokens.railOuter.dp)
+    Canvas(Modifier.fillMaxWidth().height(PmdAtomTokens.railHeight.dp)) {
+        val knob = PmdAtomTokens.railKnob.dp.toPx().coerceAtMost(size.width)
+        val bar = PmdAtomTokens.railBar.dp.toPx()
+        val segments = pmdRailSegments(size.width, knob, PmdAtomTokens.railGap.dp.toPx(), fraction)
         fun drawPart(x: Float, width: Float, height: Float, color: Color, shape: RoundedCornerShape) {
             if (width <= 0f) return
             val outline = shape.createOutline(Size(width, height), layoutDirection, this)

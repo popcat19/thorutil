@@ -79,7 +79,7 @@ fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
         PmdCardHeader(
             title = "AYN combos",
             trailing = {
-                PmdPillToggle(checked = on, onCheckedChange = { want ->
+                PmdPillToggle(checked = on, label = "AYN button bindings", onCheckedChange = { want ->
                     scope.launch {
                         withContext(Dispatchers.IO) { AynService.set(ctx, want) }
                         delay(300)
