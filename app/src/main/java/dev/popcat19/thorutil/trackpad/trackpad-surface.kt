@@ -56,6 +56,7 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
 
     fun show(
         palette: PmdPalette,
+        absolute: Boolean,
         mirrored: Boolean,
         tapLabel: Int?,
         createTap: ((Context) -> View)?,
@@ -102,7 +103,7 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
             wm.addView(content, params)
             layouts.add(content)
         }
-        val title = wc.getString(if (side == null) R.string.trackpad_surface_title else R.string.trackpad_surface_absolute_title)
+        val title = wc.getString(if (absolute) R.string.trackpad_surface_absolute_title else R.string.trackpad_surface_title)
         val shortcut = wc.getString(if (Feedback.a11y != null && Prefs.aynTrackpadShortcut(ctx)) {
             R.string.trackpad_exit_shortcut
         } else R.string.trackpad_exit_gesture)

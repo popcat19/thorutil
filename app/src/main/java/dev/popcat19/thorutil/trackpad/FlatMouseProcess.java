@@ -16,7 +16,6 @@ public final class FlatMouseProcess {
     static final int AIM_TOUCH_SLOT = 2;
     private static final int TOP_DISPLAY = 0;
     private static final int WAIT_FOR_RESULT = 1;
-    private static final int WAIT_FOR_FINISH = 2;
 
     private final Object manager;
     private final Method inject;
@@ -222,7 +221,7 @@ public final class FlatMouseProcess {
         KeyEvent event = new KeyEvent(downTime, now, pressed ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP,
                 keyCode, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
         setKeyDisplayId.invoke(event, TOP_DISPLAY);
-        inject.invoke(manager, event, WAIT_FOR_FINISH);
+        inject.invoke(manager, event, WAIT_FOR_RESULT);
     }
 
     private boolean send(int action, int buttons, int actionButton, long downTime) throws Exception {

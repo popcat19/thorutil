@@ -598,8 +598,7 @@ class AynKeyService : AccessibilityService() {
             return true
         }
         if (freshDown && !held && !homeHeld && !backHeld && code !in swallowed &&
-            (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) &&
-            (flagsFor(e.deviceId) and DEV_GAMEPAD) != 0 && TrackpadSession.aimKey(code, true)
+            code in AIM_BUTTONS && (flagsFor(e.deviceId) and DEV_GAMEPAD) != 0 && TrackpadSession.aimKey(code, true)
         ) {
             aimPresses.add(recentsKey)
             return true
@@ -674,6 +673,10 @@ class AynKeyService : AccessibilityService() {
         const val AYN_STALE_MS = 8000L
         const val MOD_STALE_MS = 5000L
         val REPEATING = setOf(AynAction.BRIGHTNESS_UP, AynAction.BRIGHTNESS_DOWN)
+        private val AIM_BUTTONS = setOf(
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
+            KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2,
+        )
     }
 }
 

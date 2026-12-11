@@ -9,7 +9,7 @@ internal enum class AimKeys(val label: String) {
 }
 
 internal enum class AimTapMode(val label: String) {
-    KEYBOARD("Z / X"), TOUCHSCREEN("Touchscreen"),
+    KEYBOARD("Z / X"), TOUCHSCREEN("Touchscreen"), BUTTONS("Buttons only"),
 }
 
 internal enum class AimPhase { DOWN, MOVE, UP }

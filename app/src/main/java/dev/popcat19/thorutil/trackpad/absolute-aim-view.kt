@@ -126,6 +126,7 @@ internal class AbsoluteAimView(
         taps.trackMotion(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                requestUnbufferedDispatch(event)
                 val id = event.getPointerId(0)
                 onTouchDown(event.eventTime)
                 taps.start(id, event.x, event.y, event.eventTime)

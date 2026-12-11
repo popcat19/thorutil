@@ -110,20 +110,22 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
         if (canStart) {
             PmdDivider()
             PmdCardHeader("Absolute aim")
-            NumberSetting("Bottom-screen aim square", aimHeight.toFloat(), 25f..80f, 1f, 0, "%", inlineRail = true) {
-                aimHeight = it.roundToInt()
-                Prefs.setTrackpadAimHeight(ctx, aimHeight)
-            }
-            Text("Aim in the square at the top of the bottom screen. The strip below it is the tap area. Tap with four fingers in the square to return to passthrough.", style = body)
             PmdSegmentedRow(AimTapMode.entries.map { it.label }, tapMode.ordinal, onSelect = {
                 tapMode = AimTapMode.entries[it]
                 Prefs.setTrackpadAimTapMode(ctx, tapMode)
             })
-            if (tapMode == AimTapMode.KEYBOARD) {
-                Text("The first finger holds Z and the second holds X. Either finger can lift independently.", style = body)
-            } else {
-                Text("Aiming sends a moving touchscreen contact. The strip adds up to two stationary contacts in the touchscreen target.", style = body)
+            if (tapMode != AimTapMode.BUTTONS) {
+                NumberSetting("Bottom-screen aim square", aimHeight.toFloat(), 25f..80f, 1f, 0, "%", inlineRail = true) {
+                    aimHeight = it.roundToInt()
+                    Prefs.setTrackpadAimHeight(ctx, aimHeight)
+                }
             }
+            Text(when (tapMode) {
+                AimTapMode.KEYBOARD -> "Aim in the square. In the strip below it, the first finger holds Z and the second holds X."
+                AimTapMode.TOUCHSCREEN -> "Aim in the square. The strip below it adds up to two stationary contacts in the touchscreen target."
+                AimTapMode.BUTTONS -> "Aim across the entire bottom screen. Use a controller or keyboard to hit notes."
+            }, style = body)
+            Text("Tap with four fingers on the aim surface to return to passthrough.", style = body)
             Text("Top-screen regions", style = body)
             AimRegionPreview(playfield, tapTarget.takeIf { tapMode == AimTapMode.TOUCHSCREEN })
             AimRegionSettings("Playfield", playfield, square = true) {
@@ -140,7 +142,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 mirror = it
                 Prefs.setTrackpadAimMirror(ctx, it)
             }
-            Text("Absolute aim L1 / R1", style = body)
+            Text("L1 or L2 / R1 or R2", style = body)
             val shoulderOptions = AimKeys.entries.filter { it.forMode(tapMode) == it }
             PmdSegmentedRow(shoulderOptions.map { it.label }, shoulderOptions.indexOf(keys.forMode(tapMode)), onSelect = {
                 keys = shoulderOptions[it]

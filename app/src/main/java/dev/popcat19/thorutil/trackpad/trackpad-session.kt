@@ -181,11 +181,12 @@ internal object TrackpadSession {
                 val tapLabel = when (tapMode) {
                     AimTapMode.KEYBOARD -> R.string.trackpad_tap_keys
                     AimTapMode.TOUCHSCREEN -> R.string.trackpad_tap_touchscreen
+                    AimTapMode.BUTTONS -> null
                 }
-                val createTap: ((Context) -> AimTapView)? = aimDisplay?.let { display ->
+                val createTap: ((Context) -> AimTapView)? = aimDisplay?.takeIf { tapLabel != null }?.let { display ->
                     val target = Prefs.trackpadTapTarget(ctx).rectangle(display.width, display.height)
                     val factory: (Context) -> AimTapView = { wc ->
-                        AimTapView(wc, wc.getString(tapLabel), { lastAimDown = it }) { slot, pressed, x, y ->
+                        AimTapView(wc, wc.getString(checkNotNull(tapLabel)), { lastAimDown = it }) { slot, pressed, x, y ->
                             when (tapMode) {
                                 AimTapMode.KEYBOARD -> keyHolds.update(slot == 1, AimKeyHolds.TAP, pressed)
                                 AimTapMode.TOUCHSCREEN -> {
@@ -195,12 +196,13 @@ internal object TrackpadSession {
                                     } else "touch-up $slot"
                                     if (commands.trySend(command).isFailure) stop()
                                 }
+                                AimTapMode.BUTTONS -> Unit
                             }
                         }
                     }
                     factory
                 }
-                val shown = surface.show(palette, mirror != null, tapLabel, createTap) { wc ->
+                val shown = surface.show(palette, absolute, mirror != null, tapLabel, createTap) { wc ->
                     if (playfield != null) {
                         checkNotNull(flatCursor).aimSurface(wc, palette.base04Argb, playfield, mirror, tapMode, ::stop, { lastAimDown = it }) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
@@ -222,12 +224,20 @@ internal object TrackpadSession {
                 if (absolute) {
                     val mapping = Prefs.trackpadAimKeys(ctx).forMode(tapMode)
                     if (mapping != AimKeys.PASSTHROUGH) {
+                        val heldKeys = mutableSetOf<Int>()
                         aimInput = { code, pressed ->
-                            val right = code == KeyEvent.KEYCODE_BUTTON_R1
-                            if (mapping == AimKeys.KEYBOARD) keyHolds.update(right, AimKeyHolds.SHOULDER, pressed)
-                            else {
-                                val event = checkNotNull(flatCursor).aimKey(mapping, right, pressed)
-                                if (commands.trySend(event).isFailure) stop()
+                            val right = code == KeyEvent.KEYCODE_BUTTON_R1 || code == KeyEvent.KEYCODE_BUTTON_R2
+                            val shoulder = if (right) KeyEvent.KEYCODE_BUTTON_R1 else KeyEvent.KEYCODE_BUTTON_L1
+                            val trigger = if (right) KeyEvent.KEYCODE_BUTTON_R2 else KeyEvent.KEYCODE_BUTTON_L2
+                            val wasHeld = shoulder in heldKeys || trigger in heldKeys
+                            if (pressed) heldKeys.add(code) else heldKeys.remove(code)
+                            val isHeld = shoulder in heldKeys || trigger in heldKeys
+                            if (wasHeld != isHeld) {
+                                if (mapping == AimKeys.KEYBOARD) keyHolds.update(right, AimKeyHolds.SHOULDER, isHeld)
+                                else {
+                                    val event = checkNotNull(flatCursor).aimKey(mapping, right, isHeld)
+                                    if (commands.trySend(event).isFailure) stop()
+                                }
                             }
                             true
                         }
