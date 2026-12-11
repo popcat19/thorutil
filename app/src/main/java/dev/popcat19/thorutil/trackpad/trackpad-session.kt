@@ -165,7 +165,8 @@ internal object TrackpadSession {
                 }
                 val proc = checkNotNull(process)
                 val aimDisplay = if (absolute) checkNotNull(flatCursor).snapshot() else null
-                val playfield = aimDisplay?.let { Prefs.trackpadPlayfield(ctx).square(it.width, it.height) }
+                val geometry = aimDisplay?.let { Prefs.trackpadAimGeometry(ctx) }
+                val playfield = aimDisplay?.let { checkNotNull(geometry).playfield.square(it.width, it.height) }
                 val tapMode = Prefs.trackpadAimTapMode(ctx)
                 val keyHolds = AimKeyHolds { right, pressed ->
                     val command = checkNotNull(flatCursor).aimKey(AimKeys.KEYBOARD, right, pressed)
@@ -184,7 +185,7 @@ internal object TrackpadSession {
                     AimTapMode.BUTTONS -> null
                 }
                 val createTap: ((Context) -> AimTapView)? = aimDisplay?.takeIf { tapLabel != null }?.let { display ->
-                    val target = Prefs.trackpadTapTarget(ctx).rectangle(display.width, display.height)
+                    val target = checkNotNull(geometry).tapTarget.rectangle(display.width, display.height)
                     val factory: (Context) -> AimTapView = { wc ->
                         AimTapView(wc, wc.getString(checkNotNull(tapLabel)), { lastAimDown = it }) { slot, pressed, x, y ->
                             when (tapMode) {
@@ -202,7 +203,7 @@ internal object TrackpadSession {
                     }
                     factory
                 }
-                val shown = surface.show(palette, absolute, mirror != null, tapLabel, createTap) { wc ->
+                val shown = surface.show(palette, geometry?.bottom(tapMode), mirror != null, tapLabel, createTap) { wc ->
                     if (playfield != null) {
                         checkNotNull(flatCursor).aimSurface(wc, palette.base04Argb, playfield, mirror, tapMode, ::stop, { lastAimDown = it }) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()

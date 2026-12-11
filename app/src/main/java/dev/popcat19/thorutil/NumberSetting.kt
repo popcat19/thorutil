@@ -88,6 +88,7 @@ fun NumberSetting(
     slider: Boolean = true,
     enabled: Boolean = true,
     inlineRail: Boolean = false,
+    onEditingChange: ((Boolean) -> Unit)? = null,
     onChange: (Float) -> Unit,
 ) {
     val p = LocalPmdPalette.current
@@ -187,6 +188,7 @@ fun NumberSetting(
                 onEditingChange = { nowEditing, restoreParentFocus ->
                     val wasEditing = fieldEditing
                     fieldEditing = nowEditing
+                    if (wasEditing != nowEditing) onEditingChange?.invoke(nowEditing)
                     if (!nowEditing && (standaloneField || wasEditing)) {
                         text = fmt(value)
                         if (!standaloneField && restoreParentFocus && allowFocus) restoreClusterSignal++
@@ -219,6 +221,7 @@ fun NumberSetting(
             enabled = enabled,
             semanticsLabel = spokenLabel,
             activateBeforeStepping = standaloneField,
+            onEditingChange = onEditingChange,
             frame = { outline, rail ->
                 Column(
                     modifier = Modifier.fillMaxWidth().sliderOutline(outline).padding(PmdAtomTokens.spacingCompact.dp),
@@ -274,6 +277,7 @@ private fun PmdFlatSlider(
     enabled: Boolean = true,
     semanticsLabel: String,
     activateBeforeStepping: Boolean,
+    onEditingChange: ((Boolean) -> Unit)?,
     frame: @Composable (Color?, @Composable (Modifier) -> Unit) -> Unit,
     onValueChange: (Float) -> Unit,
 ) {
@@ -282,6 +286,7 @@ private fun PmdFlatSlider(
     val subBack = LocalPmdSubBack.current
     val density = LocalDensity.current
     val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnEditingChange by rememberUpdatedState(onEditingChange)
     val latestRange by rememberUpdatedState(range)
     val interaction = remember { MutableInteractionSource() }
     val rawFocused by interaction.collectIsFocusedAsState()
@@ -389,13 +394,26 @@ private fun PmdFlatSlider(
                 }
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragging = true },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false },
-                    ) { change, _ ->
-                        change.consume()
-                        updateAt(change.position.x)
+                    fun finishDrag() {
+                        if (dragging) {
+                            dragging = false
+                            latestOnEditingChange?.invoke(false)
+                        }
+                    }
+                    try {
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                dragging = true
+                                latestOnEditingChange?.invoke(true)
+                            },
+                            onDragEnd = ::finishDrag,
+                            onDragCancel = ::finishDrag,
+                        ) { change, _ ->
+                            change.consume()
+                            updateAt(change.position.x)
+                        }
+                    } finally {
+                        finishDrag()
                     }
                 },
             contentAlignment = Alignment.CenterStart,

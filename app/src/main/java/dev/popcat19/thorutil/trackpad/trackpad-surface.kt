@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -33,6 +34,7 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
     private val main = Handler(Looper.getMainLooper())
     private val layouts = mutableListOf<View>()
     private var bottomRotation: Int? = null
+    private var bottomBounds: Rect? = null
     private var registered = false
     private val pointerRouting = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
@@ -47,7 +49,10 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
         override fun onDisplayChanged(displayId: Int) {
             if (displayId != AynActions.BOTTOM) return
             val display = displays.getDisplay(displayId)
-            if (display?.state != Display.STATE_ON || display.rotation != bottomRotation) onExit()
+            val wm = layouts.firstOrNull()?.context?.getSystemService(WindowManager::class.java)
+            if (display?.state != Display.STATE_ON || display.rotation != bottomRotation ||
+                wm?.maximumWindowMetrics?.bounds != bottomBounds
+            ) onExit()
         }
         override fun onDisplayRemoved(displayId: Int) {
             if (displayId == AynActions.BOTTOM) onExit()
@@ -56,7 +61,7 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
 
     fun show(
         palette: PmdPalette,
-        absolute: Boolean,
+        aimPlacement: AbsoluteAimMap.Placement?,
         mirrored: Boolean,
         tapLabel: Int?,
         createTap: ((Context) -> View)?,
@@ -69,18 +74,23 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
         val wm = wc.getSystemService(WindowManager::class.java)
         val full = WindowManager.LayoutParams.MATCH_PARENT
         val bounds = wm.maximumWindowMetrics.bounds
-        val side = createTap?.let { AbsoluteAimMap.aimSide(bounds.width(), bounds.height(), Prefs.trackpadAimHeight(ctx)) }
+        if (bounds.width() <= 0 || bounds.height() <= 1) return false
+        val areas = aimPlacement?.let {
+            AbsoluteAimMap.bottomLayout(bounds.width(), bounds.height(), it, buttonsOnly = createTap == null)
+        }
         val opacity = Prefs.trackpadAltOpacity(ctx)
         val background = ColorUtils.setAlphaComponent(palette.base00Argb, (opacity * 255 + 50) / 100)
-        fun attach(view: View, width: Int, height: Int, gravity: Int, title: String, hint: String?) {
+        fun attach(view: View, area: AbsoluteAimMap.Region?, title: String, hint: String?) {
             val params = WindowManager.LayoutParams(
-                width, height, type,
+                area?.width ?: full, area?.height ?: full, type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_SPLIT_TOUCH,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 this.title = title
-                this.gravity = gravity or Gravity.CENTER_HORIZONTAL
+                gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)
+                x = area?.left ?: 0
+                y = area?.top ?: 0
                 setFitInsetsTypes(0)
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }
@@ -103,16 +113,15 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
             wm.addView(content, params)
             layouts.add(content)
         }
-        val title = wc.getString(if (absolute) R.string.trackpad_surface_absolute_title else R.string.trackpad_surface_title)
+        val title = wc.getString(if (areas != null) R.string.trackpad_surface_absolute_title else R.string.trackpad_surface_title)
         val shortcut = wc.getString(if (Feedback.a11y != null && Prefs.aynTrackpadShortcut(ctx)) {
             R.string.trackpad_exit_shortcut
         } else R.string.trackpad_exit_gesture)
         val hint = if (mirrored) null else wc.getString(R.string.trackpad_center_hint, title, shortcut)
-        attach(createTouch(wc), side ?: full, side ?: full, Gravity.TOP, "ThorUtil Trackpad", hint)
-        if (side != null) {
-            attach(createTap(wc), full, bounds.height() - side, Gravity.BOTTOM, "ThorUtil Aim Taps", tapLabel?.let(wc::getString))
-        }
+        attach(createTouch(wc), areas?.aim, "ThorUtil Trackpad", hint)
+        areas?.taps?.let { attach(checkNotNull(createTap)(wc), it, "ThorUtil Aim Taps", tapLabel?.let(wc::getString)) }
         bottomRotation = display.rotation
+        bottomBounds = bounds
         ContextCompat.registerReceiver(ctx, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         registered = true
         displays.registerDisplayListener(displayListener, main)

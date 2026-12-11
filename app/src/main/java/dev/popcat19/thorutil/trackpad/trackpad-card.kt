@@ -48,13 +48,25 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     var shortcut by remember(ctx, epoch) { mutableStateOf(Prefs.aynTrackpadShortcut(ctx)) }
     var opacity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadAltOpacity(ctx)) }
     var sensitivity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadSensitivity(ctx)) }
-    var aimHeight by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadAimHeight(ctx)) }
     var mirror by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimMirror(ctx)) }
     var keys by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimKeys(ctx)) }
     var tapMode by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimTapMode(ctx)) }
-    var playfield by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadPlayfield(ctx)) }
-    var tapTarget by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadTapTarget(ctx)) }
+    var geometry by remember(ctx) { mutableStateOf(Prefs.trackpadAimGeometry(ctx)) }
+    val defaults = remember { AimGeometry() }
+    var previousGeometry by remember(ctx) { mutableStateOf(Prefs.trackpadAimUndo(ctx)) }
     val canStart = !active && !starting
+    val undo = remember(ctx, canStart, tapMode) { AimGeometryUndo() }
+
+    fun saveGeometry(value: AimGeometry) {
+        geometry = value
+        Prefs.setTrackpadAimGeometry(ctx, value, previousGeometry)
+    }
+
+    fun editGeometry(value: AimGeometry) {
+        if (geometry == value) return
+        if (undo.recordChange()) previousGeometry = geometry
+        saveGeometry(value)
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader("Trackpad")
@@ -114,28 +126,50 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 tapMode = AimTapMode.entries[it]
                 Prefs.setTrackpadAimTapMode(ctx, tapMode)
             })
-            if (tapMode != AimTapMode.BUTTONS) {
-                NumberSetting("Bottom-screen aim square", aimHeight.toFloat(), 25f..80f, 1f, 0, "%", inlineRail = true) {
-                    aimHeight = it.roundToInt()
-                    Prefs.setTrackpadAimHeight(ctx, aimHeight)
-                }
-            }
             Text(when (tapMode) {
                 AimTapMode.KEYBOARD -> "Aim in the square. In the strip below it, the first finger holds Z and the second holds X."
                 AimTapMode.TOUCHSCREEN -> "Aim in the square. The strip below it adds up to two stationary contacts in the touchscreen target."
-                AimTapMode.BUTTONS -> "Aim across the entire bottom screen. Use a controller or keyboard to hit notes."
+                AimTapMode.BUTTONS -> "Use a controller or keyboard to hit notes."
             }, style = body)
             Text("Tap with four fingers on the aim surface to return to passthrough.", style = body)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+                PmdButton("Reset aim regions", enabled = geometry != defaults, onClick = {
+                    previousGeometry = geometry
+                    undo.checkpoint()
+                    saveGeometry(defaults)
+                })
+                PmdButton("Undo", enabled = previousGeometry != null && previousGeometry != geometry, onClick = {
+                    previousGeometry?.let { previous ->
+                        previousGeometry = null
+                        undo.checkpoint()
+                        saveGeometry(previous)
+                    }
+                })
+            }
+            val buttonsOnly = tapMode == AimTapMode.BUTTONS
+            Text("Bottom-screen aim area", style = body)
+            AimRegionPreview(AynActions.BOTTOM) { width, height ->
+                val layout = AbsoluteAimMap.bottomLayout(width, height, geometry.bottom(tapMode), buttonsOnly)
+                layout.aim to layout.taps
+            }
+            AimRegionSettings(
+                "Bottom aim", geometry.bottom(tapMode), square = !buttonsOnly,
+                maxWidth = if (buttonsOnly) 100f else 80f, onEditing = undo::editingChanged,
+            ) { update ->
+                if (buttonsOnly) editGeometry(geometry.copy(bottomButtons = update(geometry.bottomButtons)))
+                else editGeometry(geometry.copy(bottomSquare = update(geometry.bottomSquare)))
+            }
             Text("Top-screen regions", style = body)
-            AimRegionPreview(playfield, tapTarget.takeIf { tapMode == AimTapMode.TOUCHSCREEN })
-            AimRegionSettings("Playfield", playfield, square = true) {
-                playfield = it
-                Prefs.setTrackpadPlayfield(ctx, it)
+            AimRegionPreview(AynActions.TOP) { width, height ->
+                val tap = geometry.tapTarget.rectangle(width, height).takeIf { tapMode == AimTapMode.TOUCHSCREEN }
+                geometry.playfield.square(width, height) to tap
+            }
+            AimRegionSettings("Playfield", geometry.playfield, square = true, onEditing = undo::editingChanged) {
+                editGeometry(geometry.copy(playfield = it(geometry.playfield)))
             }
             if (tapMode == AimTapMode.TOUCHSCREEN) {
-                AimRegionSettings("Touchscreen target", tapTarget, square = false) {
-                    tapTarget = it
-                    Prefs.setTrackpadTapTarget(ctx, it)
+                AimRegionSettings("Touchscreen target", geometry.tapTarget, square = false, onEditing = undo::editingChanged) {
+                    editGeometry(geometry.copy(tapTarget = it(geometry.tapTarget)))
                 }
             }
             SwitchRow("Mirror top-screen playfield", mirror, subtitle = "Shows a live preview after Android screen capture consent.") {
@@ -157,35 +191,36 @@ private fun AimRegionSettings(
     label: String,
     value: AbsoluteAimMap.Placement,
     square: Boolean,
-    onChange: (AbsoluteAimMap.Placement) -> Unit,
+    maxWidth: Float = 100f,
+    onEditing: (String, Boolean) -> Unit,
+    onChange: ((AbsoluteAimMap.Placement) -> AbsoluteAimMap.Placement) -> Unit,
 ) {
-    NumberSetting(if (square) "$label size" else "$label width", value.width.toFloat(), 5f..100f, 1f, 0, "%", inlineRail = true) {
-        onChange(value.copy(width = it.roundToInt()))
-    }
-    if (!square) {
-        NumberSetting("$label height", value.height.toFloat(), 5f..100f, 1f, 0, "%", inlineRail = true) {
-            onChange(value.copy(height = it.roundToInt()))
+    @Composable
+    fun field(name: String, current: Int, range: ClosedFloatingPointRange<Float>, update: AbsoluteAimMap.Placement.(Int) -> AbsoluteAimMap.Placement) {
+        val title = "$label $name"
+        NumberSetting(title, current.toFloat(), range, 1f, 0, "%", inlineRail = true,
+            onEditingChange = { onEditing(title, it) }) { input ->
+            onChange { it.update(input.roundToInt()) }
         }
     }
-    NumberSetting("$label horizontal position", value.x.toFloat(), 0f..100f, 1f, 0, "%", inlineRail = true) {
-        onChange(value.copy(x = it.roundToInt()))
+    field(if (square) "size" else "width", value.width, 5f..maxWidth) {
+        copy(width = it, height = if (square) it else height)
     }
-    NumberSetting("$label vertical position", value.y.toFloat(), 0f..100f, 1f, 0, "%", inlineRail = true) {
-        onChange(value.copy(y = it.roundToInt()))
-    }
+    if (!square) field("height", value.height, 5f..100f) { copy(height = it) }
+    field("horizontal position", value.x, 0f..100f) { copy(x = it) }
+    field("vertical position", value.y, 0f..100f) { copy(y = it) }
 }
 
 @Composable
-private fun AimRegionPreview(playfield: AbsoluteAimMap.Placement, tapTarget: AbsoluteAimMap.Placement?) {
+private fun AimRegionPreview(displayId: Int, regions: (Int, Int) -> Pair<AbsoluteAimMap.Region, AbsoluteAimMap.Region?>) {
     val ctx = LocalContext.current
     val palette = LocalPmdPalette.current
-    val display = ctx.getSystemService(DisplayManager::class.java).getDisplay(AynActions.TOP) ?: return
+    val display = ctx.getSystemService(DisplayManager::class.java).getDisplay(displayId) ?: return
     val bounds = ctx.createDisplayContext(display).getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
     val width = bounds.width()
     val height = bounds.height()
-    if (width <= 0 || height <= 0) return
-    val playfieldRegion = playfield.square(width, height)
-    val touchRegion = tapTarget?.rectangle(width, height)
+    if (width <= 0 || height <= 1) return
+    val (aimRegion, tapRegion) = regions(width, height)
     val aimColor = Color(palette.base05Argb)
     val tapColor = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxWidth().aspectRatio(width.toFloat() / height)) {
@@ -196,7 +231,7 @@ private fun AimRegionPreview(playfield: AbsoluteAimMap.Placement, tapTarget: Abs
             drawRect(color.copy(alpha = 0.22f), origin, extent)
             drawRect(color, origin, extent, style = Stroke(width = 1.dp.toPx()))
         }
-        region(playfieldRegion, aimColor)
-        if (touchRegion != null) region(touchRegion, tapColor)
+        region(aimRegion, aimColor)
+        if (tapRegion != null) region(tapRegion, tapColor)
     }
 }

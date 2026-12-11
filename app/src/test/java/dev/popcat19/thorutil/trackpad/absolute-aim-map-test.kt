@@ -31,10 +31,68 @@ class AbsoluteAimMapTest {
     }
 
     @Test
-    fun aimSquareFitsTheWidthAndAlwaysLeavesRoomForTheTapStrip() {
-        assertEquals(810, AbsoluteAimMap.aimSide(1240, 1080, 75))
-        assertEquals(700, AbsoluteAimMap.aimSide(700, 1080, 75))
-        assertEquals(864, AbsoluteAimMap.aimSide(1240, 1080, 100))
+    fun splitLayoutPreservesTheTopCenteredDefault() {
+        val layout = AbsoluteAimMap.bottomLayout(1240, 1080, AimGeometry().bottomSquare, buttonsOnly = false)
+        assertEquals(AbsoluteAimMap.Region(215, 0, 810, 810), layout.aim)
+        assertEquals(AbsoluteAimMap.Region(0, 810, 1240, 270), layout.taps)
+    }
+
+    @Test
+    fun movingTheSquareKeepsTheTapStripBelowIt() {
+        val random = Random(41)
+        repeat(1_000) {
+            val width = random.nextInt(2, 2000)
+            val height = random.nextInt(2, 2000)
+            val placement = AbsoluteAimMap.Placement(random.nextInt(5, 81), 100, random.nextInt(101), random.nextInt(101))
+            val (aim, taps) = AbsoluteAimMap.bottomLayout(width, height, placement, buttonsOnly = false)
+            checkNotNull(taps)
+            assertTrue(aim.left >= 0 && aim.left + aim.width <= width)
+            assertTrue(aim.top >= 0 && aim.width > 0 && aim.width == aim.height)
+            assertEquals(aim.top + aim.height, taps.top)
+            assertTrue(taps.height > 0)
+            assertEquals(height, taps.top + taps.height)
+        }
+    }
+
+    @Test
+    fun buttonsOnlyDefaultsToFullScreenAndCanUseASmallerRectangle() {
+        val defaults = AimGeometry()
+        val full = AbsoluteAimMap.bottomLayout(1240, 1080, defaults.bottomButtons, buttonsOnly = true)
+        assertEquals(AbsoluteAimMap.BottomLayout(AbsoluteAimMap.Region(0, 0, 1240, 1080)), full)
+        val smaller = defaults.bottomButtons.copy(width = 50, height = 25, x = 100, y = 0)
+        val layout = AbsoluteAimMap.bottomLayout(1240, 1080, smaller, buttonsOnly = true)
+        assertEquals(AbsoluteAimMap.BottomLayout(AbsoluteAimMap.Region(620, 0, 620, 270)), layout)
+        val playfield = defaults.playfield.square(1920, 1080)
+        assertEquals(AbsoluteAimMap.Point(420, 0), playfield.point(0f, 0f))
+        assertEquals(AbsoluteAimMap.Point(1499, 1079), playfield.point(1f, 1f))
+    }
+
+    @Test
+    fun undoGroupsContinuousEditsAndKeepsDiscreteChangesSeparate() {
+        val undo = AimGeometryUndo()
+        assertTrue(undo.recordChange())
+        undo.editingChanged("width", true)
+        assertTrue(undo.recordChange())
+        assertFalse(undo.recordChange())
+        undo.checkpoint()
+        assertTrue(undo.recordChange())
+        assertFalse(undo.recordChange())
+        undo.editingChanged("width", false)
+        assertTrue(undo.recordChange())
+        assertTrue(undo.recordChange())
+    }
+
+    @Test
+    fun geometrySnapshotPreservesBothBottomModesAndBothTopRegions() {
+        val original = AimGeometry(
+            bottomSquare = AbsoluteAimMap.Placement(25, 25, 90, 30),
+            bottomButtons = AbsoluteAimMap.Placement(40, 50, 10, 20),
+            playfield = AbsoluteAimMap.Placement(80, 80, 0, 0),
+            tapTarget = AbsoluteAimMap.Placement(10, 20, 40, 50),
+        )
+        assertEquals(original, AimGeometry.decode(original.encode()))
+        assertEquals(null, AimGeometry.decode(original.encode() + ";"))
+        assertEquals(null, AimGeometry.placement("10,20,30,40,broken"))
     }
 
     @Test

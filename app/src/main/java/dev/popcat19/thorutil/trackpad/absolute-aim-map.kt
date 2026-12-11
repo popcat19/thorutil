@@ -2,7 +2,7 @@ package dev.popcat19.thorutil.trackpad
 
 import kotlin.math.roundToInt
 
-// Purpose: Map the bottom-screen aim square and tap area to regions on the top display.
+// Purpose: Size the bottom aim and tap areas and map them to top-display regions.
 internal object AbsoluteAimMap {
     data class Point(val x: Int, val y: Int)
 
@@ -29,8 +29,16 @@ internal object AbsoluteAimMap {
         )
     }
 
-    fun aimSide(width: Int, height: Int, percent: Int): Int =
-        minOf(width, pixels(height, percent.coerceIn(25, 80)))
+    data class BottomLayout(val aim: Region, val taps: Region? = null)
+
+    fun bottomLayout(width: Int, height: Int, placement: Placement, buttonsOnly: Boolean): BottomLayout {
+        if (buttonsOnly) return BottomLayout(placement.rectangle(width, height))
+        val aimLimit = pixels(height, 80).coerceAtMost(height - 1)
+        val side = minOf(width, pixels(height, placement.width.coerceAtMost(80)), aimLimit)
+        val aim = Region(pixels(width - side, placement.x, 0), pixels(aimLimit - side, placement.y, 0), side, side)
+        val stripTop = aim.top + side
+        return BottomLayout(aim, Region(0, stripTop, width, height - stripTop))
+    }
 
     private fun pixels(size: Int, percent: Int, minimum: Int = 1) =
         (size.toDouble() * percent.coerceIn(0, 100) / 100).roundToInt().coerceAtLeast(minimum)
