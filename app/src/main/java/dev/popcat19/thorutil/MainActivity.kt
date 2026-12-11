@@ -1407,6 +1407,7 @@ private fun CardSlot(
         SettingsCardId.TRACKPAD -> TrackpadCard(prefsEpoch, onBumpPrefs)
         SettingsCardId.FAN -> FanCard(prefsEpoch, uiActive)
         SettingsCardId.PERF -> PerfCard(prefsEpoch, uiActive)
+        SettingsCardId.RAM_MODE -> dev.popcat19.thorutil.ram_mode.RamModeCard(onBumpPrefs)
         SettingsCardId.EXPERIMENTAL -> {
             val ctx = LocalContext.current
             val activeHome = remember(prefsEpoch) { Prefs.launcherHome(ctx) }

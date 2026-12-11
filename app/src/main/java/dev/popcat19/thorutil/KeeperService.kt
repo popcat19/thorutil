@@ -24,6 +24,7 @@ import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
+import dev.popcat19.thorutil.ram_mode.RamMode
 import dev.popcat19.thorutil.recents.RecentsOverlay
 
 // Long-lived helper. Pin: BetterDSA and the stock dual-screen assistant reset ime_fixed
@@ -110,6 +111,10 @@ class KeeperService : Service() {
 
     private val daemonWatch = object : Runnable {
         override fun run() {
+            if (!needed(this@KeeperService)) {
+                stopSelf()
+                return
+            }
             val nativeDir = applicationInfo.nativeLibraryDir
             val dirChanged = Prefs.lastNativeDir(this@KeeperService) != nativeDir
             val wantNative = Prefs.daemonOnBoot(this@KeeperService) || Prefs.fanManaged(this@KeeperService) ||
@@ -179,6 +184,7 @@ class KeeperService : Service() {
                 return
             }
             val off = action == Intent.ACTION_SCREEN_OFF
+            if (!off) RamMode.wake(this@KeeperService)
             val keyguardLocked = isKeyguardLockedForAction(action)
             Rotation.apply(this@KeeperService, Prefs.rotation(this@KeeperService), keyguardLocked)
             handler.post { syncLock(action, keyguardLocked) }
@@ -252,6 +258,7 @@ class KeeperService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (RamMode.needed(this)) RamMode.sync(this)
         val keyguardLocked = isKeyguardLockedForAction("start")
         syncRotation(forceMouseSync = true)
         handler.post { enforce("start"); syncLock("start", keyguardLocked); AynActions.ensureBottomHomeIfQuickstep(this) }
@@ -341,6 +348,7 @@ class KeeperService : Service() {
                     if (Prefs.lockSuspend(this)) "Mouse off on lockscreen" else null,
                     Prefs.rotation(this).takeIf { it != RotationMode.AUTO }?.let { "Top: ${it.label}" },
                     if (Prefs.perfAdaptive(this)) "Adaptive perf" else null,
+                    if (RamMode.needed(this)) "RAM mode" else null,
                 ).joinToString(" · ").ifEmpty { "ThorUtil Keeper" }
             )
             .setContentIntent(open)
@@ -381,7 +389,7 @@ class KeeperService : Service() {
             Prefs.volumeLink(ctx) || Prefs.appVolumeEnabled(ctx) || Prefs.multiSound(ctx) ||
             Prefs.daemonOnBoot(ctx) ||
             Prefs.fanManaged(ctx) || Prefs.perfAdaptive(ctx) || Prefs.launcherHome(ctx) ||
-            AutoLaunch.hasKeepAlive(ctx) || dev.popcat19.thorutil.audio.dsp.DspStore.requested(ctx)
+            AutoLaunch.hasKeepAlive(ctx) || dev.popcat19.thorutil.audio.dsp.DspStore.requested(ctx) || RamMode.needed(ctx)
 
         fun sync(ctx: Context) {
             val i = Intent(ctx, KeeperService::class.java)
