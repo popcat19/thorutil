@@ -25,6 +25,7 @@ import dev.popcat19.thorutil.ayn.AynService
 import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.launcher.LauncherSwitch
+import dev.popcat19.thorutil.ram_mode.RamMode
 import dev.popcat19.thorutil.recents.RecentsOverlay
 
 data class SettingsSummaryDeps(
@@ -303,6 +304,15 @@ object SettingsCardSummaries {
             badges = listOf(PmdSummaryBadge("${Export.Section.entries.size} sections")),
             peek = "Backup or restore ThorUtil preferences as JSON",
         )
+        SettingsCardId.RAM_MODE -> PmdCardSummary(
+            title = "RAM mode",
+            peek = when {
+                RamMode.enabled(ctx) -> RamMode.selectedApp(ctx)?.let { "Enabled for ${RamMode.appLabel(ctx, it) ?: it}" }
+                    ?: "Choose an installed app"
+                RamMode.needed(ctx) -> "RAM restoration pending"
+                else -> "Optional GPU-usable RAM for a selected app"
+            },
+        )
         SettingsCardId.DIAG -> {
             val on = Prefs.diagTelemetry(ctx)
             val stats = DiagLog.stats(ctx)
@@ -526,7 +536,7 @@ object SettingsCardSummaries {
                 emptyList()
             }
         }
-        SettingsCardId.EXPORT, SettingsCardId.PROFILE -> emptyList()
+        SettingsCardId.EXPORT, SettingsCardId.PROFILE, SettingsCardId.RAM_MODE -> emptyList()
         SettingsCardId.DIAG -> {
             val on = Prefs.diagTelemetry(ctx)
             listOf(
