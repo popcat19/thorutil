@@ -6,7 +6,7 @@
 - `aim-tap-view.kt` Purpose: Capture independent tap contacts below the aim square.
 - `flat-cursor-position.kt` Purpose: Store and clamp relative and absolute pointer positions.
 - `flat-trackpad-cursor.kt` Purpose: Draw the flat pointer without taking focus or touch.
-- `FlatMouseProcess.java` Purpose: Send mouse, keyboard, and touchscreen input to the top display.
+- `FlatMouseProcess.java` Purpose: Send top-screen mouse and keyboard events and combine aim and tap contacts into one touchscreen stream.
 - `trackpad-card.kt` Purpose: Configure and start relative Trackpad or Absolute aim from Controls.
 - `trackpad-gesture.kt` Purpose: Interpret finger movement, taps, and two-finger wheel motion.
 - `trackpad-mirror.kt` Purpose: Run the consent flow and capture the top display for Absolute aim.

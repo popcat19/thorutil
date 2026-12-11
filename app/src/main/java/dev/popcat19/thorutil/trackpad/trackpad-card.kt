@@ -122,7 +122,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             if (tapMode == AimTapMode.KEYBOARD) {
                 Text("The first finger holds Z and the second holds X. Either finger can lift independently.", style = body)
             } else {
-                Text("Tap positions in the lower strip map to the touchscreen target. Each finger holds its own position until lifted.", style = body)
+                Text("Aiming sends a moving touchscreen contact. The strip adds up to two stationary contacts in the touchscreen target.", style = body)
             }
             Text("Top-screen regions", style = body)
             AimRegionPreview(playfield, tapTarget.takeIf { tapMode == AimTapMode.TOUCHSCREEN })
@@ -141,8 +141,9 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 Prefs.setTrackpadAimMirror(ctx, it)
             }
             Text("Absolute aim L1 / R1", style = body)
-            PmdSegmentedRow(AimKeys.entries.map { it.label }, keys.ordinal, onSelect = {
-                keys = AimKeys.entries[it]
+            val shoulderOptions = AimKeys.entries.filter { it.forMode(tapMode) == it }
+            PmdSegmentedRow(shoulderOptions.map { it.label }, shoulderOptions.indexOf(keys.forMode(tapMode)), onSelect = {
+                keys = shoulderOptions[it]
                 Prefs.setTrackpadAimKeys(ctx, keys)
             })
         }

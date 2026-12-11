@@ -9,8 +9,11 @@ import android.view.MotionEvent;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public final class FlatMouseProcess {
+    static final int AIM_TOUCH_SLOT = 2;
     private static final int TOP_DISPLAY = 0;
     private static final int WAIT_FOR_RESULT = 1;
     private static final int WAIT_FOR_FINISH = 2;
@@ -24,7 +27,7 @@ public final class FlatMouseProcess {
     private final MotionEvent.PointerCoords[] points = {coords};
     private final MotionEvent.PointerProperties[] properties = {new MotionEvent.PointerProperties()};
     private final long[] keyDownTimes = new long[2];
-    private final MotionEvent.PointerCoords[] touchSlots = new MotionEvent.PointerCoords[2];
+    private final Map<Integer, MotionEvent.PointerCoords> touchSlots = new LinkedHashMap<>();
     private long touchDownTime;
     private int heldButtons;
     private long mouseDownTime;
@@ -58,11 +61,15 @@ public final class FlatMouseProcess {
                         }
                         continue;
                     }
-                    if (parts.length == 4 && parts[0].equals("touch-down")) {
+                    if (parts.length == 4) {
                         int slot = Integer.parseInt(parts[1]);
                         int x = Integer.parseInt(parts[2]);
                         int y = Integer.parseInt(parts[3]);
-                        if (x >= 0 && x < width && y >= 0 && y < height) mouse.pressTouch(slot, x, y);
+                        if (x < 0 || x >= width || y < 0 || y >= height) continue;
+                        switch (parts[0]) {
+                            case "touch-down" -> mouse.pressTouch(slot, x, y);
+                            case "touch-move" -> mouse.moveTouch(slot, x, y);
+                        }
                         continue;
                     }
                     if (parts.length != 3 && parts.length != 5) continue;
@@ -93,7 +100,7 @@ public final class FlatMouseProcess {
                 }
             }
         } finally {
-            if (mouse.touchCount() != 0) mouse.sendTouch(MotionEvent.ACTION_CANCEL);
+            if (!mouse.touchSlots.isEmpty()) mouse.sendTouch(MotionEvent.ACTION_CANCEL);
             mouse.key(KeyEvent.KEYCODE_Z, false);
             mouse.key(KeyEvent.KEYCODE_X, false);
             mouse.button(MotionEvent.BUTTON_PRIMARY, false);
@@ -144,53 +151,56 @@ public final class FlatMouseProcess {
         }
     }
 
-    private int touchCount() {
-        int count = 0;
-        for (MotionEvent.PointerCoords point : touchSlots) {
-            if (point != null) count++;
-        }
-        return count;
-    }
-
     private int pointerAction(int action, int slot) {
-        int index = slot == 1 && touchSlots[0] != null ? 1 : 0;
+        int index = 0;
+        for (int activeSlot : touchSlots.keySet()) {
+            if (activeSlot == slot) break;
+            index++;
+        }
         return action | (index << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
     }
 
     private void pressTouch(int slot, int x, int y) throws Exception {
-        if (slot < 0 || slot >= touchSlots.length || touchSlots[slot] != null) return;
-        boolean first = touchCount() == 0;
+        if (slot < 0 || slot > AIM_TOUCH_SLOT || touchSlots.containsKey(slot)) return;
+        boolean first = touchSlots.isEmpty();
         if (first) touchDownTime = SystemClock.uptimeMillis();
         MotionEvent.PointerCoords point = new MotionEvent.PointerCoords();
         point.x = x;
         point.y = y;
         point.pressure = 1f;
         point.size = 1f;
-        touchSlots[slot] = point;
+        touchSlots.put(slot, point);
         if (!sendTouch(first ? MotionEvent.ACTION_DOWN : pointerAction(MotionEvent.ACTION_POINTER_DOWN, slot))) {
-            touchSlots[slot] = null;
+            touchSlots.remove(slot);
         }
     }
 
+    private void moveTouch(int slot, int x, int y) throws Exception {
+        MotionEvent.PointerCoords point = touchSlots.get(slot);
+        if (point == null || (point.x == x && point.y == y)) return;
+        point.x = x;
+        point.y = y;
+        sendTouch(MotionEvent.ACTION_MOVE);
+    }
+
     private void liftTouch(int slot) throws Exception {
-        if (slot < 0 || slot >= touchSlots.length || touchSlots[slot] == null) return;
-        int action = touchCount() == 1 ? MotionEvent.ACTION_UP : pointerAction(MotionEvent.ACTION_POINTER_UP, slot);
+        if (!touchSlots.containsKey(slot)) return;
+        int action = touchSlots.size() == 1 ? MotionEvent.ACTION_UP : pointerAction(MotionEvent.ACTION_POINTER_UP, slot);
         sendTouch(action);
-        touchSlots[slot] = null;
+        touchSlots.remove(slot);
     }
 
     private boolean sendTouch(int action) throws Exception {
-        int count = touchCount();
+        int count = touchSlots.size();
         MotionEvent.PointerProperties[] fingers = new MotionEvent.PointerProperties[count];
         MotionEvent.PointerCoords[] locations = new MotionEvent.PointerCoords[count];
         int index = 0;
-        for (int slot = 0; slot < touchSlots.length; slot++) {
-            if (touchSlots[slot] == null) continue;
+        for (Map.Entry<Integer, MotionEvent.PointerCoords> contact : touchSlots.entrySet()) {
             MotionEvent.PointerProperties finger = new MotionEvent.PointerProperties();
-            finger.id = slot;
+            finger.id = contact.getKey();
             finger.toolType = MotionEvent.TOOL_TYPE_FINGER;
             fingers[index] = finger;
-            locations[index++] = touchSlots[slot];
+            locations[index++] = contact.getValue();
         }
         MotionEvent event = MotionEvent.obtain(touchDownTime, SystemClock.uptimeMillis(), action, count,
                 fingers, locations, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);

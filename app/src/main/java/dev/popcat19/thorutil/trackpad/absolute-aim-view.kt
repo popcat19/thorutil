@@ -27,7 +27,7 @@ internal class AbsoluteAimView(
     private val captureDensity: Int,
     private val exit: () -> Unit,
     private val onTouchDown: (Long) -> Unit,
-    private val aim: (AbsoluteAimMap.Point) -> Unit,
+    private val aim: (AimPhase, AbsoluteAimMap.Point) -> Unit,
 ) : FrameLayout(ctx) {
     private val contact = AbsoluteAimContact()
     private val taps = TrackpadTap(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
@@ -81,7 +81,7 @@ internal class AbsoluteAimView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        contact.cancel()
+        release()
         taps.cancel()
         preview?.setTransform(Matrix().apply {
             setScale(targetWidth.toFloat() / target.width, targetHeight.toFloat() / target.height)
@@ -101,16 +101,23 @@ internal class AbsoluteAimView(
         canvas.drawCircle(x, y, dotRadius, dot)
     }
 
-    private fun aimAt(x: Float, y: Float) {
+    private fun aimAt(phase: AimPhase, x: Float, y: Float) {
         val point = target.point(x / width, y / height)
         lastPoint = point
-        aim(point)
+        aim(phase, point)
     }
 
     private fun release() {
+        if (released) return
+        lastPoint?.let { aim(AimPhase.UP, it) }
         contact.cancel()
         released = true
         invalidate()
+    }
+
+    private fun releaseAt(x: Float, y: Float) {
+        aimAt(AimPhase.MOVE, x, y)
+        release()
     }
 
     @SuppressLint("ClickableViewAccessibility") // Aim-only touch never performs a click.
@@ -125,21 +132,21 @@ internal class AbsoluteAimView(
                 contact.start(id)
                 released = false
                 invalidate()
-                aimAt(event.x, event.y)
+                aimAt(AimPhase.DOWN, event.x, event.y)
             }
             MotionEvent.ACTION_POINTER_DOWN -> taps.addPointer(event)
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
                 if (!contact.owns(event.getPointerId(i))) continue
-                aimAt(event.getX(i), event.getY(i))
+                aimAt(AimPhase.MOVE, event.getX(i), event.getY(i))
                 break
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 taps.lift()
-                val id = event.getPointerId(event.actionIndex)
-                if (contact.owns(id)) release()
+                val i = event.actionIndex
+                if (contact.owns(event.getPointerId(i))) releaseAt(event.getX(i), event.getY(i))
             }
             MotionEvent.ACTION_UP -> {
-                release()
+                if (contact.owns(event.getPointerId(0))) releaseAt(event.x, event.y)
                 if (taps.finish(event.eventTime) == TrackpadButton.EXIT) exit()
             }
             MotionEvent.ACTION_CANCEL -> {

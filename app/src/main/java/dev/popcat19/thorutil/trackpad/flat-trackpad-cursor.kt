@@ -60,14 +60,25 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
         guideColor: Int,
         target: AbsoluteAimMap.Region,
         mirror: TrackpadMirror?,
+        tapMode: AimTapMode,
         exit: () -> Unit,
         onTouchDown: (Long) -> Unit,
         send: (String) -> Unit,
     ): AbsoluteAimView = AbsoluteAimView(
         ctx, position.width, position.height, target, guideColor, mirror, context.resources.displayMetrics.densityDpi, exit, onTouchDown,
-    ) { point ->
+    ) { phase, point ->
         position.place(point)
-        send(redraw())
+        view.invalidate()
+        if (tapMode == AimTapMode.TOUCHSCREEN) {
+            val slot = FlatMouseProcess.AIM_TOUCH_SLOT
+            send(when (phase) {
+                AimPhase.DOWN -> "touch-down $slot ${point.x} ${point.y}"
+                AimPhase.MOVE -> "touch-move $slot ${point.x} ${point.y}"
+                AimPhase.UP -> "touch-up $slot"
+            })
+        } else if (phase != AimPhase.UP) {
+            send("hover ${point.x} ${point.y}")
+        }
     }
 
     fun snapshot() = FlatCursorPosition.Snapshot(AbsoluteAimMap.Point(position.x, position.y), position.width, position.height, rotation)

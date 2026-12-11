@@ -202,8 +202,8 @@ internal object TrackpadSession {
                 }
                 val shown = surface.show(palette, mirror != null, tapLabel, createTap) { wc ->
                     if (playfield != null) {
-                        checkNotNull(flatCursor).aimSurface(wc, palette.base04Argb, playfield, mirror, ::stop, { lastAimDown = it }) {
-                            commands.trySend(it)
+                        checkNotNull(flatCursor).aimSurface(wc, palette.base04Argb, playfield, mirror, tapMode, ::stop, { lastAimDown = it }) { command ->
+                            if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
                         }
                     } else TrackpadTouchView(wc, move = { dx, dy ->
                         commands.trySend(flatCursor?.move(dx, dy) ?: "move $dx $dy")
@@ -220,7 +220,7 @@ internal object TrackpadSession {
                 flatCursor?.show()
                 if (fromShortcut) RecentsOverlay.dismissOnDisplay(AynActions.BOTTOM)
                 if (absolute) {
-                    val mapping = Prefs.trackpadAimKeys(ctx)
+                    val mapping = Prefs.trackpadAimKeys(ctx).forMode(tapMode)
                     if (mapping != AimKeys.PASSTHROUGH) {
                         aimInput = { code, pressed ->
                             val right = code == KeyEvent.KEYCODE_BUTTON_R1
