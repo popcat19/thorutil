@@ -204,7 +204,7 @@ internal object TrackpadSession {
                 val startTopTouch = Prefs.trackpadStartTopTouch(ctx)
                 val mouseOutput = !absolute || tapMode != AimTapMode.TOUCHSCREEN
                 val fullControls = mouseOutput && Prefs.trackpadMouseSticks(ctx)
-                val sharedMouse = Prefs.mouseWithTrackpad(ctx) && mouseOutput && !fullControls
+                val sharedMouse = Prefs.mouseWithTrackpad(ctx) && !fullControls && (mouseOutput || absolute)
                 val inheritButtons = mouseOutput && (fullControls || Prefs.trackpadMouseButtons(ctx))
                 if (fullControls && Feedback.a11y == null) {
                     failStartup("Enable ThorUtil accessibility to use full Mouse Emu controls.")
@@ -317,6 +317,7 @@ internal object TrackpadSession {
                 val gyroEnabled = absolute && Prefs.trackpadAimGyro(ctx)
                 val heldTapSlots = mutableMapOf<Int, Int>()
                 val heldAimMappings = mutableMapOf<Int, Pair<Boolean, AimKeys>>()
+                val heldDpadHelper = mutableMapOf<Int, Boolean>()
                 var aimView: AbsoluteAimView? = null
                 val shown = surface.show(palette, absolute) { wc ->
                     if (playfield != null) {
@@ -352,6 +353,23 @@ internal object TrackpadSession {
                                     Feedback.message(ctx, "Top touch enabled", AynActions.BOTTOM)
                                 }
                             }
+                        }
+                        return@input true
+                    }
+                    val dpadKey = when (code) {
+                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> code
+                        else -> null
+                    }
+                    if (absolute && Prefs.mouseWithTrackpad(ctx) && dpadKey != null) {
+                        if (pressed) {
+                            if (heldDpadHelper.containsKey(code)) return@input true
+                            val useHelper = !Daemon.state().active
+                            heldDpadHelper[code] = useHelper
+                            if (useHelper && commands.trySend("key-down $code").isFailure) stop()
+                        } else {
+                            val useHelper = heldDpadHelper.remove(code) ?: return@input true
+                            if (useHelper && commands.trySend("key-up $code").isFailure) stop()
                         }
                         return@input true
                     }
