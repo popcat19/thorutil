@@ -18,15 +18,22 @@ internal data class AimGeometry(
     fun secondBottom(mode: AimTapMode): AbsoluteAimMap.Placement =
         if (mode == AimTapMode.BUTTONS) secondButtons else secondSquare
 
-    fun bottomAreas(width: Int, height: Int, mode: AimTapMode, dual: Boolean, leftHanded: Boolean): List<AbsoluteAimMap.AimArea> {
+    fun bottomAreas(
+        width: Int,
+        height: Int,
+        mode: AimTapMode,
+        dual: Boolean,
+        leftHanded: Boolean,
+        aspectRatio: Float = 1f,
+    ): List<AbsoluteAimMap.AimArea> {
         val buttonsOnly = mode == AimTapMode.BUTTONS
         val primary = bottom(mode)
-        if (!dual) return listOf(AbsoluteAimMap.bottomArea(width, height, primary, buttonsOnly, rotation))
+        if (!dual) return listOf(AbsoluteAimMap.bottomArea(width, height, primary, buttonsOnly, rotation, aspectRatio))
 
         val split = width / 2
         fun area(placement: AbsoluteAimMap.Placement, angle: AimRotation, left: Boolean): AbsoluteAimMap.AimArea {
             val paneWidth = if (left) split else width - split
-            val area = AbsoluteAimMap.bottomArea(paneWidth, height, placement, buttonsOnly, angle)
+            val area = AbsoluteAimMap.bottomArea(paneWidth, height, placement, buttonsOnly, angle, aspectRatio)
             return if (left) area else area.copy(region = area.region.copy(left = area.region.left + split))
         }
         val secondAngle = if (invertSecondRotation) rotation.inverted() else secondRotation
@@ -69,7 +76,8 @@ internal data class AimGeometry(
             val invert = if (parts.size == 9) parts[8].toBooleanStrictOrNull() ?: return null else false
             return AimGeometry(
                 bottomSquare.copy(height = bottomSquare.width), bottomButtons,
-                playfield.copy(height = playfield.width), tapTarget, AimRotation(degrees),
+                if (parts.size == 9) playfield else playfield.copy(height = playfield.width),
+                tapTarget, AimRotation(degrees),
                 secondSquare.copy(height = secondSquare.width), secondButtons, AimRotation(secondDegrees), invert,
             )
         }

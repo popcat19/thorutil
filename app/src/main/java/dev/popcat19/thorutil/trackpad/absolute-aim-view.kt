@@ -41,7 +41,7 @@ internal class AbsoluteAimView(
     private val exitGesture = TrackpadTap(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
     private val foreground = FrameLayout(ctx)
     private val aimPosition = AimPosition()
-    private var areas = geometry.bottomAreas(2, 2, tapMode, dualAim, leftHanded)
+    private var areas = geometry.bottomAreas(2, 2, tapMode, dualAim, leftHanded, target.width.toFloat() / target.height)
     private var aiming = false
     private var dotPosition: AbsoluteAimMap.Fraction? = null
     private var lastPoint: AbsoluteAimMap.Point? = null
@@ -111,7 +111,7 @@ internal class AbsoluteAimView(
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
         if (width >= 2 && height > 0) {
-            areas = geometry.bottomAreas(width, height, tapMode, dualAim, leftHanded)
+            areas = geometry.bottomAreas(width, height, tapMode, dualAim, leftHanded, target.width.toFloat() / target.height)
             val region = areas.first().region
             // At some angles the unrotated rectangle can extend beyond its parent's bounds.
             foreground.measure(

@@ -219,8 +219,10 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             val buttonsOnly = tapMode == AimTapMode.BUTTONS
             Text(if (dualAim) "Bottom-screen aim areas" else "Bottom-screen aim area", style = body)
             AimRegionPreview(AynActions.BOTTOM, tapsBehind = true) { width, height ->
-                layout.bottomAreas(width, height, tapMode, dualAim, leftHanded) to
-                    AbsoluteAimMap.Region(0, 0, width, height).takeUnless { buttonsOnly }
+                layout.bottomAreas(
+                    width, height, tapMode, dualAim, leftHanded,
+                    layout.playfield.width.toFloat() / layout.playfield.height,
+                ) to AbsoluteAimMap.Region(0, 0, width, height).takeUnless { buttonsOnly }
             }
             AimRegionSettings(
                 if (dualAim) "Primary aim" else "Bottom aim", layout.bottom(tapMode), square = !buttonsOnly, onEditing = undo::editingChanged,
@@ -252,9 +254,10 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             Text("Top-screen regions", style = body)
             AimRegionPreview(AynActions.TOP) { width, height ->
                 val tap = layout.tapTarget.rectangle(width, height).takeIf { tapMode == AimTapMode.TOUCHSCREEN }
-                listOf(AbsoluteAimMap.AimArea(layout.playfield.square(width, height), AimRotation())) to tap
+                listOf(AbsoluteAimMap.AimArea(layout.playfield.rectangle(width, height), AimRotation())) to tap
             }
-            AimRegionSettings("Playfield", layout.playfield, square = true, onEditing = undo::editingChanged) {
+            Text("Aim-pad shape follows the Playfield width-to-height ratio.", style = body)
+            AimRegionSettings("Playfield", layout.playfield, square = false, onEditing = undo::editingChanged) {
                 editGeometry(layout.copy(playfield = it(layout.playfield)).forHand(leftHanded))
             }
             if (tapMode == AimTapMode.TOUCHSCREEN) {

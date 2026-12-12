@@ -64,7 +64,7 @@ static volatile sig_atomic_t toggle_flag;
 static volatile sig_atomic_t suspend_flag;
 
 struct bridge {
-    int pad, mouse, pass, ayn_fd, ayn_uinput, pointer_lock;
+    int pad, mouse, pass, ayn_fd, ayn_uinput, keyboard, pointer_lock;
     int active;
     int ayn;
     int back_held;
@@ -76,6 +76,8 @@ struct bridge {
     double acc_x, acc_y, acc_w, acc_h;
     int held[5];
     int dpad_out[4];
+    int shared_dpad[4];
+    int shared_select;
     int hat_out[2];
     int bottom;
     // focus.current: the newer of the last touched screen and the last app focus action.
@@ -352,6 +354,16 @@ static int make_pass(int pad) {
 }
 
 // Persistent uinput device for fast lone AYN re-emit without 400ms uinput creation latency.
+static int make_trackpad_keyboard(void) {
+    int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ioctl(fd, UI_SET_EVBIT, EV_KEY);
+    static const int keys[] = {KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT, KEY_TAB};
+    for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); i++) ioctl(fd, UI_SET_KEYBIT, keys[i]);
+    struct input_id id = {BUS_VIRTUAL, 0x2020, 0x7432, 1};
+    return finish_dev(fd, "ThorUtil Shared Trackpad Keys", id);
+}
+
 static int make_ayn_uinput(void) {
     int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) return -1;
@@ -468,6 +480,18 @@ static void reap(struct bridge *b) {
         if (p == b->mover) b->mover = 0;
 }
 
+static int trackpad_shared_active(void) {
+    int fd = open(trackpad_lock_path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+        close(fd);
+        return 0;
+    }
+    int active = errno == EWOULDBLOCK;
+    close(fd);
+    return active;
+}
+
 static int shared_lock(const char *path, int flags) {
     int fd = open(path, O_RDONLY | O_CREAT | flags, 0666);
     if (fd >= 0 && flock(fd, LOCK_SH | LOCK_NB) != 0) {
@@ -534,19 +558,28 @@ static void set_active(struct bridge *b, int on) {
         for (int i = 0; i < 5; i++)
             if (b->held[i]) emit(b->mouse, EV_KEY, mouse_btns[i], 0);
         if (b->mouse >= 0) emit(b->mouse, EV_SYN, SYN_REPORT, 0);
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++) {
             if (b->dpad_out[i]) emit(b->pass, EV_KEY, b->dpad_out[i], 0);
+            if (b->shared_dpad[i]) emit(b->keyboard, EV_KEY,
+                dpad_btns[i] == BTN_DPAD_UP ? KEY_UP : dpad_btns[i] == BTN_DPAD_RIGHT ? KEY_RIGHT :
+                dpad_btns[i] == BTN_DPAD_DOWN ? KEY_DOWN : KEY_LEFT, 0);
+        }
+        if (b->shared_select) emit(b->keyboard, EV_KEY, KEY_TAB, 0);
+        if (b->keyboard >= 0) emit(b->keyboard, EV_SYN, SYN_REPORT, 0);
         if (b->hat_out[0]) emit(b->pass, EV_ABS, ABS_HAT0X, 0);
         if (b->hat_out[1]) emit(b->pass, EV_ABS, ABS_HAT0Y, 0);
         if (b->pass >= 0) emit(b->pass, EV_SYN, SYN_REPORT, 0);
         memset(b->held, 0, sizeof(b->held));
         memset(b->dpad_out, 0, sizeof(b->dpad_out));
+        memset(b->shared_dpad, 0, sizeof(b->shared_dpad));
+        b->shared_select = 0;
         memset(b->hat_out, 0, sizeof(b->hat_out));
         memset(b->routed, 0, sizeof(b->routed));
         ioctl(b->pad, EVIOCGRAB, 0);
         if (b->bottom) move_pointer(b, 0, 1, 0);
         destroy(&b->mouse);
         destroy(&b->pass);
+        destroy(&b->keyboard);
         close(b->pointer_lock);
         b->pointer_lock = -1;
     }
@@ -707,8 +740,33 @@ static int trackpad_sticks(int rotation) {
 
 static void handle(struct bridge *b, const struct input_event *ev) {
     if (ev->type == EV_ABS && ev->code < ABS_CNT) b->ax[ev->code] = ev->value;
-    // Select still passes through; the double press only adds the toggle.
-    if (ev->type == EV_KEY && ev->code == BTN_SELECT && ev->value == 1) {
+    // Outside shared Trackpad, Select still passes through and double-press toggles Mouse Emu.
+    int shared_trackpad = trackpad_shared_active();
+    if (b->active && ev->type == EV_KEY) {
+        int index = dpad_index(ev->code);
+        if (index >= 0 && (shared_trackpad || b->shared_dpad[index])) {
+            if (b->keyboard < 0) b->keyboard = make_trackpad_keyboard();
+            if (b->keyboard >= 0) {
+                int key = dpad_btns[index] == BTN_DPAD_UP ? KEY_UP : dpad_btns[index] == BTN_DPAD_RIGHT ? KEY_RIGHT :
+                    dpad_btns[index] == BTN_DPAD_DOWN ? KEY_DOWN : KEY_LEFT;
+                emit(b->keyboard, EV_KEY, key, ev->value);
+                emit(b->keyboard, EV_SYN, SYN_REPORT, 0);
+                b->shared_dpad[index] = ev->value != 0;
+                return;
+            }
+        }
+        if (ev->code == BTN_SELECT && (shared_trackpad || b->shared_select)) {
+            if (b->keyboard < 0) b->keyboard = make_trackpad_keyboard();
+            if (b->keyboard >= 0) {
+                emit(b->keyboard, EV_KEY, KEY_TAB, ev->value);
+                emit(b->keyboard, EV_SYN, SYN_REPORT, 0);
+                b->shared_select = ev->value != 0;
+                if (shared_trackpad) b->sel_at = 0;
+                return;
+            }
+        }
+    }
+    if (ev->type == EV_KEY && ev->code == BTN_SELECT && ev->value == 1 && !shared_trackpad) {
         long t = now_ms();
         if (b->sel_at && t - b->sel_at <= DOUBLE_MS) { b->want_toggle = 1; b->sel_at = 0; }
         else b->sel_at = t;
@@ -954,7 +1012,7 @@ int main(int argc, char **argv) {
 
     struct bridge b;
     memset(&b, 0, sizeof(b));
-    b.pad = b.mouse = b.pass = b.ayn_fd = b.ayn_uinput = b.pointer_lock = -1;
+    b.pad = b.mouse = b.pass = b.ayn_fd = b.ayn_uinput = b.keyboard = b.pointer_lock = -1;
     b.touch_fd[0] = b.touch_fd[1] = -1;
     b.last_touch_disp = -1;
     b.ayn_uinput = make_ayn_uinput();

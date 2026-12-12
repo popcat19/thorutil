@@ -43,6 +43,21 @@ class AbsoluteAimMapTest {
     }
 
     @Test
+    fun aimAreaAspectFollowsTheTopPlayfieldCropRatio() {
+        val placement = AbsoluteAimMap.Placement(50, 50)
+        val landscape = AbsoluteAimMap.bottomArea(1240, 1080, placement, false, AimRotation(), 16f / 9f)
+        assertEquals(540, landscape.region.width)
+        assertEquals(304, landscape.region.height)
+        val portrait = AbsoluteAimMap.bottomArea(1240, 1080, placement, false, AimRotation(), 9f / 16f)
+        assertEquals(540, portrait.region.width)
+        assertEquals(960, portrait.region.height)
+        val geometry = AimGeometry(playfield = AbsoluteAimMap.Placement(50, 40))
+        val (primary, second) = geometry.bottomAreas(1240, 1080, AimTapMode.KEYBOARD, true, false, 5f / 4f)
+        assertEquals(primary.region.width.toFloat() / primary.region.height, 1.25f, 0.01f)
+        assertEquals(second.region.width.toFloat() / second.region.height, 1.25f, 0.01f)
+    }
+
+    @Test
     fun rotationFitsBothForegroundShapesOnTheDisplay() {
         val random = Random(41)
         repeat(1_000) {

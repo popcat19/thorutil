@@ -46,8 +46,19 @@ internal object AbsoluteAimMap {
         fun contains(point: Fraction): Boolean = point.x in 0f..1f && point.y in 0f..1f
     }
 
-    fun bottomArea(width: Int, height: Int, placement: Placement, buttonsOnly: Boolean, rotation: AimRotation): AimArea {
-        val desired = if (buttonsOnly) placement.rectangle(width, height) else placement.square(width, height)
+    fun bottomArea(
+        width: Int,
+        height: Int,
+        placement: Placement,
+        buttonsOnly: Boolean,
+        rotation: AimRotation,
+        aspectRatio: Float = 1f,
+    ): AimArea {
+        val desired = if (buttonsOnly) placement.rectangle(width, height) else {
+            val aimWidth = pixels(minOf(width, height), placement.width)
+            val aimHeight = (aimWidth / aspectRatio.coerceIn(0.05f, 20f)).roundToInt().coerceAtLeast(1)
+            place(width, height, aimWidth, aimHeight, placement)
+        }
         val cosine = abs(rotation.cosine)
         val sine = abs(rotation.sine)
         val rotatedWidth = desired.width * cosine + desired.height * sine
@@ -61,6 +72,12 @@ internal object AbsoluteAimMap {
         val centerY = halfHeight + (height - 2f * halfHeight).coerceAtLeast(0f) * placement.y / 100
         return AimArea(Region((centerX - aimWidth / 2f).roundToInt(), (centerY - aimHeight / 2f).roundToInt(), aimWidth, aimHeight), rotation)
     }
+
+    private fun place(displayWidth: Int, displayHeight: Int, width: Int, height: Int, placement: Placement) = Region(
+        pixels(displayWidth - width, placement.x, minimum = 0),
+        pixels(displayHeight - height, placement.y, minimum = 0),
+        width, height,
+    )
 
     private fun pixels(size: Int, percent: Int, minimum: Int = 1) =
         (size.toDouble() * percent.coerceIn(0, 100) / 100).roundToInt().coerceAtLeast(minimum)

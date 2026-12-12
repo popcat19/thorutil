@@ -226,7 +226,7 @@ internal object TrackpadSession {
                 val buttonTaps = absolute && Prefs.trackpadAimButtonTaps(ctx)
                 val dualAim = absolute && Prefs.trackpadAimDual(ctx)
                 val geometry = aimDisplay?.let { Prefs.trackpadAimGeometry(ctx).forHand(leftHanded) }
-                val playfield = aimDisplay?.let { checkNotNull(geometry).playfield.square(it.width, it.height) }
+                val playfield = aimDisplay?.let { checkNotNull(geometry).playfield.rectangle(it.width, it.height) }
                 val keyHolds = AimKeyHolds { right, pressed ->
                     val command = checkNotNull(flatCursor).aimKey(right, pressed)
                     if (commands.trySend(command).isFailure) stop()
