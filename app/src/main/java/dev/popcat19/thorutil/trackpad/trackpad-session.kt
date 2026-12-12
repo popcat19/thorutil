@@ -267,7 +267,7 @@ internal object TrackpadSession {
                 val shown = surface.show(palette, absolute) { wc ->
                     if (playfield != null) {
                         checkNotNull(flatCursor).aimSurface(
-                            wc, palette.base04Argb, playfield, checkNotNull(geometry), mirror, tapMode, gyroEnabled, dualAim,
+                            wc, palette.base04Argb, playfield, checkNotNull(geometry), mirror, tapMode, gyroEnabled, dualAim, leftHanded,
                             ::stop, { lastAimDown = it }, tapContacts,
                         ) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()

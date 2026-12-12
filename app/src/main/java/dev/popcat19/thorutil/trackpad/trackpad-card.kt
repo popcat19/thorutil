@@ -169,12 +169,13 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 leftHanded = it
                 Prefs.setTrackpadAimLeftHanded(ctx, it)
             }
-            SwitchRow("Dual aim", dualAim, subtitle = "Average movement from two thumbs in the aim area.") {
+            SwitchRow("Dual aim", dualAim, subtitle = "Use a separate area for each thumb and blend their movement when both are down.") {
                 dualAim = it
                 Prefs.setTrackpadAimDual(ctx, it)
             }
-            NumberSetting("Aim area rotation", layout.rotation.clockwiseDegrees.toFloat(), 0f..359f, 1f, 0, "°", inlineRail = true,
-                onEditingChange = { undo.editingChanged("Aim area rotation", it) },
+            val rotationLabel = if (dualAim) "Primary aim rotation" else "Aim area rotation"
+            NumberSetting(rotationLabel, layout.rotation.clockwiseDegrees.toFloat(), 0f..359f, 1f, 0, "°", inlineRail = true,
+                onEditingChange = { undo.editingChanged(rotationLabel, it) },
             ) {
                 editGeometry(layout.copy(rotation = AimRotation((360 - it.roundToInt()) % 360)).forHand(leftHanded))
             }
@@ -205,22 +206,42 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 })
             }
             val buttonsOnly = tapMode == AimTapMode.BUTTONS
-            Text("Bottom-screen aim area", style = body)
-            AimRegionPreview(AynActions.BOTTOM, layout.rotation.foregroundDegrees, tapsBehind = true) { width, height ->
-                val area = AbsoluteAimMap.bottomArea(width, height, layout.bottom(tapMode), buttonsOnly, layout.rotation)
-                area.region to AbsoluteAimMap.Region(0, 0, width, height).takeUnless { buttonsOnly }
+            Text(if (dualAim) "Bottom-screen aim areas" else "Bottom-screen aim area", style = body)
+            AimRegionPreview(AynActions.BOTTOM, tapsBehind = true) { width, height ->
+                layout.bottomAreas(width, height, tapMode, dualAim, leftHanded) to
+                    AbsoluteAimMap.Region(0, 0, width, height).takeUnless { buttonsOnly }
             }
             AimRegionSettings(
-                "Bottom aim", layout.bottom(tapMode), square = !buttonsOnly, onEditing = undo::editingChanged,
+                if (dualAim) "Primary aim" else "Bottom aim", layout.bottom(tapMode), square = !buttonsOnly, onEditing = undo::editingChanged,
             ) { update ->
                 val updated = if (buttonsOnly) layout.copy(bottomButtons = update(layout.bottomButtons))
                 else layout.copy(bottomSquare = update(layout.bottomSquare))
                 editGeometry(updated.forHand(leftHanded))
             }
+            if (dualAim) {
+                SwitchRow(
+                    "Invert second area rotation", layout.invertSecondRotation,
+                    subtitle = "Use the opposite of the primary angle for the second area.",
+                ) { editGeometry(layout.copy(invertSecondRotation = it).forHand(leftHanded)) }
+                if (!layout.invertSecondRotation) {
+                    NumberSetting(
+                        "Second aim rotation", layout.secondRotation.clockwiseDegrees.toFloat(),
+                        0f..359f, 1f, 0, "°", inlineRail = true,
+                        onEditingChange = { undo.editingChanged("Second aim rotation", it) },
+                    ) {
+                        editGeometry(layout.copy(secondRotation = AimRotation((360 - it.roundToInt()) % 360)).forHand(leftHanded))
+                    }
+                }
+                AimRegionSettings("Second aim", layout.secondBottom(tapMode), square = !buttonsOnly, onEditing = undo::editingChanged) { update ->
+                    val updated = if (buttonsOnly) layout.copy(secondButtons = update(layout.secondButtons))
+                    else layout.copy(secondSquare = update(layout.secondSquare))
+                    editGeometry(updated.forHand(leftHanded))
+                }
+            }
             Text("Top-screen regions", style = body)
             AimRegionPreview(AynActions.TOP) { width, height ->
                 val tap = layout.tapTarget.rectangle(width, height).takeIf { tapMode == AimTapMode.TOUCHSCREEN }
-                layout.playfield.square(width, height) to tap
+                listOf(AbsoluteAimMap.AimArea(layout.playfield.square(width, height), AimRotation())) to tap
             }
             AimRegionSettings("Playfield", layout.playfield, square = true, onEditing = undo::editingChanged) {
                 editGeometry(layout.copy(playfield = it(layout.playfield)).forHand(leftHanded))
@@ -287,9 +308,8 @@ private fun AimRegionSettings(
 @Composable
 private fun AimRegionPreview(
     displayId: Int,
-    aimRotation: Float = 0f,
     tapsBehind: Boolean = false,
-    regions: (Int, Int) -> Pair<AbsoluteAimMap.Region, AbsoluteAimMap.Region?>,
+    regions: (Int, Int) -> Pair<List<AbsoluteAimMap.AimArea>, AbsoluteAimMap.Region?>,
 ) {
     val ctx = LocalContext.current
     val palette = LocalPmdPalette.current
@@ -298,7 +318,7 @@ private fun AimRegionPreview(
     val width = bounds.width()
     val height = bounds.height()
     if (width <= 0 || height <= 1) return
-    val (aimRegion, tapRegion) = regions(width, height)
+    val (aimAreas, tapRegion) = regions(width, height)
     val aimColor = Color(palette.base05Argb)
     val tapColor = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxWidth().aspectRatio(width.toFloat() / height)) {
@@ -313,7 +333,7 @@ private fun AimRegionPreview(
             }
         }
         if (tapsBehind && tapRegion != null) region(tapRegion, tapColor)
-        region(aimRegion, aimColor, aimRotation, Color(palette.base00Argb))
+        for (area in aimAreas) region(area.region, aimColor, area.rotation.foregroundDegrees, Color(palette.base00Argb))
         if (!tapsBehind && tapRegion != null) region(tapRegion, tapColor)
     }
 }

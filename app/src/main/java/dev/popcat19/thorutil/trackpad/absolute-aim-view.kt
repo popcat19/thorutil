@@ -23,11 +23,11 @@ internal class AbsoluteAimView(
     private val targetWidth: Int,
     private val targetHeight: Int,
     private val target: AbsoluteAimMap.Region,
-    private val placement: AbsoluteAimMap.Placement,
-    private val rotation: AimRotation,
+    private val geometry: AimGeometry,
     private val tapMode: AimTapMode,
+    private val leftHanded: Boolean,
     gyroEnabled: Boolean,
-    dualAim: Boolean,
+    private val dualAim: Boolean,
     gyroRotation: Int,
     guideColor: Int,
     mirror: TrackpadMirror?,
@@ -41,7 +41,7 @@ internal class AbsoluteAimView(
     private val exitGesture = TrackpadTap(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
     private val foreground = FrameLayout(ctx)
     private val aimPosition = AimPosition()
-    private var area = AbsoluteAimMap.bottomArea(1, 1, placement, tapMode == AimTapMode.BUTTONS, rotation)
+    private var areas = geometry.bottomAreas(2, 2, tapMode, dualAim, leftHanded)
     private var aiming = false
     private var dotPosition: AbsoluteAimMap.Fraction? = null
     private var lastPoint: AbsoluteAimMap.Point? = null
@@ -93,7 +93,6 @@ internal class AbsoluteAimView(
     init {
         contentDescription = ctx.getString(R.string.trackpad_surface_absolute_hint)
         addView(foreground, LayoutParams(1, 1))
-        foreground.rotation = rotation.foregroundDegrees
         preview?.let { foreground.addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
     }
 
@@ -111,9 +110,9 @@ internal class AbsoluteAimView(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
-        if (width > 0 && height > 0) {
-            area = AbsoluteAimMap.bottomArea(width, height, placement, tapMode == AimTapMode.BUTTONS, rotation)
-            val region = area.region
+        if (width >= 2 && height > 0) {
+            areas = geometry.bottomAreas(width, height, tapMode, dualAim, leftHanded)
+            val region = areas.first().region
             // At some angles the unrotated rectangle can extend beyond its parent's bounds.
             foreground.measure(
                 MeasureSpec.makeMeasureSpec(region.width, MeasureSpec.EXACTLY),
@@ -124,7 +123,9 @@ internal class AbsoluteAimView(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val region = area.region
+        val primary = areas.first()
+        val region = primary.region
+        foreground.rotation = primary.rotation.foregroundDegrees
         foreground.layout(region.left, region.top, region.left + region.width, region.top + region.height)
         if (preview != null) {
             val w = region.width.toFloat()
@@ -143,19 +144,21 @@ internal class AbsoluteAimView(
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        val box = area.region
-        val checkpoint = canvas.save()
-        canvas.translate(box.left.toFloat(), box.top.toFloat())
-        canvas.rotate(rotation.foregroundDegrees, box.width / 2f, box.height / 2f)
-        val inset = guide.strokeWidth / 2f
-        canvas.drawRect(inset, inset, box.width - inset, box.height - inset, guide)
-        if (!aiming) dotPosition?.let { point ->
-            val x = point.x * box.width
-            val y = point.y * box.height
-            canvas.drawCircle(x, y, dotRadius + 1f, dotOutline)
-            canvas.drawCircle(x, y, dotRadius, dot)
+        for (area in areas) {
+            val box = area.region
+            val checkpoint = canvas.save()
+            canvas.translate(box.left.toFloat(), box.top.toFloat())
+            canvas.rotate(area.rotation.foregroundDegrees, box.width / 2f, box.height / 2f)
+            val inset = guide.strokeWidth / 2f
+            canvas.drawRect(inset, inset, box.width - inset, box.height - inset, guide)
+            if (!aiming) dotPosition?.let { point ->
+                val x = point.x * box.width
+                val y = point.y * box.height
+                canvas.drawCircle(x, y, dotRadius + 1f, dotOutline)
+                canvas.drawCircle(x, y, dotRadius, dot)
+            }
+            canvas.restoreToCount(checkpoint)
         }
-        canvas.restoreToCount(checkpoint)
     }
 
     private fun updateAim(phase: AimPhase, position: AbsoluteAimMap.Fraction) {
@@ -199,22 +202,25 @@ internal class AbsoluteAimView(
         val x = event.getX(index)
         val y = event.getY(index)
         onTouchDown(event.eventTime)
-        val local = area.local(x, y)
-        if (area.contains(local)) {
-            joinAim(event, id)
+        val area = areaAt(x, y)
+        if (area >= 0) {
+            follow(event)
+            joinAim(event, id, area)
         } else {
-            contact.canEnter(id, inside = false)
+            contact.canEnter(id, area)
             tapContacts?.press(id, x / width, y / height)
         }
     }
 
-    private fun center(event: MotionEvent) = contact.center { id ->
+    private fun areaAt(x: Float, y: Float) = areas.indexOfFirst { it.contains(it.local(x, y)) }
+
+    private fun center(event: MotionEvent) = contact.center { id, area ->
         val index = event.findPointerIndex(id)
-        if (index < 0) null else area.local(event.getX(index), event.getY(index))
+        if (index < 0) null else areas[area].local(event.getX(index), event.getY(index))
     }
 
-    private fun joinAim(event: MotionEvent, id: Int): Boolean {
-        if (!contact.start(id)) return false
+    private fun joinAim(event: MotionEvent, id: Int, area: Int): Boolean {
+        if (!contact.start(id, area)) return false
         tapContacts?.lift(id)
         val point = checkNotNull(center(event))
         if (aiming) {
@@ -237,8 +243,8 @@ internal class AbsoluteAimView(
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
             if (contact.owns(id)) continue
-            val inside = area.contains(area.local(event.getX(i), event.getY(i)))
-            if (contact.canEnter(id, inside) && joinAim(event, id)) exitGesture.cancel()
+            val area = areaAt(event.getX(i), event.getY(i))
+            if (contact.canEnter(id, area) && joinAim(event, id, area)) exitGesture.cancel()
         }
     }
 

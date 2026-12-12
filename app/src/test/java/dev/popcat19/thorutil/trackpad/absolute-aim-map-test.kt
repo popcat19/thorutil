@@ -96,12 +96,20 @@ class AbsoluteAimMapTest {
             playfield = AbsoluteAimMap.Placement(80, 80, 0, 0),
             tapTarget = AbsoluteAimMap.Placement(10, 20, 40, 50),
             rotation = AimRotation(137),
+            secondSquare = AbsoluteAimMap.Placement(54, 54, 30, 50),
+            secondButtons = AbsoluteAimMap.Placement(60, 80, 10, 20),
+            secondRotation = AimRotation(19),
+            invertSecondRotation = true,
         )
         assertEquals(original, AimGeometry.decode(original.encode()))
         assertEquals(null, AimGeometry.decode(original.encode() + ";"))
         assertEquals(null, AimGeometry.placement("10,20,30,40,broken"))
-        assertEquals(original.copy(rotation = AimRotation()), AimGeometry.decode(original.encode().substringBeforeLast(';')))
-        assertEquals(AimRotation(90), AimGeometry.decode(original.encode().substringBeforeLast(';') + ";90")?.rotation)
+        val legacyRegions = original.encode().split(';').take(4).joinToString(";")
+        val legacy = checkNotNull(AimGeometry.decode(legacyRegions))
+        assertEquals(AimRotation(), legacy.rotation)
+        assertEquals(legacy.bottomSquare, legacy.secondSquare)
+        assertEquals(legacy.bottomButtons, legacy.secondButtons)
+        assertEquals(AimRotation(90), AimGeometry.decode("$legacyRegions;90")?.secondRotation)
     }
 
     @Test
@@ -178,24 +186,53 @@ class AbsoluteAimMapTest {
     }
 
     @Test
+    fun dualAreasHaveIndependentPlacementAndRotationAndSwapSidesForLeftHandedMode() {
+        val geometry = AimGeometry(
+            bottomSquare = AbsoluteAimMap.Placement(50, 50, 10, 0),
+            secondSquare = AbsoluteAimMap.Placement(30, 30, 90, 100),
+            rotation = AimRotation(34),
+            secondRotation = AimRotation(12),
+        )
+        val (primary, second) = geometry.bottomAreas(1240, 1080, AimTapMode.KEYBOARD, dual = true, leftHanded = false)
+        assertTrue(primary.region.left > 620)
+        assertTrue(second.region.left + second.region.width < 620)
+        assertTrue(primary.region.width > second.region.width)
+        assertTrue(primary.region.top < second.region.top)
+        assertEquals(AimRotation(12), second.rotation)
+        val inverted = geometry.copy(invertSecondRotation = true)
+        val (_, invertedSecond) = inverted.bottomAreas(1240, 1080, AimTapMode.KEYBOARD, true, false)
+        assertEquals(AimRotation(326), invertedSecond.rotation)
+        val (left, right) = inverted.forHand(true).bottomAreas(1240, 1080, AimTapMode.KEYBOARD, true, true)
+        assertEquals(1240 - primary.region.left - primary.region.width, left.region.left)
+        assertEquals(1240 - invertedSecond.region.left - invertedSecond.region.width, right.region.left)
+        assertEquals(AimRotation(326), left.rotation)
+        assertEquals(AimRotation(34), right.rotation)
+    }
+
+    @Test
     fun dualAimAveragesMovementAndKeepsPositionWhenThumbsJoinOrLeave() {
         fun point(x: Float) = AbsoluteAimMap.Fraction(x, 0.5f)
         val aim = AimPosition()
         val contact = AbsoluteAimContact(capacity = 2)
         val points = mutableMapOf(1 to point(0.25f), 2 to point(0.75f))
+        fun center() = checkNotNull(contact.center { id, area ->
+            assertEquals(id - 1, area)
+            points[id]
+        })
         contact.start(1)
-        aim.anchor(checkNotNull(contact.center(points::get)))
-        assertTrue(contact.start(2))
-        assertFalse(contact.start(3))
-        aim.rebase(checkNotNull(contact.center(points::get)))
-        assertEquals(point(0.25f), aim.follow(checkNotNull(contact.center(points::get))))
+        aim.anchor(center())
+        assertFalse(contact.start(2, area = 0))
+        assertTrue(contact.start(2, area = 1))
+        assertFalse(contact.start(3, area = 1))
+        aim.rebase(center())
+        assertEquals(point(0.25f), aim.follow(center()))
         points[2] = point(1f)
-        assertEquals(point(0.375f), aim.follow(checkNotNull(contact.center(points::get))))
+        assertEquals(point(0.375f), aim.follow(center()))
         contact.lift(1)
-        aim.rebase(checkNotNull(contact.center(points::get)))
-        assertEquals(point(0.375f), aim.follow(checkNotNull(contact.center(points::get))))
+        aim.rebase(center())
+        assertEquals(point(0.375f), aim.follow(center()))
         points[2] = point(0.875f)
-        assertEquals(point(0.25f), aim.follow(checkNotNull(contact.center(points::get))))
+        assertEquals(point(0.25f), aim.follow(center()))
     }
 
     @Test
@@ -237,17 +274,17 @@ class AbsoluteAimMapTest {
     @Test
     fun outsideFingerCanSlideInWhenAimIsFree() {
         val contact = AbsoluteAimContact()
-        assertFalse(contact.canEnter(8, inside = false))
-        assertTrue(contact.canEnter(8, inside = true))
+        assertFalse(contact.canEnter(8, area = -1))
+        assertTrue(contact.canEnter(8, area = 0))
         contact.start(8)
-        assertFalse(contact.canEnter(11, inside = false))
-        assertFalse(contact.canEnter(11, inside = true))
+        assertFalse(contact.canEnter(11, area = -1))
+        assertFalse(contact.canEnter(11, area = 0))
         contact.lift(8)
-        assertFalse(contact.canEnter(12, inside = true))
-        assertTrue(contact.canEnter(11, inside = true))
-        assertFalse(contact.canEnter(13, inside = false))
+        assertFalse(contact.canEnter(12, area = 0))
+        assertTrue(contact.canEnter(11, area = 0))
+        assertFalse(contact.canEnter(13, area = -1))
         contact.lift(13)
-        assertFalse(contact.canEnter(13, inside = true))
+        assertFalse(contact.canEnter(13, area = 0))
     }
 
     @Test

@@ -33,7 +33,7 @@ internal object AbsoluteAimMap {
         )
     }
 
-    class AimArea(val region: Region, val rotation: AimRotation) {
+    data class AimArea(val region: Region, val rotation: AimRotation) {
         fun local(x: Float, y: Float): Fraction {
             val dx = x - (region.left + region.width / 2f)
             val dy = y - (region.top + region.height / 2f)
@@ -72,27 +72,32 @@ internal data class AimRotation(val degrees: Int = 0) {
     // The foreground turns opposite to the aim mapping so its local axes match the playfield.
     val clockwiseDegrees get() = (360 - degrees) % 360
     val foregroundDegrees get() = -degrees.toFloat()
+
+    fun inverted() = AimRotation(clockwiseDegrees)
 }
 
 internal class AbsoluteAimContact(private val capacity: Int = 1) {
-    private val ids = LinkedHashSet<Int>(capacity)
+    private val ids = IntArray(capacity) { -1 }
     private val outside = mutableSetOf<Int>()
-    val empty get() = ids.isEmpty()
+    val empty get() = ids.all { it == -1 }
 
-    fun start(id: Int): Boolean {
-        if (ids.size >= capacity || !ids.add(id)) return false
+    fun start(id: Int, area: Int = 0): Boolean {
+        if (ids[area] != -1 || owns(id)) return false
+        ids[area] = id
         outside.remove(id)
         return true
     }
 
     fun owns(id: Int): Boolean = id in ids
 
-    fun center(position: (Int) -> AbsoluteAimMap.Fraction?): AbsoluteAimMap.Fraction? {
+    fun center(position: (id: Int, area: Int) -> AbsoluteAimMap.Fraction?): AbsoluteAimMap.Fraction? {
         var x = 0f
         var y = 0f
         var count = 0
-        for (id in ids) {
-            val point = position(id) ?: continue
+        for (area in ids.indices) {
+            val id = ids[area]
+            if (id == -1) continue
+            val point = position(id, area) ?: continue
             x += point.x
             y += point.y
             count++
@@ -100,21 +105,22 @@ internal class AbsoluteAimContact(private val capacity: Int = 1) {
         return if (count == 0) null else AbsoluteAimMap.Fraction(x / count, y / count)
     }
 
-    fun canEnter(id: Int, inside: Boolean): Boolean {
-        if (!inside) {
+    fun canEnter(id: Int, area: Int): Boolean {
+        if (area < 0) {
             outside.add(id)
             return false
         }
-        return ids.size < capacity && id in outside
+        return ids[area] == -1 && id in outside
     }
 
     fun lift(id: Int) {
         outside.remove(id)
-        ids.remove(id)
+        val area = ids.indexOf(id)
+        if (area >= 0) ids[area] = -1
     }
 
     fun cancel() {
-        ids.clear()
+        ids.fill(-1)
         outside.clear()
     }
 }
