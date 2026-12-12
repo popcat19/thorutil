@@ -47,7 +47,7 @@ class AynKeyService : AccessibilityService() {
     private val swallowed = HashSet<Int>()
     private val recentsPresses = RecentsKeyPresses { key, seq -> RecentsOverlay.stopReplacedKeyRepeat(key, seq) }
     private val trackpadShortcutPresses = TrackpadShortcutPresses()
-    private val aimPresses = HashSet<RecentsKeyPresses.Key>()
+    private val trackpadPresses = HashSet<RecentsKeyPresses.Key>()
     private var trackpadTapDevice: Int? = null
     private val trackpadSingle = Runnable { finishTrackpadChord() }
     private var heldAt = 0L
@@ -64,9 +64,9 @@ class AynKeyService : AccessibilityService() {
             deviceFlags.delete(id)
             trackpadShortcutPresses.removeDevice(id)
             if (trackpadTapDevice == id) clearTrackpadChord()
-            aimPresses.filter { it.deviceId == id }.forEach {
-                aimPresses.remove(it)
-                if (aimPresses.none { other -> other.keyCode == it.keyCode }) TrackpadSession.aimKey(it.keyCode, false)
+            trackpadPresses.filter { it.deviceId == id }.forEach {
+                trackpadPresses.remove(it)
+                if (trackpadPresses.none { other -> other.keyCode == it.keyCode }) TrackpadSession.gamepadKey(it.keyCode, false)
             }
             recentsPresses.removeDevice(id)
             backVolumePresses.removeAll { it.deviceId == id }
@@ -249,8 +249,8 @@ class AynKeyService : AccessibilityService() {
         main.removeCallbacks(homeScopeSingleRun)
         main.removeCallbacks(backScopeSingleRun)
         clearTrackpadChord()
-        aimPresses.map { it.keyCode }.distinct().forEach { TrackpadSession.aimKey(it, false) }
-        aimPresses.clear()
+        trackpadPresses.map { it.keyCode }.distinct().forEach { TrackpadSession.gamepadKey(it, false) }
+        trackpadPresses.clear()
         pendingScopeCode = 0
         pendingBackScopeCode = 0
         clearBackPress()
@@ -436,10 +436,10 @@ class AynKeyService : AccessibilityService() {
         if (code == AynBinds.TRACKPAD_KEY &&
             trackpadShortcutPresses.consume(e.deviceId, e.action, e.repeatCount)
         ) return true
-        if (recentsKey in aimPresses) {
+        if (recentsKey in trackpadPresses) {
             if (e.action == KeyEvent.ACTION_UP || freshDown) {
-                aimPresses.remove(recentsKey)
-                if (aimPresses.none { it.keyCode == code }) TrackpadSession.aimKey(code, false)
+                trackpadPresses.remove(recentsKey)
+                if (trackpadPresses.none { it.keyCode == code }) TrackpadSession.gamepadKey(code, false)
             }
             if (!freshDown) return true
         }
@@ -598,9 +598,9 @@ class AynKeyService : AccessibilityService() {
             return true
         }
         if (freshDown && !held && !homeHeld && !backHeld && code !in swallowed &&
-            code in AIM_BUTTONS && (flagsFor(e.deviceId) and DEV_GAMEPAD) != 0 && TrackpadSession.aimKey(code, true)
+            TrackpadSession.active && (flagsFor(e.deviceId) and DEV_GAMEPAD) != 0 && TrackpadSession.gamepadKey(code, true)
         ) {
-            aimPresses.add(recentsKey)
+            trackpadPresses.add(recentsKey)
             return true
         }
         if (code in swallowed) {
@@ -673,10 +673,6 @@ class AynKeyService : AccessibilityService() {
         const val AYN_STALE_MS = 8000L
         const val MOD_STALE_MS = 5000L
         val REPEATING = setOf(AynAction.BRIGHTNESS_UP, AynAction.BRIGHTNESS_DOWN)
-        private val AIM_BUTTONS = setOf(
-            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
-            KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2,
-        )
     }
 }
 

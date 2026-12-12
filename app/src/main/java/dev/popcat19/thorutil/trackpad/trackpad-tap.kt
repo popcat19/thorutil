@@ -1,9 +1,24 @@
 package dev.popcat19.thorutil.trackpad
 
+import android.view.KeyEvent
 import kotlin.math.abs
 
-internal enum class TrackpadButton(val command: String) {
-    PRIMARY("click"), SECONDARY("right"), TERTIARY("middle"), EXIT("exit"),
+internal enum class TrackpadButton(val command: String, private val gamepadKey: Int? = null) {
+    PRIMARY("click", KeyEvent.KEYCODE_BUTTON_A),
+    SECONDARY("right", KeyEvent.KEYCODE_BUTTON_X),
+    TERTIARY("middle", KeyEvent.KEYCODE_BUTTON_THUMBR),
+    BACK("back", KeyEvent.KEYCODE_BUTTON_B),
+    FORWARD("forward", KeyEvent.KEYCODE_BUTTON_Y),
+    EXIT("exit");
+
+    fun holdCommand(pressed: Boolean): String {
+        val button = if (this == PRIMARY) "left" else command
+        return "$button-${if (pressed) "down" else "up"}"
+    }
+
+    companion object {
+        fun fromGamepad(key: Int): TrackpadButton? = entries.firstOrNull { it.gamepadKey == key }
+    }
 }
 
 internal class TrackpadTap(private val slop: Float, private val tapMs: Long = 220L) {

@@ -16,6 +16,7 @@ public final class FlatMouseProcess {
     static final int AIM_TOUCH_SLOT = 2;
     private static final int TOP_DISPLAY = 0;
     private static final int WAIT_FOR_RESULT = 1;
+    private static final int CLICK_BUTTONS = MotionEvent.BUTTON_PRIMARY | MotionEvent.BUTTON_SECONDARY | MotionEvent.BUTTON_TERTIARY;
 
     private final Object manager;
     private final Method inject;
@@ -25,7 +26,7 @@ public final class FlatMouseProcess {
     private final MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
     private final MotionEvent.PointerCoords[] points = {coords};
     private final MotionEvent.PointerProperties[] properties = {new MotionEvent.PointerProperties()};
-    private final long[] keyDownTimes = new long[2];
+    private final Map<Integer, Long> keyDownTimes = new LinkedHashMap<>();
     private final Map<Integer, MotionEvent.PointerCoords> touchSlots = new LinkedHashMap<>();
     private long touchDownTime;
     private int heldButtons;
@@ -86,6 +87,12 @@ public final class FlatMouseProcess {
                             case "left-up" -> mouse.button(MotionEvent.BUTTON_PRIMARY, false);
                             case "right-down" -> mouse.button(MotionEvent.BUTTON_SECONDARY, true);
                             case "right-up" -> mouse.button(MotionEvent.BUTTON_SECONDARY, false);
+                            case "middle-down" -> mouse.button(MotionEvent.BUTTON_TERTIARY, true);
+                            case "middle-up" -> mouse.button(MotionEvent.BUTTON_TERTIARY, false);
+                            case "back-down" -> mouse.button(MotionEvent.BUTTON_BACK, true);
+                            case "back-up" -> mouse.button(MotionEvent.BUTTON_BACK, false);
+                            case "forward-down" -> mouse.button(MotionEvent.BUTTON_FORWARD, true);
+                            case "forward-up" -> mouse.button(MotionEvent.BUTTON_FORWARD, false);
                             case "hover" -> mouse.hover();
                         }
                     } else if (parts[0].equals("scroll")) {
@@ -104,11 +111,14 @@ public final class FlatMouseProcess {
             mouse.key(KeyEvent.KEYCODE_X, false);
             mouse.button(MotionEvent.BUTTON_PRIMARY, false);
             mouse.button(MotionEvent.BUTTON_SECONDARY, false);
+            mouse.button(MotionEvent.BUTTON_TERTIARY, false);
+            mouse.button(MotionEvent.BUTTON_BACK, false);
+            mouse.button(MotionEvent.BUTTON_FORWARD, false);
         }
     }
 
     private void hover() throws Exception {
-        if (heldButtons == 0) send(MotionEvent.ACTION_HOVER_MOVE, 0, 0, SystemClock.uptimeMillis());
+        if ((heldButtons & CLICK_BUTTONS) == 0) send(MotionEvent.ACTION_HOVER_MOVE, heldButtons, 0, SystemClock.uptimeMillis());
         else send(MotionEvent.ACTION_MOVE, heldButtons, 0, mouseDownTime);
     }
 
@@ -136,18 +146,21 @@ public final class FlatMouseProcess {
 
     private void button(int button, boolean pressed) throws Exception {
         if (pressed == ((heldButtons & button) != 0)) return;
-        if (pressed) {
-            if (heldButtons == 0) {
-                mouseDownTime = SystemClock.uptimeMillis();
-                if (!send(MotionEvent.ACTION_DOWN, button, 0, mouseDownTime)) return;
-            }
-            heldButtons |= button;
-            send(MotionEvent.ACTION_BUTTON_PRESS, heldButtons, button, mouseDownTime);
-        } else {
-            heldButtons &= ~button;
-            send(MotionEvent.ACTION_BUTTON_RELEASE, heldButtons, button, mouseDownTime);
-            if (heldButtons == 0) send(MotionEvent.ACTION_UP, 0, 0, mouseDownTime);
+        boolean wasDown = (heldButtons & CLICK_BUTTONS) != 0;
+        int next = pressed ? heldButtons | button : heldButtons & ~button;
+        boolean isDown = (next & CLICK_BUTTONS) != 0;
+        long time = wasDown ? mouseDownTime : SystemClock.uptimeMillis();
+        if (!wasDown && isDown) {
+            mouseDownTime = time;
+            if (!send(MotionEvent.ACTION_DOWN, next, 0, time)) return;
         }
+        heldButtons = next;
+        int navigationKey = button == MotionEvent.BUTTON_BACK ? KeyEvent.KEYCODE_BACK :
+                button == MotionEvent.BUTTON_FORWARD ? KeyEvent.KEYCODE_FORWARD : 0;
+        if (navigationKey != 0 && pressed) key(navigationKey, true);
+        send(pressed ? MotionEvent.ACTION_BUTTON_PRESS : MotionEvent.ACTION_BUTTON_RELEASE, next, button, time);
+        if (wasDown && !isDown) send(MotionEvent.ACTION_UP, next, 0, time);
+        if (navigationKey != 0 && !pressed) key(navigationKey, false);
     }
 
     private int pointerAction(int action, int slot) {
@@ -212,21 +225,22 @@ public final class FlatMouseProcess {
     }
 
     private void key(int keyCode, boolean pressed) throws Exception {
-        if (keyCode != KeyEvent.KEYCODE_Z && keyCode != KeyEvent.KEYCODE_X) return;
-        int index = keyCode == KeyEvent.KEYCODE_Z ? 0 : 1;
-        if (pressed == (keyDownTimes[index] != 0)) return;
+        boolean navigation = keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_FORWARD;
+        if (!navigation && keyCode != KeyEvent.KEYCODE_Z && keyCode != KeyEvent.KEYCODE_X) return;
+        Long saved = keyDownTimes.get(keyCode);
+        if (pressed == (saved != null)) return;
         long now = SystemClock.uptimeMillis();
-        long downTime = pressed ? now : keyDownTimes[index];
-        keyDownTimes[index] = pressed ? downTime : 0;
+        long downTime = pressed ? now : saved;
+        if (pressed) keyDownTimes.put(keyCode, downTime);
+        else keyDownTimes.remove(keyCode);
         KeyEvent event = new KeyEvent(downTime, now, pressed ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP,
-                keyCode, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
+                keyCode, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, navigation ? InputDevice.SOURCE_MOUSE : InputDevice.SOURCE_KEYBOARD);
         setKeyDisplayId.invoke(event, TOP_DISPLAY);
         inject.invoke(manager, event, WAIT_FOR_RESULT);
     }
 
     private boolean send(int action, int buttons, int actionButton, long downTime) throws Exception {
-        int clickButtons = MotionEvent.BUTTON_PRIMARY | MotionEvent.BUTTON_SECONDARY | MotionEvent.BUTTON_TERTIARY;
-        coords.pressure = (buttons & clickButtons) != 0 ? 1f : 0f;
+        coords.pressure = (buttons & CLICK_BUTTONS) != 0 ? 1f : 0f;
         MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1,
                 properties, points, 0, buttons, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
         try {

@@ -88,13 +88,9 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
 
     fun snapshot() = FlatCursorPosition.Snapshot(AbsoluteAimMap.Point(position.x, position.y), position.width, position.height, rotation)
 
-    fun aimKey(mapping: AimKeys, right: Boolean, pressed: Boolean): String {
+    fun aimKey(right: Boolean, pressed: Boolean): String {
         val state = if (pressed) "down" else "up"
-        return when (mapping) {
-            AimKeys.KEYBOARD -> "key-$state ${if (right) KeyEvent.KEYCODE_X else KeyEvent.KEYCODE_Z}"
-            AimKeys.MOUSE -> hold(if (right) TrackpadButton.SECONDARY else TrackpadButton.PRIMARY, pressed)
-            AimKeys.PASSTHROUGH -> error("Unmapped aim key")
-        }
+        return "key-$state ${if (right) KeyEvent.KEYCODE_X else KeyEvent.KEYCODE_Z}"
     }
 
     private fun redraw(): String {
@@ -102,10 +98,7 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
         return "hover ${position.x} ${position.y}"
     }
 
-    fun hold(button: TrackpadButton, pressed: Boolean): String {
-        val name = if (button == TrackpadButton.SECONDARY) "right" else "left"
-        return "$name-${if (pressed) "down" else "up"} ${position.x} ${position.y}"
-    }
+    fun hold(button: TrackpadButton, pressed: Boolean): String = "${button.holdCommand(pressed)} ${position.x} ${position.y}"
 
     fun click(button: TrackpadButton): String = "${button.command} ${position.x} ${position.y}"
 

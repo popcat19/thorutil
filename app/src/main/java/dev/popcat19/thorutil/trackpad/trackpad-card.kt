@@ -49,6 +49,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     val starting = TrackpadSession.starting
     val body = MaterialTheme.typography.bodySmall
     var shortcut by remember(ctx, epoch) { mutableStateOf(Prefs.aynTrackpadShortcut(ctx)) }
+    var mouseButtons by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseButtons(ctx)) }
     var opacity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadAltOpacity(ctx)) }
     var sensitivity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadSensitivity(ctx)) }
     var mirror by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimMirror(ctx)) }
@@ -99,6 +100,16 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             Prefs.setAynTrackpadShortcut(ctx, it)
             shortcut = it
             onShortcutChange()
+        }
+
+        SwitchRow(
+            title = "Inherit Mouse Emu buttons",
+            subtitle = "A/X/R3 click, B goes Back, and Y goes Forward. Requires accessibility. Applies when starting a mouse-based Trackpad session.",
+            checked = mouseButtons,
+            enabled = canStart,
+        ) {
+            mouseButtons = it
+            Prefs.setTrackpadMouseButtons(ctx, it)
         }
 
         if (canStart) {

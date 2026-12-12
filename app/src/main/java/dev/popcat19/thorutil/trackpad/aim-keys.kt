@@ -29,5 +29,6 @@ internal class AimKeyHolds(private val send: (right: Boolean, pressed: Boolean) 
         const val TAP = 1
         const val SHOULDER = 2
         const val TRIGGER = 4
+        const val GAMEPAD = 8
     }
 }

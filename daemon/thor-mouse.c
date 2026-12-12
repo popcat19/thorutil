@@ -246,22 +246,40 @@ static int trackpad_stream(void) {
     usleep(150000);
     puts("ready");
     fflush(stdout);
+    static const struct { const char *down, *up, *click; int code; } holds[] = {
+        {"left-down\n", "left-up\n", "click\n", BTN_LEFT},
+        {"right-down\n", "right-up\n", "right\n", BTN_RIGHT},
+        {"middle-down\n", "middle-up\n", "middle\n", BTN_MIDDLE},
+        {"back-down\n", "back-up\n", NULL, BTN_SIDE},
+        {"forward-down\n", "forward-up\n", NULL, BTN_EXTRA},
+    };
+    int held[sizeof(holds) / sizeof(*holds)] = {0};
     char line[64];
     while (fgets(line, sizeof(line), stdin)) {
+        size_t i;
+        for (i = 0; i < sizeof(holds) / sizeof(*holds); i++) {
+            int down = !strcmp(line, holds[i].down);
+            if (holds[i].click && !strcmp(line, holds[i].click)) {
+                if (!held[i]) {
+                    emit(fd, EV_KEY, holds[i].code, 1);
+                    emit(fd, EV_SYN, SYN_REPORT, 0);
+                    emit(fd, EV_KEY, holds[i].code, 0);
+                    emit(fd, EV_SYN, SYN_REPORT, 0);
+                }
+                break;
+            }
+            if (!down && strcmp(line, holds[i].up)) continue;
+            if (held[i] != down) {
+                held[i] = down;
+                emit(fd, EV_KEY, holds[i].code, down);
+                emit(fd, EV_SYN, SYN_REPORT, 0);
+            }
+            break;
+        }
+        if (i < sizeof(holds) / sizeof(*holds)) continue;
         int dx, dy;
         char extra;
-        int button = !strcmp(line, "click\n") ? BTN_LEFT :
-                     !strcmp(line, "right\n") ? BTN_RIGHT :
-                     !strcmp(line, "middle\n") ? BTN_MIDDLE : 0;
-        if (!strcmp(line, "left-down\n") || !strcmp(line, "left-up\n")) {
-            emit(fd, EV_KEY, BTN_LEFT, line[5] == 'd');
-            emit(fd, EV_SYN, SYN_REPORT, 0);
-        } else if (button) {
-            emit(fd, EV_KEY, button, 1);
-            emit(fd, EV_SYN, SYN_REPORT, 0);
-            emit(fd, EV_KEY, button, 0);
-            emit(fd, EV_SYN, SYN_REPORT, 0);
-        } else if (sscanf(line, "move %5d %5d %c", &dx, &dy, &extra) == 2 &&
+        if (sscanf(line, "move %5d %5d %c", &dx, &dy, &extra) == 2 &&
                    dx >= -2048 && dx <= 2048 && dy >= -2048 && dy <= 2048) {
             if (dx) emit(fd, EV_REL, REL_X, dx);
             if (dy) emit(fd, EV_REL, REL_Y, dy);
@@ -273,7 +291,9 @@ static int trackpad_stream(void) {
             if (dx || dy) emit(fd, EV_SYN, SYN_REPORT, 0);
         }
     }
-    emit(fd, EV_KEY, BTN_LEFT, 0);
+    for (size_t i = 0; i < sizeof(holds) / sizeof(*holds); i++) {
+        if (held[i]) emit(fd, EV_KEY, holds[i].code, 0);
+    }
     emit(fd, EV_SYN, SYN_REPORT, 0);
     ioctl(fd, UI_DEV_DESTROY);
     close(fd);

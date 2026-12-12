@@ -14,5 +14,5 @@
 - `trackpad-mirror.kt` Purpose: Run the consent flow and capture the top display for Absolute aim.
 - `trackpad-session.kt` Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
 - `trackpad-surface.kt` Purpose: Attach the bottom-screen touch surface without taking keyboard focus.
-- `trackpad-tap.kt` Purpose: Distinguish multi-finger clicks and exit gestures from motion and cancelled touches.
+- `trackpad-tap.kt` Purpose: Resolve touch gestures and controller buttons to Trackpad pointer actions.
 - `trackpad-touch-view.kt` Purpose: Turn bottom-screen touch into relative movement, scrolling, and clicks.
