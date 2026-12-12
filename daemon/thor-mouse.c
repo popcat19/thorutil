@@ -481,7 +481,7 @@ static void reap(struct bridge *b) {
 }
 
 static int trackpad_shared_active(void) {
-    int fd = open(trackpad_lock_path, O_RDONLY | O_CLOEXEC);
+    int fd = open(trackpad_lock_path, O_RDWR | O_CLOEXEC);
     if (fd < 0) return 0;
     if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
         close(fd);
@@ -579,7 +579,6 @@ static void set_active(struct bridge *b, int on) {
         if (b->bottom) move_pointer(b, 0, 1, 0);
         destroy(&b->mouse);
         destroy(&b->pass);
-        destroy(&b->keyboard);
         close(b->pointer_lock);
         b->pointer_lock = -1;
     }
@@ -1016,6 +1015,7 @@ int main(int argc, char **argv) {
     b.touch_fd[0] = b.touch_fd[1] = -1;
     b.last_touch_disp = -1;
     b.ayn_uinput = make_ayn_uinput();
+    b.keyboard = make_trackpad_keyboard();
     write_state(&b);
     // A killed daemon can leave the pointer on the bottom screen.
     move_pointer(&b, 0, 1, 1);
@@ -1115,6 +1115,7 @@ int main(int argc, char **argv) {
 
     set_active(&b, 0);
     destroy(&b.ayn_uinput);
+    destroy(&b.keyboard);
     if (b.pad >= 0) close(b.pad);
     if (b.ayn_fd >= 0) close(b.ayn_fd);
     for (int i = 0; i < 2; i++) if (b.touch_fd[i] >= 0) close(b.touch_fd[i]);

@@ -41,10 +41,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 // Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
 internal object TrackpadSession {
     private const val TAG = "ThorUtil/Trackpad"
+    private val LIVE_AIM_PREFS = setOf(
+        Prefs.TRACKPAD_AIM_GEOMETRY,
+        Prefs.TRACKPAD_AIM_LEFT_HANDED, Prefs.TRACKPAD_AIM_KEYS,
+        Prefs.TRACKPAD_AIM_TRIGGERS, Prefs.TRACKPAD_AIM_BUTTON_TAPS,
+    )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private var cursorPosition: FlatCursorPosition.Snapshot? = null
     private var currentMirror: TrackpadMirror? = null
+    private var sessionDualAim = false
+    private var sessionFullScreenAim = false
+    private var currentAimView: AbsoluteAimView? = null
     private var gamepadInput: ((Int, Boolean) -> Boolean)? = null
     private var absoluteMode = false
     private var relativeFlat: Boolean? = null
@@ -102,6 +110,34 @@ internal object TrackpadSession {
     }
 
     fun gamepadKey(code: Int, pressed: Boolean): Boolean = gamepadInput?.invoke(code, pressed) == true
+
+    private var aimCommandSend: ((String) -> Unit)? = null
+    private var tapContactsFactory: ((AimGeometry, AimTapMode, Int, Int) -> AimTapContacts?)? = null
+    private var currentTapContacts: AimTapContacts? = null
+    private var activeTapTarget: AbsoluteAimMap.Region? = null
+    private var liveConfigListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    fun refreshAimConfig(context: Context) {
+        if (!absoluteMode || currentAimView == null) return
+        val ctx = context.applicationContext
+        val display = ctx.getSystemService(DisplayManager::class.java).getDisplay(AynActions.TOP) ?: return
+        val bounds = ctx.createDisplayContext(display).getSystemService(android.view.WindowManager::class.java)
+            .maximumWindowMetrics.bounds
+        val leftHanded = Prefs.trackpadAimLeftHanded(ctx)
+        val geometry = Prefs.trackpadAimGeometry(ctx).forHand(leftHanded)
+        val tapMode = Prefs.trackpadAimTapMode(ctx)
+        activeTapTarget = geometry.tapTarget.rectangle(bounds.width(), bounds.height())
+        val tapContacts = currentTapContacts
+        val target = geometry.playfield.rectangle(bounds.width(), bounds.height())
+        val aspect = geometry.playfield.width.toFloat() * bounds.width() /
+            (geometry.playfield.height * bounds.height()).coerceAtLeast(1)
+        currentAimView?.refreshConfig(
+            TrackpadAimConfig(
+                target, geometry, tapMode, leftHanded, sessionDualAim,
+                sessionFullScreenAim, aspect, tapContacts,
+            ),
+        )
+    }
 
     private fun switchAimMode(ctx: Context) {
         if (!active || switchingMode) return
@@ -223,14 +259,16 @@ internal object TrackpadSession {
                 }
                 val aimDisplay = if (absolute) checkNotNull(flatCursor).snapshot() else null
                 val leftHanded = absolute && Prefs.trackpadAimLeftHanded(ctx)
-                val buttonTaps = absolute && Prefs.trackpadAimButtonTaps(ctx)
                 val dualAim = absolute && Prefs.trackpadAimDual(ctx)
+                sessionDualAim = dualAim
+                sessionFullScreenAim = absolute && Prefs.trackpadAimFullscreen(ctx)
                 val geometry = aimDisplay?.let { Prefs.trackpadAimGeometry(ctx).forHand(leftHanded) }
                 val playfield = aimDisplay?.let { checkNotNull(geometry).playfield.rectangle(it.width, it.height) }
                 val keyHolds = AimKeyHolds { right, pressed ->
                     val command = checkNotNull(flatCursor).aimKey(right, pressed)
                     if (commands.trySend(command).isFailure) stop()
                 }
+                val tapKeyAlternator = AimTapKeyAlternator(keyHolds)
                 fun holdMouse(button: TrackpadButton, pressed: Boolean) {
                     val command = flatCursor?.hold(button, pressed) ?: button.holdCommand(pressed)
                     if (commands.trySend(command).isFailure) stop()
@@ -248,32 +286,47 @@ internal object TrackpadSession {
                 fun sendScroll(horizontal: Float, vertical: Float) {
                     commands.trySend(flatCursor?.scroll(horizontal, vertical) ?: "scroll ${horizontal.toInt()} ${vertical.toInt()}")
                 }
-                val tapContacts = when {
-                    aimDisplay == null || tapMode == AimTapMode.BUTTONS -> null
-                    tapMode == AimTapMode.KEYBOARD -> AimTapContacts { slot, pressed, _, _ ->
-                        keyHolds.update(slot == 1, AimKeyHolds.TAP, pressed)
-                    }
-                    else -> {
-                        val target = checkNotNull(geometry).tapTarget.rectangle(aimDisplay.width, aimDisplay.height)
-                        AimTapContacts { slot, pressed, x, y ->
-                            val command = if (pressed) {
-                                val point = target.point(x, y)
-                                "touch-down $slot ${point.x} ${point.y}"
-                            } else "touch-up $slot"
-                            if (commands.trySend(command).isFailure) stop()
+                aimCommandSend = { command ->
+                    if (commands.trySend(command).isFailure) stop()
+                }
+                tapContactsFactory = { currentGeometry, currentMode, width, height ->
+                    when (currentMode) {
+                        AimTapMode.BUTTONS -> null
+                        AimTapMode.KEYBOARD -> AimTapContacts { slot, pressed, _, _ ->
+                            tapKeyAlternator.update(slot, pressed)
                         }
+                        AimTapMode.TOUCHSCREEN -> AimTapContacts { slot, pressed, x, y ->
+                                val command = if (pressed) {
+                                    val point = checkNotNull(activeTapTarget).point(x, y)
+                                    "touch-down $slot ${point.x} ${point.y}"
+                                } else "touch-up $slot"
+                                aimCommandSend?.invoke(command)
+                            }
                     }
                 }
+                currentTapContacts = aimDisplay?.let {
+                    tapContactsFactory?.invoke(checkNotNull(geometry), tapMode, it.width, it.height)
+                }
+                val tapContacts = currentTapContacts
+                if (aimDisplay != null) {
+                    liveConfigListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                        if (key in LIVE_AIM_PREFS) refreshAimConfig(ctx)
+                    }.also { Prefs.prefs(ctx).registerOnSharedPreferenceChangeListener(it) }
+                    refreshAimConfig(ctx)
+                }
                 val gyroEnabled = absolute && Prefs.trackpadAimGyro(ctx)
+                val heldTapSlots = mutableMapOf<Int, Int>()
+                val heldAimMappings = mutableMapOf<Int, Pair<Boolean, AimKeys>>()
                 var aimView: AbsoluteAimView? = null
                 val shown = surface.show(palette, absolute) { wc ->
                     if (playfield != null) {
                         checkNotNull(flatCursor).aimSurface(
-                            wc, palette.base04Argb, playfield, checkNotNull(geometry), mirror, tapMode, gyroEnabled, dualAim, leftHanded,
+                            wc, palette.base04Argb, playfield, checkNotNull(geometry), mirror, tapMode, gyroEnabled,
+                            dualAim, sessionFullScreenAim, leftHanded,
                             ::stop, { lastAimDown = it }, tapContacts,
                         ) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
-                        }.also { aimView = it }
+                        }.also { aimView = it; currentAimView = it; refreshAimConfig(ctx) }
                     } else TrackpadTouchView(wc, move = ::sendMove,
                         click = ::sendClick, wholeScrollSteps = flatCursor == null, scroll = ::sendScroll, hold = { pressed ->
                         mouseHolds.update(false, AimKeyHolds.TAP, pressed)
@@ -286,8 +339,6 @@ internal object TrackpadSession {
                 }
                 flatCursor?.show()
                 if (fromShortcut) RecentsOverlay.dismissOnDisplay(AynActions.BOTTOM)
-                val shoulders = if (absolute) Prefs.trackpadAimKeys(ctx).forMode(tapMode) else AimKeys.PASSTHROUGH
-                val triggers = if (absolute) Prefs.trackpadAimTriggers(ctx).forMode(tapMode) else AimKeys.PASSTHROUGH
                 gamepadInput = input@{ code, pressed ->
                     if (startTopTouch && code == KeyEvent.KEYCODE_BUTTON_START) {
                         if (pressed) {
@@ -334,17 +385,38 @@ internal object TrackpadSession {
                         KeyEvent.KEYCODE_BUTTON_R2 -> AimButton(physicalRight = true, trigger = true)
                         else -> return@input false
                     }
-                    val tapSlot = aimButton.tapSlot(buttonTaps, leftHanded)
-                    if (tapSlot != null && tapContacts != null) {
-                        val x = if ((tapSlot == 1) xor leftHanded) 0.75f else 0.25f
-                        tapContacts.button(tapSlot, pressed, x)
+                    if (pressed) {
+                        val left = Prefs.trackpadAimLeftHanded(ctx)
+                        val slot = aimButton.tapSlot(Prefs.trackpadAimButtonTaps(ctx), left)
+                        if (slot != null && currentTapContacts != null) {
+                            heldTapSlots[code] = slot
+                            val x = if ((slot == 1) xor left) 0.75f else 0.25f
+                            currentTapContacts?.button(slot, true, x)
+                            return@input true
+                        }
+                        val right = aimButton.right(left)
+                        val source = if (aimButton.trigger) Prefs.trackpadAimTriggers(ctx) else Prefs.trackpadAimKeys(ctx)
+                        val mapping = source.forMode(tapMode)
+                        if (mapping == AimKeys.PASSTHROUGH) return@input false
+                        heldAimMappings[code] = right to mapping
+                        when (mapping) {
+                            AimKeys.KEYBOARD -> keyHolds.update(right, if (aimButton.trigger) AimKeyHolds.TRIGGER else AimKeyHolds.SHOULDER, true)
+                            AimKeys.MOUSE -> mouseHolds.update(right, if (aimButton.trigger) AimKeyHolds.TRIGGER else AimKeyHolds.SHOULDER, true)
+                            AimKeys.PASSTHROUGH -> Unit
+                        }
                         return@input true
                     }
-                    val right = aimButton.right(leftHanded)
+                    heldTapSlots.remove(code)?.let { slot ->
+                        val left = Prefs.trackpadAimLeftHanded(ctx)
+                        val x = if ((slot == 1) xor left) 0.75f else 0.25f
+                        currentTapContacts?.button(slot, false, x)
+                        return@input true
+                    }
+                    val (right, mapping) = heldAimMappings.remove(code) ?: return@input false
                     val source = if (aimButton.trigger) AimKeyHolds.TRIGGER else AimKeyHolds.SHOULDER
-                    when (if (aimButton.trigger) triggers else shoulders) {
-                        AimKeys.KEYBOARD -> keyHolds.update(right, source, pressed)
-                        AimKeys.MOUSE -> mouseHolds.update(right, source, pressed)
+                    when (mapping) {
+                        AimKeys.KEYBOARD -> keyHolds.update(right, source, false)
+                        AimKeys.MOUSE -> mouseHolds.update(right, source, false)
                         AimKeys.PASSTHROUGH -> return@input false
                     }
                     true
@@ -419,6 +491,15 @@ internal object TrackpadSession {
                     commands.cancel()
                     writerJob?.cancel()
                     gamepadInput = null
+                    currentAimView = null
+                    sessionDualAim = false
+                    sessionFullScreenAim = false
+                    liveConfigListener?.let(Prefs.prefs(ctx)::unregisterOnSharedPreferenceChangeListener)
+                    liveConfigListener = null
+                    aimCommandSend = null
+                    tapContactsFactory = null
+                    currentTapContacts = null
+                    activeTapTarget = null
                     runCatching { surface.close() }.onFailure { Log.w(TAG, "Could not close touch overlay", it) }
                     if (routesToTop) {
                         capturedTouches = if (absolute) lastAimDown?.let { (it - 50L)..(it + 50L) }

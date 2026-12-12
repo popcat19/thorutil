@@ -17,33 +17,47 @@ import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.pmd.PmdPrompts
 
 // Purpose: Draw the rotated aim foreground and route touches against it.
+internal data class TrackpadAimConfig(
+    val target: AbsoluteAimMap.Region,
+    val geometry: AimGeometry,
+    val tapMode: AimTapMode,
+    val leftHanded: Boolean,
+    val dualAim: Boolean,
+    val fullScreenAim: Boolean,
+    val playfieldAspect: Float,
+    val tapContacts: AimTapContacts?,
+)
+
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 internal class AbsoluteAimView(
     ctx: Context,
     private val targetWidth: Int,
     private val targetHeight: Int,
-    private val target: AbsoluteAimMap.Region,
-    private val geometry: AimGeometry,
-    private val tapMode: AimTapMode,
-    private val leftHanded: Boolean,
+    private var target: AbsoluteAimMap.Region,
+    private var geometry: AimGeometry,
+    private var tapMode: AimTapMode,
+    private var leftHanded: Boolean,
     gyroEnabled: Boolean,
-    private val dualAim: Boolean,
+    private var dualAim: Boolean,
+    private var fullScreenAim: Boolean,
+    private var playfieldAspect: Float,
     gyroRotation: Int,
     guideColor: Int,
     mirror: TrackpadMirror?,
     private val captureDensity: Int,
     private val exit: () -> Unit,
     private val onTouchDown: (Long) -> Unit,
-    private val tapContacts: AimTapContacts?,
+    private var tapContacts: AimTapContacts?,
     private val aim: (AimPhase, AbsoluteAimMap.Point) -> Unit,
 ) : FrameLayout(ctx) {
-    private val contact = AbsoluteAimContact(if (dualAim) 2 else 1)
+    private var contact = AbsoluteAimContact(if (dualAim) 2 else 1)
     private val exitGesture = TrackpadTap(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
     private val foreground = FrameLayout(ctx)
     private val aimPosition = AimPosition()
-    private var areas = geometry.bottomAreas(2, 2, tapMode, dualAim, leftHanded, target.width.toFloat() / target.height)
+    private var areas = geometry.bottomAreas(2, 2, tapMode, dualAim, leftHanded, playfieldAspect)
     private var aiming = false
     private var dotPosition: AbsoluteAimMap.Fraction? = null
+    private var pendingConfig: TrackpadAimConfig? = null
     private var lastPoint: AbsoluteAimMap.Point? = null
     private val gyro = if (gyroEnabled) AimGyro(ctx, gyroRotation, ::onGyro) else null
     private val preview = mirror?.let { capture ->
@@ -111,7 +125,7 @@ internal class AbsoluteAimView(
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
         if (width >= 2 && height > 0) {
-            areas = geometry.bottomAreas(width, height, tapMode, dualAim, leftHanded, target.width.toFloat() / target.height)
+            areas = currentAreas(width, height)
             val region = areas.first().region
             // At some angles the unrotated rectangle can extend beyond its parent's bounds.
             foreground.measure(
@@ -161,6 +175,34 @@ internal class AbsoluteAimView(
         }
     }
 
+    private fun currentAreas(width: Int, height: Int) = if (fullScreenAim && !dualAim) {
+        listOf(AbsoluteAimMap.AimArea(AbsoluteAimMap.Region(0, 0, width, height), AimRotation()))
+    } else geometry.bottomAreas(width, height, tapMode, dualAim, leftHanded, playfieldAspect)
+
+    fun refreshConfig(config: TrackpadAimConfig) {
+        if (!contact.empty || aiming) {
+            pendingConfig = config
+            return
+        }
+        applyConfig(config)
+    }
+
+    private fun applyConfig(config: TrackpadAimConfig) {
+        target = config.target
+        geometry = config.geometry
+        tapMode = config.tapMode
+        leftHanded = config.leftHanded
+        dualAim = config.dualAim
+        fullScreenAim = config.fullScreenAim
+        playfieldAspect = config.playfieldAspect
+        tapContacts = config.tapContacts
+        contact = AbsoluteAimContact(if (dualAim) 2 else 1)
+        areas = currentAreas(width.coerceAtLeast(2), height.coerceAtLeast(2))
+        pendingConfig = null
+        requestLayout()
+        invalidate()
+    }
+
     private fun updateAim(phase: AimPhase, position: AbsoluteAimMap.Fraction) {
         val point = target.point(position.x, position.y)
         val changed = point != lastPoint
@@ -202,13 +244,15 @@ internal class AbsoluteAimView(
         val x = event.getX(index)
         val y = event.getY(index)
         onTouchDown(event.eventTime)
-        val area = areaAt(x, y)
+        val area = if (fullScreenAim && !dualAim) 0 else areaAt(x, y)
         if (area >= 0) {
             follow(event)
             joinAim(event, id, area)
         } else {
-            contact.canEnter(id, area)
-            tapContacts?.press(id, x / width, y / height)
+            if (!(fullScreenAim && !dualAim)) {
+                contact.markTap(id)
+                tapContacts?.press(id, x / width, y / height)
+            }
         }
     }
 
@@ -243,7 +287,7 @@ internal class AbsoluteAimView(
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
             if (contact.owns(id)) continue
-            val area = areaAt(event.getX(i), event.getY(i))
+            val area = if (fullScreenAim && !dualAim) 0 else areaAt(event.getX(i), event.getY(i))
             if (contact.canEnter(id, area) && joinAim(event, id, area)) exitGesture.cancel()
         }
     }
@@ -253,10 +297,14 @@ internal class AbsoluteAimView(
         if (contact.owns(id)) {
             follow(event)
             contact.lift(id)
-            if (contact.empty) releaseAim()
-            else center(event)?.let(aimPosition::rebase)
-        } else contact.lift(id)
+            if (contact.empty) {
+                releaseAim()
+            } else center(event)?.let(aimPosition::rebase)
+        } else {
+            contact.lift(id)
+        }
         tapContacts?.lift(id)
+        pendingConfig?.takeIf { contact.empty }?.let(::applyConfig)
     }
 
     private fun releaseAim() {
@@ -271,6 +319,7 @@ internal class AbsoluteAimView(
         contact.cancel()
         tapContacts?.cancel()
         exitGesture.cancel()
+        pendingConfig?.let(::applyConfig)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

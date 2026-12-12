@@ -21,6 +21,24 @@ internal data class AimButton(val physicalRight: Boolean, val trigger: Boolean) 
         if (!enabled || right(leftHanded)) null else if (trigger) 1 else 0
 }
 
+internal class AimTapKeyAlternator(private val holds: AimKeyHolds) {
+    private val slots = BooleanArray(2)
+    private val assigned = BooleanArray(2)
+    private var nextRight = false
+
+    fun update(slot: Int, pressed: Boolean) {
+        if (slot !in slots.indices || slots[slot] == pressed) return
+        if (pressed) {
+            assigned[slot] = nextRight
+            nextRight = !nextRight
+        }
+        slots[slot] = pressed
+        holds.update(assigned[slot], source(slot), pressed)
+    }
+
+    private fun source(slot: Int) = if (slot == 0) AimKeyHolds.TAP_SLOT_LEFT else AimKeyHolds.TAP_SLOT_RIGHT
+}
+
 internal class AimKeyHolds(private val send: (right: Boolean, pressed: Boolean) -> Unit) {
     private val sources = IntArray(2)
 
@@ -37,5 +55,7 @@ internal class AimKeyHolds(private val send: (right: Boolean, pressed: Boolean) 
         const val SHOULDER = 2
         const val TRIGGER = 4
         const val GAMEPAD = 8
+        const val TAP_SLOT_LEFT = 16
+        const val TAP_SLOT_RIGHT = 32
     }
 }

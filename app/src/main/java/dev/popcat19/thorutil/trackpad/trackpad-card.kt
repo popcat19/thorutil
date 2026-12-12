@@ -59,6 +59,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     var leftHanded by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimLeftHanded(ctx)) }
     var buttonTaps by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimButtonTaps(ctx)) }
     var dualAim by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimDual(ctx)) }
+    var fullScreenAim by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimFullscreen(ctx)) }
     val hasGyro = remember(ctx) {
         ctx.getSystemService(SensorManager::class.java).getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
     }
@@ -150,11 +151,11 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
         }
 
         PmdDivider()
-        NumberSetting("Pointer sensitivity", sensitivity.toFloat(), 25f..300f, 5f, 0, "%", inlineRail = true) {
+        NumberSetting("Pointer sensitivity", sensitivity.toFloat(), 25f..300f, 5f, 0, "%", enabled = canStart, inlineRail = true) {
             sensitivity = it.roundToInt()
             Prefs.setTrackpadSensitivity(ctx, sensitivity)
         }
-        NumberSetting("Starting opacity", opacity.toFloat(), 0f..100f, 1f, 0, "%", inlineRail = true) {
+        NumberSetting("Starting opacity", opacity.toFloat(), 0f..100f, 1f, 0, "%", enabled = canStart, inlineRail = true) {
             val percent = it.roundToInt()
             if (percent != opacity) {
                 opacity = percent
@@ -163,26 +164,41 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
         }
         Text("At 0%, the invisible pad still receives touch. Passthrough hands the bottom screen back to apps and the pinned keyboard.", style = body)
 
-        if (canStart) {
+        run {
             PmdDivider()
             PmdCardHeader("Absolute aim")
-            PmdSegmentedRow(AimTapMode.entries.map { it.label }, tapMode.ordinal, onSelect = {
+            PmdSegmentedRow(AimTapMode.entries.map { it.label }, tapMode.ordinal, enabled = canStart, onSelect = {
                 tapMode = AimTapMode.entries[it]
                 Prefs.setTrackpadAimTapMode(ctx, tapMode)
             })
             Text(when (tapMode) {
-                AimTapMode.KEYBOARD -> "Tap anywhere outside the aim area. The first finger holds Z and the second holds X."
-                AimTapMode.TOUCHSCREEN -> "Tap anywhere outside the aim area to place up to two contacts in the touchscreen target."
+                AimTapMode.KEYBOARD -> "Tap outside the aim area to alternate Z and X. The first finger holds Z and the second holds X."
+                AimTapMode.TOUCHSCREEN -> "Tap outside the aim area to place up to two contacts in the touchscreen target."
                 AimTapMode.BUTTONS -> "Use a controller or keyboard to hit notes."
             }, style = body)
             Text("Tap the lower screen with four fingers to return to passthrough.", style = body)
             SwitchRow("Left-handed mode", leftHanded, subtitle = "Swap shoulder and trigger sides and mirror the aim layout.") {
                 leftHanded = it
                 Prefs.setTrackpadAimLeftHanded(ctx, it)
+                TrackpadSession.refreshAimConfig(ctx)
             }
-            SwitchRow("Dual aim", dualAim, subtitle = "Use a separate area for each thumb and blend their movement when both are down.") {
+            SwitchRow(
+                "Full-screen aim", fullScreenAim,
+                subtitle = if (active) "Restart Trackpad to change aim topology." else "Use the whole bottom screen for aim and disable tap-margin output.",
+                enabled = canStart && !dualAim,
+            ) {
+                fullScreenAim = it
+                Prefs.setTrackpadAimFullscreen(ctx, it)
+                TrackpadSession.refreshAimConfig(ctx)
+            }
+            SwitchRow(
+                "Dual aim", dualAim,
+                subtitle = if (active) "Restart Trackpad to change aim topology." else "Use a separate area for each thumb and blend their movement when both are down.",
+                enabled = canStart,
+            ) {
                 dualAim = it
                 Prefs.setTrackpadAimDual(ctx, it)
+                TrackpadSession.refreshAimConfig(ctx)
             }
             val rotationLabel = if (dualAim) "Primary aim rotation" else "Aim area rotation"
             NumberSetting(rotationLabel, layout.rotation.clockwiseDegrees.toFloat(), 0f..359f, 1f, 0, "°", inlineRail = true,
@@ -194,10 +210,11 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 "Gyro aim (experimental)", gyro,
                 subtitle = when {
                     !hasGyro -> "This device has no gyroscope."
+                    active -> "Restart Trackpad to change gyro aim."
                     tapMode == AimTapMode.TOUCHSCREEN -> "Tilt to refine aim during touch. After lifting, tilt moves only the cursor preview."
                     else -> "Tilt to adjust the cursor during or after aiming. A new aim touch resets the offset."
                 },
-                enabled = hasGyro,
+                enabled = hasGyro && canStart,
             ) {
                 gyro = it
                 Prefs.setTrackpadAimGyro(ctx, it)
@@ -218,14 +235,23 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             }
             val buttonsOnly = tapMode == AimTapMode.BUTTONS
             Text(if (dualAim) "Bottom-screen aim areas" else "Bottom-screen aim area", style = body)
+            val topDisplay = ctx.getSystemService(DisplayManager::class.java).getDisplay(AynActions.TOP)
+            val topBounds = topDisplay?.let {
+                ctx.createDisplayContext(it).getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+            }
+            val playfieldAspect = topBounds?.let {
+                layout.playfield.width.toFloat() * it.width() /
+                    (layout.playfield.height * it.height()).coerceAtLeast(1)
+            } ?: 1f
             AimRegionPreview(AynActions.BOTTOM, tapsBehind = true) { width, height ->
-                layout.bottomAreas(
-                    width, height, tapMode, dualAim, leftHanded,
-                    layout.playfield.width.toFloat() / layout.playfield.height,
-                ) to AbsoluteAimMap.Region(0, 0, width, height).takeUnless { buttonsOnly }
+                (if (fullScreenAim && !dualAim) {
+                    listOf(AbsoluteAimMap.AimArea(AbsoluteAimMap.Region(0, 0, width, height), AimRotation()))
+                } else layout.bottomAreas(width, height, tapMode, dualAim, leftHanded, playfieldAspect)) to
+                    AbsoluteAimMap.Region(0, 0, width, height).takeUnless { buttonsOnly || fullScreenAim && !dualAim }
             }
             AimRegionSettings(
-                if (dualAim) "Primary aim" else "Bottom aim", layout.bottom(tapMode), square = !buttonsOnly, onEditing = undo::editingChanged,
+                if (dualAim) "Primary aim" else "Bottom aim", layout.bottom(tapMode),
+                square = false, aspectRatioLocked = !buttonsOnly, onEditing = undo::editingChanged,
             ) { update ->
                 val updated = if (buttonsOnly) layout.copy(bottomButtons = update(layout.bottomButtons))
                 else layout.copy(bottomSquare = update(layout.bottomSquare))
@@ -245,7 +271,10 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                         editGeometry(layout.copy(secondRotation = AimRotation((360 - it.roundToInt()) % 360)).forHand(leftHanded))
                     }
                 }
-                AimRegionSettings("Second aim", layout.secondBottom(tapMode), square = !buttonsOnly, onEditing = undo::editingChanged) { update ->
+                AimRegionSettings(
+                    "Second aim", layout.secondBottom(tapMode), square = false,
+                    aspectRatioLocked = !buttonsOnly, onEditing = undo::editingChanged,
+                ) { update ->
                     val updated = if (buttonsOnly) layout.copy(secondButtons = update(layout.secondButtons))
                     else layout.copy(secondSquare = update(layout.secondSquare))
                     editGeometry(updated.forHand(leftHanded))
@@ -256,7 +285,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 val tap = layout.tapTarget.rectangle(width, height).takeIf { tapMode == AimTapMode.TOUCHSCREEN }
                 listOf(AbsoluteAimMap.AimArea(layout.playfield.rectangle(width, height), AimRotation())) to tap
             }
-            Text("Aim-pad shape follows the Playfield width-to-height ratio.", style = body)
+            Text(if (fullScreenAim && !dualAim) "Full-screen aim uses the whole bottom display." else "Aim-pad shape follows the Playfield width-to-height ratio.", style = body)
             AimRegionSettings("Playfield", layout.playfield, square = false, onEditing = undo::editingChanged) {
                 editGeometry(layout.copy(playfield = it(layout.playfield)).forHand(leftHanded))
             }
@@ -265,7 +294,11 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                     editGeometry(layout.copy(tapTarget = it(layout.tapTarget)).forHand(leftHanded))
                 }
             }
-            SwitchRow("Mirror top-screen playfield", mirror, subtitle = "Shows a live preview after Android screen capture consent.") {
+            SwitchRow(
+                "Mirror top-screen playfield", mirror,
+                subtitle = if (active) "Restart Trackpad to change screen capture." else "Shows a live preview after Android screen capture consent.",
+                enabled = canStart,
+            ) {
                 mirror = it
                 Prefs.setTrackpadAimMirror(ctx, it)
             }
@@ -300,6 +333,7 @@ private fun AimRegionSettings(
     label: String,
     value: AbsoluteAimMap.Placement,
     square: Boolean,
+    aspectRatioLocked: Boolean = false,
     onEditing: (String, Boolean) -> Unit,
     onChange: ((AbsoluteAimMap.Placement) -> AbsoluteAimMap.Placement) -> Unit,
 ) {
@@ -311,10 +345,10 @@ private fun AimRegionSettings(
             onChange { it.update(input.roundToInt()) }
         }
     }
-    field(if (square) "size" else "width", value.width, 5f..100f) {
+    field(if (square || aspectRatioLocked) "size" else "width", value.width, 5f..100f) {
         copy(width = it, height = if (square) it else height)
     }
-    if (!square) field("height", value.height, 5f..100f) { copy(height = it) }
+    if (!square && !aspectRatioLocked) field("height", value.height, 5f..100f) { copy(height = it) }
     field("horizontal position", value.x, 0f..100f) { copy(x = it) }
     field("vertical position", value.y, 0f..100f) { copy(y = it) }
 }

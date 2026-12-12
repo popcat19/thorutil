@@ -66,6 +66,7 @@ object Prefs {
     internal const val TRACKPAD_AIM_LEFT_HANDED = "trackpad_aim_left_handed"
     internal const val TRACKPAD_AIM_BUTTON_TAPS = "trackpad_aim_button_taps"
     internal const val TRACKPAD_AIM_DUAL = "trackpad_aim_dual"
+    internal const val TRACKPAD_AIM_FULLSCREEN = "trackpad_aim_fullscreen"
     internal const val TRACKPAD_AIM_KEYS = "trackpad_aim_keys"
     internal const val TRACKPAD_AIM_TRIGGERS = "trackpad_aim_triggers"
     internal const val TRACKPAD_AIM_TAP_MODE = "trackpad_aim_tap_mode"
@@ -295,6 +296,8 @@ object Prefs {
     internal fun trackpadAimButtonTaps(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_BUTTON_TAPS, false)
     internal fun setTrackpadAimButtonTaps(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_BUTTON_TAPS, value).apply()
     internal fun trackpadAimDual(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_DUAL, false)
+    internal fun trackpadAimFullscreen(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_FULLSCREEN, false)
+    internal fun setTrackpadAimFullscreen(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_FULLSCREEN, value).apply()
     internal fun setTrackpadAimDual(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_DUAL, value).apply()
     internal fun trackpadAimKeys(ctx: Context) = dev.popcat19.thorutil.trackpad.AimKeys.entries.firstOrNull {
         it.name == sp(ctx).getString(TRACKPAD_AIM_KEYS, null)

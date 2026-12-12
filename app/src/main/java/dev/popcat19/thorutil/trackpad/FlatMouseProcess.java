@@ -110,6 +110,11 @@ public final class FlatMouseProcess {
             mouse.key(KeyEvent.KEYCODE_Z, false);
             mouse.key(KeyEvent.KEYCODE_X, false);
             mouse.key(KeyEvent.KEYCODE_ENTER, false);
+            mouse.key(KeyEvent.KEYCODE_TAB, false);
+            mouse.key(KeyEvent.KEYCODE_DPAD_UP, false);
+            mouse.key(KeyEvent.KEYCODE_DPAD_DOWN, false);
+            mouse.key(KeyEvent.KEYCODE_DPAD_LEFT, false);
+            mouse.key(KeyEvent.KEYCODE_DPAD_RIGHT, false);
             mouse.button(MotionEvent.BUTTON_PRIMARY, false);
             mouse.button(MotionEvent.BUTTON_SECONDARY, false);
             mouse.button(MotionEvent.BUTTON_TERTIARY, false);
@@ -227,7 +232,10 @@ public final class FlatMouseProcess {
 
     private void key(int keyCode, boolean pressed) throws Exception {
         boolean navigation = keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_FORWARD;
-        if (!navigation && keyCode != KeyEvent.KEYCODE_Z && keyCode != KeyEvent.KEYCODE_X && keyCode != KeyEvent.KEYCODE_ENTER) return;
+        if (!navigation && keyCode != KeyEvent.KEYCODE_Z && keyCode != KeyEvent.KEYCODE_X &&
+                keyCode != KeyEvent.KEYCODE_ENTER && keyCode != KeyEvent.KEYCODE_TAB &&
+                keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN &&
+                keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) return;
         Long saved = keyDownTimes.get(keyCode);
         if (pressed == (saved != null)) return;
         long now = SystemClock.uptimeMillis();

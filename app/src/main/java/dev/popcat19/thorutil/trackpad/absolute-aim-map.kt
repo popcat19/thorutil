@@ -96,12 +96,14 @@ internal data class AimRotation(val degrees: Int = 0) {
 internal class AbsoluteAimContact(private val capacity: Int = 1) {
     private val ids = IntArray(capacity) { -1 }
     private val outside = mutableSetOf<Int>()
-    val empty get() = ids.all { it == -1 }
+    private val taps = mutableSetOf<Int>()
+    val empty get() = ids.all { it == -1 } && taps.isEmpty()
 
     fun start(id: Int, area: Int = 0): Boolean {
-        if (ids[area] != -1 || owns(id)) return false
+        if (area !in ids.indices || ids[area] != -1 || owns(id)) return false
         ids[area] = id
         outside.remove(id)
+        taps.remove(id)
         return true
     }
 
@@ -122,16 +124,22 @@ internal class AbsoluteAimContact(private val capacity: Int = 1) {
         return if (count == 0) null else AbsoluteAimMap.Fraction(x / count, y / count)
     }
 
+    fun markTap(id: Int) {
+        taps.add(id)
+        outside.remove(id)
+    }
+
     fun canEnter(id: Int, area: Int): Boolean {
         if (area < 0) {
             outside.add(id)
             return false
         }
-        return ids[area] == -1 && id in outside
+        return area in ids.indices && id !in taps && ids[area] == -1 && id in outside
     }
 
     fun lift(id: Int) {
         outside.remove(id)
+        taps.remove(id)
         val area = ids.indexOf(id)
         if (area >= 0) ids[area] = -1
     }
@@ -139,5 +147,6 @@ internal class AbsoluteAimContact(private val capacity: Int = 1) {
     fun cancel() {
         ids.fill(-1)
         outside.clear()
+        taps.clear()
     }
 }

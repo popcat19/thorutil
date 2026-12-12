@@ -166,6 +166,34 @@ class AbsoluteAimMapTest {
     }
 
     @Test
+    fun tapContactCannotBecomeAimAfterCrossingAnAimArea() {
+        val contact = AbsoluteAimContact()
+        contact.markTap(12)
+        assertFalse(contact.canEnter(12, -1))
+        assertFalse(contact.canEnter(12, 0))
+        contact.lift(12)
+        assertFalse(contact.canEnter(12, 0))
+        assertTrue(contact.start(12, 0))
+    }
+
+    @Test
+    fun keyboardTapSlotsAlternateZAndXAcrossSuccessivePresses() {
+        val events = mutableListOf<Pair<Boolean, Boolean>>()
+        val holds = AimKeyHolds { right, pressed -> events.add(right to pressed) }
+        val alternator = AimTapKeyAlternator(holds)
+        alternator.update(0, true)
+        alternator.update(1, true)
+        alternator.update(1, false)
+        alternator.update(0, false)
+        alternator.update(1, true)
+        alternator.update(1, false)
+        assertEquals(
+            listOf(false to true, true to true, true to false, false to false, false to true, false to false),
+            events,
+        )
+    }
+
+    @Test
     fun fingerAndShoulderKeepTheSharedTapHeldUntilBothRelease() {
         val events = mutableListOf<Pair<Int, Boolean>>()
         val taps = AimTapContacts { slot, pressed, _, _ -> events.add(slot to pressed) }
