@@ -1,14 +1,14 @@
 package dev.popcat19.thorutil.trackpad
 
-import android.view.KeyEvent
+import dev.popcat19.thorutil.MouseBinding
 import kotlin.math.abs
 
-internal enum class TrackpadButton(val command: String, private val gamepadKey: Int? = null) {
-    PRIMARY("click", KeyEvent.KEYCODE_BUTTON_A),
-    SECONDARY("right", KeyEvent.KEYCODE_BUTTON_X),
-    TERTIARY("middle", KeyEvent.KEYCODE_BUTTON_THUMBR),
-    BACK("back", KeyEvent.KEYCODE_BUTTON_B),
-    FORWARD("forward", KeyEvent.KEYCODE_BUTTON_Y),
+internal enum class TrackpadButton(val command: String, private val binding: MouseBinding? = null) {
+    PRIMARY("click", MouseBinding.LEFT),
+    SECONDARY("right", MouseBinding.RIGHT),
+    TERTIARY("middle", MouseBinding.MIDDLE),
+    BACK("back", MouseBinding.BACK),
+    FORWARD("forward", MouseBinding.FORWARD),
     EXIT("exit");
 
     fun holdCommand(pressed: Boolean): String {
@@ -17,7 +17,7 @@ internal enum class TrackpadButton(val command: String, private val gamepadKey: 
     }
 
     companion object {
-        fun fromGamepad(key: Int): TrackpadButton? = entries.firstOrNull { it.gamepadKey == key }
+        fun fromBinding(binding: MouseBinding): TrackpadButton? = entries.firstOrNull { it.binding == binding }
     }
 }
 

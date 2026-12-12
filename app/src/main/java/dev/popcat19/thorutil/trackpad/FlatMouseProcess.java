@@ -109,6 +109,7 @@ public final class FlatMouseProcess {
             if (!mouse.touchSlots.isEmpty()) mouse.sendTouch(MotionEvent.ACTION_CANCEL);
             mouse.key(KeyEvent.KEYCODE_Z, false);
             mouse.key(KeyEvent.KEYCODE_X, false);
+            mouse.key(KeyEvent.KEYCODE_ENTER, false);
             mouse.button(MotionEvent.BUTTON_PRIMARY, false);
             mouse.button(MotionEvent.BUTTON_SECONDARY, false);
             mouse.button(MotionEvent.BUTTON_TERTIARY, false);
@@ -226,7 +227,7 @@ public final class FlatMouseProcess {
 
     private void key(int keyCode, boolean pressed) throws Exception {
         boolean navigation = keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_FORWARD;
-        if (!navigation && keyCode != KeyEvent.KEYCODE_Z && keyCode != KeyEvent.KEYCODE_X) return;
+        if (!navigation && keyCode != KeyEvent.KEYCODE_Z && keyCode != KeyEvent.KEYCODE_X && keyCode != KeyEvent.KEYCODE_ENTER) return;
         Long saved = keyDownTimes.get(keyCode);
         if (pressed == (saved != null)) return;
         long now = SystemClock.uptimeMillis();

@@ -176,6 +176,22 @@ class AbsoluteAimMapTest {
     }
 
     @Test
+    fun outsideFingerCanSlideInWhenAimIsFree() {
+        val contact = AbsoluteAimContact()
+        assertFalse(contact.canEnter(8, inside = false))
+        assertTrue(contact.canEnter(8, inside = true))
+        contact.start(8)
+        assertFalse(contact.canEnter(11, inside = false))
+        assertFalse(contact.canEnter(11, inside = true))
+        contact.lift(8)
+        assertFalse(contact.canEnter(12, inside = true))
+        assertTrue(contact.canEnter(11, inside = true))
+        assertFalse(contact.canEnter(13, inside = false))
+        contact.lift(13)
+        assertFalse(contact.canEnter(13, inside = true))
+    }
+
+    @Test
     fun secondaryFingersDoNotTakeOverWhenTheAimFingerLifts() {
         val contact = AbsoluteAimContact()
         contact.start(8)

@@ -50,6 +50,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     val body = MaterialTheme.typography.bodySmall
     var shortcut by remember(ctx, epoch) { mutableStateOf(Prefs.aynTrackpadShortcut(ctx)) }
     var mouseButtons by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseButtons(ctx)) }
+    var mouseSticks by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseSticks(ctx)) }
     var opacity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadAltOpacity(ctx)) }
     var sensitivity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadSensitivity(ctx)) }
     var mirror by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimMirror(ctx)) }
@@ -105,11 +106,20 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
         SwitchRow(
             title = "Inherit Mouse Emu buttons",
             subtitle = "A/X/R3 click, B goes Back, and Y goes Forward. Requires accessibility. Applies when starting a mouse-based Trackpad session.",
-            checked = mouseButtons,
-            enabled = canStart,
+            checked = mouseButtons || mouseSticks,
+            enabled = canStart && !mouseSticks,
         ) {
             mouseButtons = it
             Prefs.setTrackpadMouseButtons(ctx, it)
+        }
+        SwitchRow(
+            title = "Full Mouse Emu controls",
+            subtitle = "Use the left stick to move, the right stick to scroll, and the inherited mouse buttons. For mouse-based Trackpad modes with accessibility enabled and Mouse Emu off.",
+            checked = mouseSticks,
+            enabled = canStart,
+        ) {
+            mouseSticks = it
+            Prefs.setTrackpadMouseSticks(ctx, it)
         }
 
         if (canStart) {

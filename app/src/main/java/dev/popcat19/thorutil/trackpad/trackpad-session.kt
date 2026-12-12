@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.popcat19.thorutil.Daemon
+import dev.popcat19.thorutil.MouseBinding
 import dev.popcat19.thorutil.MouseTrackpadConflict
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
@@ -46,6 +47,8 @@ internal object TrackpadSession {
     private var currentMirror: TrackpadMirror? = null
     private var gamepadInput: ((Int, Boolean) -> Boolean)? = null
     private var absoluteMode = false
+    private var relativeFlat: Boolean? = null
+    private var switchingMode = false
     private var captureStart = 0L
     private var lastAimDown: Long? = null
     @Volatile private var capturedTouches: LongRange? = null
@@ -64,7 +67,7 @@ internal object TrackpadSession {
     fun toggleFromShortcut(context: Context, absolute: Boolean = false) {
         val ctx = context.applicationContext
         scope.launch {
-            if (starting) return@launch
+            if (starting || switchingMode) return@launch
             if (active) {
                 val switchMode = absolute && !absoluteMode
                 val previous = job
@@ -100,6 +103,25 @@ internal object TrackpadSession {
 
     fun gamepadKey(code: Int, pressed: Boolean): Boolean = gamepadInput?.invoke(code, pressed) == true
 
+    private fun switchAimMode(ctx: Context) {
+        if (!active || switchingMode) return
+        val previous = job ?: return
+        val nextAbsolute = !absoluteMode
+        switchingMode = true
+        scope.launch {
+            try {
+                previous.cancel()
+                previous.join()
+                val palette = PmdColor.resolve(ctx)
+                if (nextAbsolute && Prefs.trackpadAimMirror(ctx)) requestTrackpadMirror(ctx)
+                else start(ctx, palette, flat = nextAbsolute || (relativeFlat ?: (Feedback.a11y != null)),
+                    absolute = nextAbsolute, fromShortcut = true)
+            } finally {
+                switchingMode = false
+            }
+        }
+    }
+
     private fun start(
         context: Context,
         palette: PmdPalette,
@@ -130,8 +152,11 @@ internal object TrackpadSession {
         starting = true
         currentMirror = mirror
         absoluteMode = absolute
+        if (!absolute) relativeFlat = flat
         job = scope.launch(start = CoroutineStart.LAZY) {
             var process: Process? = null
+            var stickProcess: Process? = null
+            var stickReader: Job? = null
             var cursor: FlatTrackpadCursor? = null
             var monitor: Job? = null
             var writerJob: Job? = null
@@ -140,8 +165,13 @@ internal object TrackpadSession {
             try {
                 val tapMode = Prefs.trackpadAimTapMode(ctx)
                 val mouseOutput = !absolute || tapMode != AimTapMode.TOUCHSCREEN
-                val sharedMouse = Prefs.mouseWithTrackpad(ctx) && mouseOutput
-                val inheritButtons = mouseOutput && Prefs.trackpadMouseButtons(ctx)
+                val fullControls = mouseOutput && Prefs.trackpadMouseSticks(ctx)
+                val sharedMouse = Prefs.mouseWithTrackpad(ctx) && mouseOutput && !fullControls
+                val inheritButtons = mouseOutput && (fullControls || Prefs.trackpadMouseButtons(ctx))
+                if (fullControls && Feedback.a11y == null) {
+                    failStartup("Enable ThorUtil accessibility to use full Mouse Emu controls.")
+                    return@launch
+                }
                 val status = withContext(Dispatchers.IO) { startupError(ctx, sharedMouse) }
                 if (status != null) {
                     failStartup(status)
@@ -169,6 +199,26 @@ internal object TrackpadSession {
                     return@launch
                 }
                 val proc = checkNotNull(process)
+                val top = ctx.getSystemService(DisplayManager::class.java).getDisplay(AynActions.TOP)
+                val stickRotation = top?.rotation
+                if (fullControls) {
+                    if (stickRotation == null || top.state != Display.STATE_ON) {
+                        failStartup("The top display is unavailable.")
+                        return@launch
+                    }
+                    val readySticks = withContext(Dispatchers.IO) {
+                        val helper = ProcessBuilder(
+                            "su", "-c", "exec '${Daemon.binary(ctx)}' -J $stickRotation " +
+                                "-d ${Prefs.deadzone(ctx)} -p ${Prefs.pointerSpeed(ctx)} -s ${Prefs.scrollSpeed(ctx)}",
+                        ).redirectErrorStream(true).start()
+                        stickProcess = helper
+                        withTimeoutOrNull(4000L) { awaitReady(helper, helper.inputStream) } == true
+                    }
+                    if (!readySticks) {
+                        failStartup("Could not acquire the controller for full Mouse Emu controls.")
+                        return@launch
+                    }
+                }
                 val aimDisplay = if (absolute) checkNotNull(flatCursor).snapshot() else null
                 val geometry = aimDisplay?.let { Prefs.trackpadAimGeometry(ctx) }
                 val playfield = aimDisplay?.let { checkNotNull(geometry).playfield.square(it.width, it.height) }
@@ -186,6 +236,9 @@ internal object TrackpadSession {
                 fun sendClick(button: TrackpadButton) {
                     if (button == TrackpadButton.EXIT) stop()
                     else if (commands.trySend(flatCursor?.click(button) ?: button.command).isFailure) stop()
+                }
+                fun sendMove(dx: Int, dy: Int) {
+                    commands.trySend(flatCursor?.move(dx, dy) ?: "move $dx $dy")
                 }
                 fun sendScroll(horizontal: Float, vertical: Float) {
                     commands.trySend(flatCursor?.scroll(horizontal, vertical) ?: "scroll ${horizontal.toInt()} ${vertical.toInt()}")
@@ -207,6 +260,7 @@ internal object TrackpadSession {
                     }
                 }
                 val gyroEnabled = absolute && Prefs.trackpadAimGyro(ctx)
+                var aimView: AbsoluteAimView? = null
                 val shown = surface.show(palette, absolute) { wc ->
                     if (playfield != null) {
                         checkNotNull(flatCursor).aimSurface(
@@ -214,10 +268,9 @@ internal object TrackpadSession {
                             ::stop, { lastAimDown = it }, tapContacts,
                         ) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
-                        }
-                    } else TrackpadTouchView(wc, move = { dx, dy ->
-                        commands.trySend(flatCursor?.move(dx, dy) ?: "move $dx $dy")
-                    }, click = ::sendClick, wholeScrollSteps = flatCursor == null, scroll = ::sendScroll, hold = { pressed ->
+                        }.also { aimView = it }
+                    } else TrackpadTouchView(wc, move = ::sendMove,
+                        click = ::sendClick, wholeScrollSteps = flatCursor == null, scroll = ::sendScroll, hold = { pressed ->
                         mouseHolds.update(false, AimKeyHolds.TAP, pressed)
                     })
                 }
@@ -231,7 +284,21 @@ internal object TrackpadSession {
                 val shoulders = if (absolute) Prefs.trackpadAimKeys(ctx).forMode(tapMode) else AimKeys.PASSTHROUGH
                 val triggers = if (absolute) Prefs.trackpadAimTriggers(ctx).forMode(tapMode) else AimKeys.PASSTHROUGH
                 gamepadInput = input@{ code, pressed ->
-                    val button = if (inheritButtons) TrackpadButton.fromGamepad(code) else null
+                    val binding = MouseBinding.fromKey(code)
+                    if (binding == MouseBinding.SWITCH) {
+                        if (pressed) switchAimMode(ctx)
+                        return@input true
+                    }
+                    if (fullControls && binding == MouseBinding.MIDDLE) {
+                        if (flatCursor != null) {
+                            val phase = if (pressed) "down" else "up"
+                            if (commands.trySend("key-$phase ${KeyEvent.KEYCODE_ENTER}").isFailure) stop()
+                        } else if (pressed) {
+                            launch(Dispatchers.IO) { Priv.shRoot("input -d ${AynActions.TOP} keyevent KEYCODE_ENTER") }
+                        }
+                        return@input true
+                    }
+                    val button = binding?.takeIf { inheritButtons }?.let(TrackpadButton::fromBinding)
                     if (button != null) {
                         when (button) {
                             TrackpadButton.PRIMARY -> mouseHolds.update(false, AimKeyHolds.GAMEPAD, pressed)
@@ -261,9 +328,41 @@ internal object TrackpadSession {
                 active = true
                 starting = false
                 monitor = launch {
-                    while (proc.isAlive && (flatCursor == null || flatCursor.current())) delay(250L)
-                    error = if (proc.isAlive) "Top display changed. Restart Trackpad." else "Trackpad disconnected."
+                    while (proc.isAlive && (flatCursor == null || flatCursor.current()) &&
+                        (!fullControls || Feedback.a11y != null && top.isValid && top.state == Display.STATE_ON && top.rotation == stickRotation)
+                    ) delay(250L)
+                    error = when {
+                        !proc.isAlive -> "Trackpad disconnected."
+                        fullControls && Feedback.a11y == null -> "Accessibility disconnected. Restart Trackpad."
+                        else -> "Top display changed. Restart Trackpad."
+                    }
                     stop()
+                }
+                stickProcess?.let { helper ->
+                    stickReader = launch(Dispatchers.IO) {
+                        try {
+                            helper.inputStream.bufferedReader().useLines { lines ->
+                                for (line in lines) {
+                                    val motion = line.split(' ').mapNotNull(String::toIntOrNull)
+                                    if (motion.size != 4) continue
+                                    val (dx, dy, horizontal, vertical) = motion
+                                    withContext(Dispatchers.Main) {
+                                        if ((dx != 0 || dy != 0) && aimView?.moveWithStick(dx, dy) != true) {
+                                            sendMove(dx, dy)
+                                            if (aimView != null) aimView?.syncCursor(checkNotNull(flatCursor).snapshot().point)
+                                        }
+                                        if (horizontal != 0 || vertical != 0) sendScroll(horizontal.toFloat(), vertical.toFloat())
+                                    }
+                                }
+                            }
+                        } catch (e: IOException) {
+                            Log.w(TAG, "Trackpad controller input disconnected", e)
+                        }
+                        withContext(Dispatchers.Main) {
+                            error = "Trackpad controller input disconnected."
+                            stop()
+                        }
+                    }
                 }
                 writerJob = launch(Dispatchers.IO) {
                     try {
@@ -288,6 +387,7 @@ internal object TrackpadSession {
             } finally {
                 try {
                     monitor?.cancel()
+                    stickReader?.cancel()
                     commands.cancel()
                     writerJob?.cancel()
                     gamepadInput = null
@@ -302,6 +402,11 @@ internal object TrackpadSession {
                     currentMirror = null
                     mirror?.close()
                     withContext(NonCancellable + Dispatchers.IO) {
+                        stickProcess?.let { helper ->
+                            runCatching { helper.outputStream.close() }
+                            if (!helper.waitFor(750L, TimeUnit.MILLISECONDS)) helper.destroyForcibly()
+                        }
+                        stickReader?.join()
                         writerJob?.join()
                         process?.let { proc ->
                             runCatching { proc.outputStream.close() }

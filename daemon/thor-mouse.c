@@ -363,19 +363,27 @@ static void destroy(int *fd) {
     *fd = -1;
 }
 
-static int mouse_btn_index(int code) {
+enum mouse_action {
+#define MOUSE_BINDING(linux_key, android_key, action, button, face) MOUSE_##action,
+#include "mouse-bindings.def"
+#undef MOUSE_BINDING
+};
+
+static int mouse_binding(int code) {
     switch (code) {
-    // BTN_NORTH/BTN_WEST are X/Y on this pad (keylayout 0x133/0x134).
-    case BTN_SOUTH: return pass_face_buttons ? -1 : 0;  // A -> left
-    case BTN_NORTH: return pass_face_buttons ? -1 : 1;  // X -> right
-    case BTN_THUMBR: return 2;                          // R3 -> middle
-    case BTN_EAST: return pass_face_buttons ? -1 : 3;   // B -> back
-    case BTN_WEST: return pass_face_buttons ? -1 : 4;   // Y -> forward
+#define MOUSE_BINDING(linux_key, android_key, action, button, face) \
+    case linux_key: return pass_face_buttons && face ? -1 : MOUSE_##action;
+#include "mouse-bindings.def"
+#undef MOUSE_BINDING
     default: return -1;
     }
 }
 
-static const int mouse_btns[5] = {BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA};
+static const int mouse_btns[] = {
+#define MOUSE_BINDING(linux_key, android_key, action, button, face) [MOUSE_##action] = button,
+#include "mouse-bindings.def"
+#undef MOUSE_BINDING
+};
 // Clockwise order so adding (5 - rot) % 4 rotates D-pad keys to match display orientation.
 static const int dpad_btns[4] = {BTN_DPAD_UP, BTN_DPAD_RIGHT, BTN_DPAD_DOWN, BTN_DPAD_LEFT};
 
@@ -438,7 +446,9 @@ static void reap(struct bridge *b) {
 static int shared_lock(const char *path, int flags) {
     int fd = open(path, O_RDONLY | O_CREAT | flags, 0666);
     if (fd >= 0 && flock(fd, LOCK_SH | LOCK_NB) != 0) {
+        int error = errno;
         close(fd);
+        errno = error;
         return -1;
     }
     return fd;
@@ -551,24 +561,123 @@ static int take(double *acc) {
     return v;
 }
 
-static void tick(struct bridge *b, double dt) {
+struct stick_motion { int dx, dy, wheel, horizontal; };
+
+static struct stick_motion stick_motion(struct bridge *b, double dt) {
     double px, py, sx, sy;
     int rot = b->rotation[b->bottom];
     stick(b->ax[ABS_X], b->ax[ABS_Y], rot, &px, &py);
     stick(b->ax[ABS_Z], b->ax[ABS_RZ], rot, &sx, &sy);
-    if (!px && !py && !sx && !sy) { b->acc_x = b->acc_y = b->acc_w = b->acc_h = 0; return; }
-    mouse_activity(b);
+    if (!px && !py && !sx && !sy) {
+        b->acc_x = b->acc_y = b->acc_w = b->acc_h = 0;
+        return (struct stick_motion){0};
+    }
     b->acc_x += px * pointer_speed * dt;
     b->acc_y += py * pointer_speed * dt;
     b->acc_w += -sy * scroll_speed * dt;
     b->acc_h += sx * scroll_speed * dt;
-    int dx = take(&b->acc_x), dy = take(&b->acc_y), dw = take(&b->acc_w), dh = take(&b->acc_h);
-    if (!dx && !dy && !dw && !dh) return;
-    if (dx) emit(b->mouse, EV_REL, REL_X, dx);
-    if (dy) emit(b->mouse, EV_REL, REL_Y, dy);
-    if (dw) emit(b->mouse, EV_REL, REL_WHEEL, dw);
-    if (dh) emit(b->mouse, EV_REL, REL_HWHEEL, dh);
+    return (struct stick_motion){take(&b->acc_x), take(&b->acc_y), take(&b->acc_w), take(&b->acc_h)};
+}
+
+static void tick(struct bridge *b, double dt) {
+    struct stick_motion m = stick_motion(b, dt);
+    if (sticks_active(b)) mouse_activity(b);
+    if (!m.dx && !m.dy && !m.wheel && !m.horizontal) return;
+    if (m.dx) emit(b->mouse, EV_REL, REL_X, m.dx);
+    if (m.dy) emit(b->mouse, EV_REL, REL_Y, m.dy);
+    if (m.wheel) emit(b->mouse, EV_REL, REL_WHEEL, m.wheel);
+    if (m.horizontal) emit(b->mouse, EV_REL, REL_HWHEEL, m.horizontal);
     emit(b->mouse, EV_SYN, SYN_REPORT, 0);
+}
+
+static void sync_trackpad_pad(struct bridge *b) {
+    unsigned long keys[NBITS(KEY_CNT)] = {0}, down[NBITS(KEY_CNT)] = {0};
+    if (ioctl(b->pad, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 &&
+        ioctl(b->pad, EVIOCGKEY(sizeof(down)), down) >= 0) {
+        for (int key = 0; key < KEY_CNT; key++) {
+            if (TEST_BIT(key, keys)) emit(b->pass, EV_KEY, key, TEST_BIT(key, down));
+        }
+    }
+    for (int code = 0; code < ABS_CNT; code++) {
+        struct input_absinfo axis;
+        if (ioctl(b->pad, EVIOCGABS(code), &axis) < 0) continue;
+        if (consumed_abs(code)) b->ax[code] = axis.value;
+        else emit(b->pass, EV_ABS, code, axis.value);
+    }
+    emit(b->pass, EV_SYN, SYN_REPORT, 0);
+}
+
+static int trackpad_sticks(int rotation) {
+    struct bridge b = {.pad = -1, .pass = -1, .rotation = {rotation, rotation}};
+    int ready = 0, dropped = 0;
+    long last_tick = now_ms();
+    while (1) {
+        if (b.pad < 0) {
+            b.pad = find_dev(PAD_NAME, 0);
+            if (b.pad >= 0) {
+                b.pass = make_pass(b.pad);
+                if (b.pass < 0 || ioctl(b.pad, EVIOCGRAB, 1) < 0) {
+                    destroy(&b.pass);
+                    close(b.pad);
+                    b.pad = -1;
+                } else {
+                    sync_trackpad_pad(&b);
+                    dropped = 0;
+                }
+            }
+            if (!ready && b.pad >= 0) {
+                puts("ready");
+                fflush(stdout);
+                int flags = fcntl(STDOUT_FILENO, F_GETFL);
+                if (flags >= 0) fcntl(STDOUT_FILENO, F_SETFL, flags | O_NONBLOCK);
+                ready = 1;
+            }
+        }
+        struct pollfd fds[] = {{.fd = STDIN_FILENO, .events = POLLIN}, {.fd = b.pad, .events = POLLIN}};
+        int timeout = b.pad < 0 ? 250 : sticks_active(&b) ? TICK_MS : -1;
+        int result = poll(fds, 2, timeout);
+        if (fds[0].revents || (result < 0 && errno != EINTR)) break;
+        if (result < 0) continue;
+        int lost = fds[1].revents & (POLLERR | POLLHUP | POLLNVAL);
+        if (!lost && (fds[1].revents & POLLIN)) {
+            struct input_event events[32];
+            ssize_t n;
+            while ((n = read(b.pad, events, sizeof(events))) > 0) {
+                for (ssize_t i = 0; i < n / (ssize_t)sizeof(*events); i++) {
+                    struct input_event *ev = &events[i];
+                    if (ev->type == EV_SYN && ev->code == SYN_DROPPED) {
+                        dropped = 1;
+                        memset(b.ax, 0, sizeof(b.ax));
+                    } else if (dropped) {
+                        if (ev->type == EV_SYN && ev->code == SYN_REPORT) {
+                            dropped = 0;
+                            sync_trackpad_pad(&b);
+                        }
+                    } else if (ev->type == EV_ABS && consumed_abs(ev->code)) b.ax[ev->code] = ev->value;
+                    else emit(b.pass, ev->type, ev->code, ev->value);
+                }
+            }
+            lost = n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR);
+        }
+        if (lost) {
+            close(b.pad);
+            b.pad = -1;
+            destroy(&b.pass);
+            memset(b.ax, 0, sizeof(b.ax));
+        }
+        long now = now_ms();
+        long elapsed = now - last_tick;
+        last_tick = now;
+        struct stick_motion m = stick_motion(&b, (elapsed > 100 ? TICK_MS : elapsed) / 1000.0);
+        if (m.dx || m.dy || m.wheel || m.horizontal) {
+            char line[64];
+            int count = snprintf(line, sizeof(line), "%d %d %d %d\n", m.dx, m.dy, m.horizontal, m.wheel);
+            if (write(STDOUT_FILENO, line, count) < 0 && errno != EAGAIN && errno != EINTR) break;
+        }
+    }
+    if (b.pad >= 0) close(b.pad);
+    destroy(&b.pass);
+    return 0;
 }
 
 static void handle(struct bridge *b, const struct input_event *ev) {
@@ -585,15 +694,22 @@ static void handle(struct bridge *b, const struct input_event *ev) {
     if (ev->type == EV_KEY && ev->code < KEY_CNT) {
         // Pad Back is a modifier in the app; route L1/R1 while held for Back+L1/R1.
         if (ev->code == KEY_BACK && ev->value != 2) b->back_held = ev->value;
-        if (ev->value == 1)
+        if (ev->value == 1) {
             b->routed[ev->code] = b->ayn || (b->back_held && (ev->code == BTN_TL || ev->code == BTN_TR));
+            if (mouse_binding(ev->code) == MOUSE_SWITCH && !b->routed[ev->code]) {
+                int guard = shared_lock(trackpad_lock_path, O_CLOEXEC);
+                if (guard >= 0) close(guard);
+                else if (errno == EWOULDBLOCK) b->routed[ev->code] = 1;
+            }
+        }
         if (b->routed[ev->code]) {
             if (ev->value == 0) b->routed[ev->code] = 0;
             emit(b->pass, EV_KEY, ev->code, ev->value);
             return;
         }
     }
-    if (ev->type == EV_KEY && ev->code == BTN_THUMBL) {
+    int binding = ev->type == EV_KEY ? mouse_binding(ev->code) : -1;
+    if (binding == MOUSE_SWITCH) {
         if (ev->value == 1) {
             mouse_activity(b);
             int previous = b->bottom;
@@ -603,7 +719,7 @@ static void handle(struct bridge *b, const struct input_event *ev) {
         return;
     }
     if (ev->type == EV_KEY) {
-        int i = mouse_btn_index(ev->code);
+        int i = binding;
         if (i >= 0) {
             if (ev->value == 2) return;
             mouse_activity(b);
@@ -742,7 +858,7 @@ static int read_focus_lock(void) {
 static void usage(const char *argv0) {
     fprintf(stderr,
             "usage: %s [-a] [-b] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer px/s] [-s scroll detents/s] [-f state file]\n"
-            "       %s -k | -P\n"
+            "       %s -k | -P | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
             "  -a  start in mouse mode\n"
             "  -b  pass A/B/X/Y to apps in mouse mode\n"
             "  -r  rotate D-pad to match display orientation in mouse mode\n"
@@ -750,6 +866,7 @@ static void usage(const char *argv0) {
             "  -i  hide cursor after N idle seconds in mouse mode (0 = off)\n"
             "  -k  send one AYN key tap and exit\n"
             "  -P  read trackpad movement and clicks from stdin without grabbing the pad\n"
+            "  -J  send controller stick movement to Trackpad and forward other controller input\n"
             "  L3 in mouse mode moves the pointer between top and bottom screens\n"
             "  SIGUSR1 toggles mouse mode; double-press Select also toggles\n"
             "  SIGUSR2 re-reads the suspend file (exists = suspended), the cmd file (top|bottom focus), and the rotation file\n",
@@ -757,11 +874,15 @@ static void usage(const char *argv0) {
 }
 
 int main(int argc, char **argv) {
-    int start_active = 0, opt;
-    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkP")) != -1) {
+    int start_active = 0, stick_rotation = -1, opt;
+    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkPJ:")) != -1) {
         switch (opt) {
         case 'k': return ayn_tap();
         case 'P': return trackpad_stream();
+        case 'J':
+            if (strlen(optarg) != 1 || *optarg < '0' || *optarg > '3') { usage(argv[0]); return 2; }
+            stick_rotation = *optarg - '0';
+            break;
         case 'a': start_active = 1; break;
         case 'b': pass_face_buttons = 1; break;
         case 'r': rotate_dpad = 1; break;
@@ -775,6 +896,14 @@ int main(int argc, char **argv) {
         }
     }
     if (deadzone < 0 || deadzone > 0.9 || idle_hide_ms < 0) { usage(argv[0]); return 2; }
+    if (stick_rotation >= 0) {
+        if (!isfinite(deadzone) || !isfinite(pointer_speed) || !isfinite(scroll_speed) ||
+            pointer_speed < 0 || pointer_speed > 4000 || scroll_speed < 0 || scroll_speed > 60) {
+            usage(argv[0]);
+            return 2;
+        }
+        return trackpad_sticks(stick_rotation);
+    }
 
     umask(0);
     // Single instance: boot start and the app can both try to launch this.

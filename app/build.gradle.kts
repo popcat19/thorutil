@@ -90,12 +90,46 @@ fun daemonTask(name: String, src: String, lib: String) = tasks.register<Exec>(na
     )
 }
 
-val buildDaemon = daemonTask("buildDaemon", "thor-mouse.c", "libthormouse.so")
+val mouseBindings = rootProject.file("daemon/mouse-bindings.def")
+val generatedMouseBindings = layout.buildDirectory.dir("generated/mouse_bindings")
+val generateMouseBindings = tasks.register("generateMouseBindings") {
+    inputs.file(mouseBindings)
+    outputs.dir(generatedMouseBindings)
+    doLast {
+        val bindings = mouseBindings.readLines().filter { it.startsWith("MOUSE_BINDING(") }.map { line ->
+            val fields = line.removePrefix("MOUSE_BINDING(").removeSuffix(")").split(",").map(String::trim)
+            require(fields.size == 5) { "Invalid mouse binding: $line" }
+            "    ${fields[2]}(KeyEvent.KEYCODE_${fields[1]})"
+        }
+        require(bindings.isNotEmpty())
+        generatedMouseBindings.get().file("dev/popcat19/thorutil/MouseBinding.kt").asFile.apply {
+            parentFile.mkdirs()
+            writeText("""
+                |package dev.popcat19.thorutil
+                |
+                |import android.view.KeyEvent
+                |
+                |internal enum class MouseBinding(val keyCode: Int) {
+                |${bindings.joinToString(",\n|")};
+                |
+                |    companion object {
+                |        fun fromKey(code: Int): MouseBinding? = entries.firstOrNull { it.keyCode == code }
+                |    }
+                |}
+            """.trimMargin() + "\n")
+        }
+    }
+}
+
+val buildDaemon = daemonTask("buildDaemon", "thor-mouse.c", "libthormouse.so").apply {
+    configure { inputs.file(mouseBindings) }
+}
 val buildFan = daemonTask("buildFan", "thor-fan.c", "libthorfan.so")
 val buildPerf = daemonTask("buildPerf", "thor-perf.c", "libthorperf.so")
 
 android.sourceSets.getByName("main").jniLibs.srcDir(daemonOut)
+kotlin.sourceSets.getByName("main").kotlin.srcDir(generateMouseBindings)
 
-tasks.named("preBuild") { dependsOn(buildDaemon, buildFan, buildPerf) }
+tasks.named("preBuild") { dependsOn(buildDaemon, buildFan, buildPerf, generateMouseBindings) }
 
 apply(from = rootProject.file("gradle/pmd-controls.gradle"))

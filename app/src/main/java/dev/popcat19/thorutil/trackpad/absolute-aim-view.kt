@@ -171,6 +171,27 @@ internal class AbsoluteAimView(
         updateAim(if (aiming) AimPhase.MOVE else AimPhase.HOVER, aimPosition.nudge(dx * 0.7f, dy * 0.7f))
     }
 
+    fun moveWithStick(dx: Int, dy: Int): Boolean {
+        if (!aiming) return false
+        updateAim(AimPhase.MOVE, aimPosition.nudge(dx.toFloat() / target.width, dy.toFloat() / target.height))
+        return true
+    }
+
+    fun syncCursor(point: AbsoluteAimMap.Point) {
+        val local = AbsoluteAimMap.Fraction(
+            (point.x - target.left).toFloat() / (target.width - 1).coerceAtLeast(1),
+            (point.y - target.top).toFloat() / (target.height - 1).coerceAtLeast(1),
+        )
+        if (local.x in 0f..1f && local.y in 0f..1f) {
+            lastPoint = point
+            dotPosition = aimPosition.anchor(local)
+        } else {
+            lastPoint = null
+            dotPosition = null
+        }
+        invalidate()
+    }
+
     private fun press(event: MotionEvent) {
         val index = event.actionIndex
         val id = event.getPointerId(index)
@@ -180,12 +201,36 @@ internal class AbsoluteAimView(
         val local = area.local(x, y)
         if (area.contains(local)) {
             if (aiming) return
-            contact.start(id)
-            aiming = true
-            gyro?.reanchor()
-            updateAim(AimPhase.DOWN, aimPosition.anchor(local))
-            invalidate()
-        } else tapContacts?.press(id, x / width, y / height)
+            startAim(id, local)
+        } else {
+            contact.canEnter(id, inside = false)
+            tapContacts?.press(id, x / width, y / height)
+        }
+    }
+
+    private fun startAim(id: Int, local: AbsoluteAimMap.Fraction) {
+        contact.start(id)
+        aiming = true
+        gyro?.reanchor()
+        updateAim(AimPhase.DOWN, aimPosition.anchor(local))
+        invalidate()
+    }
+
+    private fun move(event: MotionEvent) {
+        for (i in 0 until event.pointerCount) {
+            val id = event.getPointerId(i)
+            if (contact.owns(id)) {
+                follow(event, i)
+                continue
+            }
+            val local = area.local(event.getX(i), event.getY(i))
+            if (contact.canEnter(id, area.contains(local))) {
+                tapContacts?.lift(id)
+                startAim(id, local)
+                exitGesture.cancel()
+                return
+            }
+        }
     }
 
     private fun follow(event: MotionEvent, index: Int) {
@@ -200,19 +245,20 @@ internal class AbsoluteAimView(
             follow(event, index)
             releaseAim()
         }
+        contact.lift(id)
         tapContacts?.lift(id)
     }
 
     private fun releaseAim() {
         if (!aiming) return
         aiming = false
-        contact.cancel()
         lastPoint?.let { aim(AimPhase.UP, it) }
         invalidate()
     }
 
     private fun cancelTouches() {
         releaseAim()
+        contact.cancel()
         tapContacts?.cancel()
         exitGesture.cancel()
     }
@@ -230,12 +276,7 @@ internal class AbsoluteAimView(
                 exitGesture.addPointer(event)
                 press(event)
             }
-            MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
-                if (contact.owns(event.getPointerId(i))) {
-                    follow(event, i)
-                    break
-                }
-            }
+            MotionEvent.ACTION_MOVE -> move(event)
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
                 exitGesture.lift()
                 lift(event)

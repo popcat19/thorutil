@@ -76,18 +76,30 @@ internal data class AimRotation(val degrees: Int = 0) {
 
 internal class AbsoluteAimContact {
     private var pointerId: Int? = null
+    private val outside = mutableSetOf<Int>()
 
     fun start(id: Int) {
+        outside.remove(id)
         pointerId = id
     }
 
     fun owns(id: Int): Boolean = pointerId == id
 
+    fun canEnter(id: Int, inside: Boolean): Boolean {
+        if (!inside) {
+            outside.add(id)
+            return false
+        }
+        return pointerId == null && outside.remove(id)
+    }
+
     fun lift(id: Int) {
-        if (owns(id)) cancel()
+        outside.remove(id)
+        if (owns(id)) pointerId = null
     }
 
     fun cancel() {
         pointerId = null
+        outside.clear()
     }
 }
