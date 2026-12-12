@@ -44,6 +44,7 @@ object Export {
         Prefs.TRACKPAD_SENSITIVITY to Section.TRACKPAD,
         Prefs.TRACKPAD_MOUSE_BUTTONS to Section.TRACKPAD,
         Prefs.TRACKPAD_MOUSE_STICKS to Section.TRACKPAD,
+        Prefs.TRACKPAD_START_TOP_TOUCH to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_GEOMETRY to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_MIRROR to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_GYRO to Section.TRACKPAD,
@@ -130,6 +131,7 @@ object Export {
             Prefs.TRACKPAD_SENSITIVITY to Prefs.trackpadSensitivity(ctx),
             Prefs.TRACKPAD_MOUSE_BUTTONS to Prefs.trackpadMouseButtons(ctx),
             Prefs.TRACKPAD_MOUSE_STICKS to Prefs.trackpadMouseSticks(ctx),
+            Prefs.TRACKPAD_START_TOP_TOUCH to Prefs.trackpadStartTopTouch(ctx),
             Prefs.TRACKPAD_AIM_GEOMETRY to Prefs.trackpadAimGeometry(ctx).encode(),
             Prefs.TRACKPAD_AIM_MIRROR to Prefs.trackpadAimMirror(ctx),
             Prefs.TRACKPAD_AIM_GYRO to Prefs.trackpadAimGyro(ctx),
@@ -181,7 +183,8 @@ object Export {
             if (section(k) !in selected) continue
             when (k) {
                 Prefs.AYN_TRACKPAD_SHORTCUT, Prefs.MOUSE_WITH_TRACKPAD, Prefs.MOUSE_PASS_FACE_BUTTONS,
-                Prefs.TRACKPAD_MOUSE_BUTTONS, Prefs.TRACKPAD_MOUSE_STICKS, Prefs.TRACKPAD_AIM_MIRROR, Prefs.TRACKPAD_AIM_GYRO,
+                Prefs.TRACKPAD_MOUSE_BUTTONS, Prefs.TRACKPAD_MOUSE_STICKS, Prefs.TRACKPAD_START_TOP_TOUCH,
+                Prefs.TRACKPAD_AIM_MIRROR, Prefs.TRACKPAD_AIM_GYRO,
                 Prefs.TRACKPAD_AIM_LEFT_HANDED, Prefs.TRACKPAD_AIM_BUTTON_TAPS, Prefs.TRACKPAD_AIM_DUAL ->
                     require(v is Boolean) { "Invalid toggle: $k" }
                 Prefs.TRACKPAD_ALT_OPACITY -> require(v is Int && v in 0..100) { "Invalid trackpad opacity" }

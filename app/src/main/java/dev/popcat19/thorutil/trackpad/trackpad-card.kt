@@ -51,6 +51,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     var shortcut by remember(ctx, epoch) { mutableStateOf(Prefs.aynTrackpadShortcut(ctx)) }
     var mouseButtons by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseButtons(ctx)) }
     var mouseSticks by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseSticks(ctx)) }
+    var startTopTouch by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadStartTopTouch(ctx)) }
     var opacity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadAltOpacity(ctx)) }
     var sensitivity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadSensitivity(ctx)) }
     var mirror by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimMirror(ctx)) }
@@ -105,6 +106,16 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             Prefs.setAynTrackpadShortcut(ctx, it)
             shortcut = it
             onShortcutChange()
+        }
+
+        SwitchRow(
+            title = "Start toggles top touch",
+            subtitle = "During Trackpad, press Start to block or restore physical touch on the top screen. Requires accessibility.",
+            checked = startTopTouch,
+            enabled = canStart,
+        ) {
+            startTopTouch = it
+            Prefs.setTrackpadStartTopTouch(ctx, it)
         }
 
         SwitchRow(

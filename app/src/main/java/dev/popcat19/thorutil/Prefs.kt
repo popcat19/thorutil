@@ -61,6 +61,7 @@ object Prefs {
     internal const val TRACKPAD_AIM_MIRROR = "trackpad_aim_mirror"
     internal const val TRACKPAD_MOUSE_BUTTONS = "trackpad_mouse_buttons"
     internal const val TRACKPAD_MOUSE_STICKS = "trackpad_mouse_sticks"
+    internal const val TRACKPAD_START_TOP_TOUCH = "trackpad_start_top_touch"
     internal const val TRACKPAD_AIM_GYRO = "trackpad_aim_gyro"
     internal const val TRACKPAD_AIM_LEFT_HANDED = "trackpad_aim_left_handed"
     internal const val TRACKPAD_AIM_BUTTON_TAPS = "trackpad_aim_button_taps"
@@ -274,6 +275,8 @@ object Prefs {
     internal fun setTrackpadMouseButtons(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_MOUSE_BUTTONS, value).apply()
     internal fun trackpadMouseSticks(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_MOUSE_STICKS, false)
     internal fun setTrackpadMouseSticks(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_MOUSE_STICKS, value).apply()
+    internal fun trackpadStartTopTouch(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_START_TOP_TOUCH, false)
+    internal fun setTrackpadStartTopTouch(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_START_TOP_TOUCH, value).apply()
 
     fun trackpadAltOpacity(ctx: Context) = sp(ctx).getInt(TRACKPAD_ALT_OPACITY, 80).coerceIn(0, 100)
     fun setTrackpadAltOpacity(ctx: Context, percent: Int) =

@@ -210,6 +210,31 @@ static int find_dev(const char *want, int vendor) {
     return found;
 }
 
+static int block_top_touch(void) {
+    int fd = find_dev(touch_names[0], 0);
+    if (fd < 0) return 1;
+    // Avoid interrupting an existing touch that Android has already received.
+    unsigned long keys[NBITS(KEY_CNT)] = {0};
+    if (ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) < 0 || TEST_BIT(BTN_TOUCH, keys) ||
+        ioctl(fd, EVIOCGRAB, 1) < 0) {
+        close(fd);
+        return 1;
+    }
+    puts("ready");
+    fflush(stdout);
+    struct pollfd fds[] = {{.fd = STDIN_FILENO, .events = POLLIN}, {.fd = fd, .events = POLLIN}};
+    struct input_event events[32];
+    for (;;) {
+        int result = poll(fds, 2, -1);
+        if (result < 0 && errno == EINTR) continue;
+        if (result < 0 || fds[0].revents || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+        ssize_t count = read(fd, events, sizeof(events));
+        if (count == 0 || (count < 0 && errno != EAGAIN && errno != EINTR)) break;
+    }
+    close(fd);
+    return 0;
+}
+
 static int finish_dev(int fd, const char *name, struct input_id id) {
     struct uinput_setup us;
     memset(&us, 0, sizeof(us));
@@ -858,7 +883,7 @@ static int read_focus_lock(void) {
 static void usage(const char *argv0) {
     fprintf(stderr,
             "usage: %s [-a] [-b] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer px/s] [-s scroll detents/s] [-f state file]\n"
-            "       %s -k | -P | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
+            "       %s -k | -P | -T | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
             "  -a  start in mouse mode\n"
             "  -b  pass A/B/X/Y to apps in mouse mode\n"
             "  -r  rotate D-pad to match display orientation in mouse mode\n"
@@ -866,6 +891,7 @@ static void usage(const char *argv0) {
             "  -i  hide cursor after N idle seconds in mouse mode (0 = off)\n"
             "  -k  send one AYN key tap and exit\n"
             "  -P  read trackpad movement and clicks from stdin without grabbing the pad\n"
+            "  -T  block the physical top touchscreen until stdin closes\n"
             "  -J  send controller stick movement to Trackpad and forward other controller input\n"
             "  L3 in mouse mode moves the pointer between top and bottom screens\n"
             "  SIGUSR1 toggles mouse mode; double-press Select also toggles\n"
@@ -875,10 +901,11 @@ static void usage(const char *argv0) {
 
 int main(int argc, char **argv) {
     int start_active = 0, stick_rotation = -1, opt;
-    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkPJ:")) != -1) {
+    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkPTJ:")) != -1) {
         switch (opt) {
         case 'k': return ayn_tap();
         case 'P': return trackpad_stream();
+        case 'T': return block_top_touch();
         case 'J':
             if (strlen(optarg) != 1 || *optarg < '0' || *optarg > '3') { usage(argv[0]); return 2; }
             stick_rotation = *optarg - '0';

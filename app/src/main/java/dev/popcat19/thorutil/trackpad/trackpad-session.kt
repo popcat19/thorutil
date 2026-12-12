@@ -157,6 +157,7 @@ internal object TrackpadSession {
             var process: Process? = null
             var stickProcess: Process? = null
             var stickReader: Job? = null
+            var topTouchBlock: Job? = null
             var cursor: FlatTrackpadCursor? = null
             var monitor: Job? = null
             var writerJob: Job? = null
@@ -164,6 +165,7 @@ internal object TrackpadSession {
             val surface = TrackpadSurface(ctx, ::stop)
             try {
                 val tapMode = Prefs.trackpadAimTapMode(ctx)
+                val startTopTouch = Prefs.trackpadStartTopTouch(ctx)
                 val mouseOutput = !absolute || tapMode != AimTapMode.TOUCHSCREEN
                 val fullControls = mouseOutput && Prefs.trackpadMouseSticks(ctx)
                 val sharedMouse = Prefs.mouseWithTrackpad(ctx) && mouseOutput && !fullControls
@@ -287,6 +289,21 @@ internal object TrackpadSession {
                 val shoulders = if (absolute) Prefs.trackpadAimKeys(ctx).forMode(tapMode) else AimKeys.PASSTHROUGH
                 val triggers = if (absolute) Prefs.trackpadAimTriggers(ctx).forMode(tapMode) else AimKeys.PASSTHROUGH
                 gamepadInput = input@{ code, pressed ->
+                    if (startTopTouch && code == KeyEvent.KEYCODE_BUTTON_START) {
+                        if (pressed) {
+                            val block = topTouchBlock
+                            if (block == null || block.isCompleted) {
+                                topTouchBlock = launch { blockTopTouch(ctx) }
+                            } else if (block.isActive) {
+                                block.cancel()
+                                launch {
+                                    block.join()
+                                    Feedback.message(ctx, "Top touch enabled", AynActions.BOTTOM)
+                                }
+                            }
+                        }
+                        return@input true
+                    }
                     val binding = MouseBinding.fromKey(code)
                     if (binding == MouseBinding.SWITCH) {
                         if (pressed) switchAimMode(ctx)
@@ -398,6 +415,7 @@ internal object TrackpadSession {
                 try {
                     monitor?.cancel()
                     stickReader?.cancel()
+                    topTouchBlock?.cancel()
                     commands.cancel()
                     writerJob?.cancel()
                     gamepadInput = null
@@ -412,6 +430,7 @@ internal object TrackpadSession {
                     currentMirror = null
                     mirror?.close()
                     withContext(NonCancellable + Dispatchers.IO) {
+                        topTouchBlock?.join()
                         stickProcess?.let { helper ->
                             runCatching { helper.outputStream.close() }
                             if (!helper.waitFor(750L, TimeUnit.MILLISECONDS)) helper.destroyForcibly()
@@ -449,6 +468,36 @@ internal object TrackpadSession {
         null -> if (Settings.Global.getInt(ctx.contentResolver, TrackpadSurface.DESKTOP_MODE, 0) != 0) {
             "Move the pointer to the top display and turn off external display desktop mode before starting Trackpad."
         } else null
+    }
+
+    private suspend fun blockTopTouch(ctx: Context) {
+        var helper: Process? = null
+        try {
+            val ready = withContext(Dispatchers.IO) {
+                val proc = ProcessBuilder("su", "-c", "exec '${Daemon.binary(ctx)}' -T")
+                    .redirectErrorStream(true).start()
+                helper = proc
+                withTimeoutOrNull(2000L) { awaitReady(proc, proc.inputStream) } == true
+            }
+            if (ready) {
+                val proc = checkNotNull(helper)
+                Feedback.message(ctx, "Top touch blocked", AynActions.BOTTOM)
+                while (proc.isAlive) delay(250L)
+                Feedback.message(ctx, "Top touch enabled", AynActions.BOTTOM)
+            } else {
+                Feedback.message(ctx, "Could not block top touch", AynActions.BOTTOM)
+            }
+        } catch (e: IOException) {
+            Log.w(TAG, "Could not block top touch", e)
+            Feedback.message(ctx, "Could not block top touch", AynActions.BOTTOM)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                helper?.let { proc ->
+                    runCatching { proc.outputStream.close() }
+                    if (!proc.waitFor(750L, TimeUnit.MILLISECONDS)) proc.destroyForcibly()
+                }
+            }
+        }
     }
 
     private suspend fun awaitReady(process: Process, reply: InputStream): Boolean {
