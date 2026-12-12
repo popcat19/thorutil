@@ -50,10 +50,11 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     var sensitivity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadSensitivity(ctx)) }
     var mirror by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimMirror(ctx)) }
     var keys by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimKeys(ctx)) }
+    var triggers by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimTriggers(ctx)) }
     var tapMode by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimTapMode(ctx)) }
-    var geometry by remember(ctx) { mutableStateOf(Prefs.trackpadAimGeometry(ctx)) }
+    var geometry by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimGeometry(ctx)) }
     val defaults = remember { AimGeometry() }
-    var previousGeometry by remember(ctx) { mutableStateOf(Prefs.trackpadAimUndo(ctx)) }
+    var previousGeometry by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimUndo(ctx)) }
     val canStart = !active && !starting
     val undo = remember(ctx, canStart, tapMode) { AimGeometryUndo() }
 
@@ -132,8 +133,13 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 AimTapMode.BUTTONS -> "Use a controller or keyboard to hit notes."
             }, style = body)
             Text("Tap with four fingers on the aim surface to return to passthrough.", style = body)
+            Text("Aim rotation", style = body)
+            PmdSegmentedRow(AimRotation.entries.map { "${it.degrees}°" }, geometry.rotation.ordinal, onSelect = {
+                undo.checkpoint()
+                editGeometry(geometry.copy(rotation = AimRotation.entries[it]))
+            })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
-                PmdButton("Reset aim regions", enabled = geometry != defaults, onClick = {
+                PmdButton("Reset aim layout", enabled = geometry != defaults, onClick = {
                     previousGeometry = geometry
                     undo.checkpoint()
                     saveGeometry(defaults)
@@ -176,11 +182,17 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 mirror = it
                 Prefs.setTrackpadAimMirror(ctx, it)
             }
-            Text("L1 or L2 / R1 or R2", style = body)
-            val shoulderOptions = AimKeys.entries.filter { it.forMode(tapMode) == it }
-            PmdSegmentedRow(shoulderOptions.map { it.label }, shoulderOptions.indexOf(keys.forMode(tapMode)), onSelect = {
-                keys = shoulderOptions[it]
+            val buttonOptions = AimKeys.entries.filter { it.forMode(tapMode) == it }
+            val buttonLabels = buttonOptions.map { it.label }
+            Text("Shoulders (L1 / R1)", style = body)
+            PmdSegmentedRow(buttonLabels, buttonOptions.indexOf(keys.forMode(tapMode)), onSelect = {
+                keys = buttonOptions[it]
                 Prefs.setTrackpadAimKeys(ctx, keys)
+            })
+            Text("Triggers (L2 / R2)", style = body)
+            PmdSegmentedRow(buttonLabels, buttonOptions.indexOf(triggers.forMode(tapMode)), onSelect = {
+                triggers = buttonOptions[it]
+                Prefs.setTrackpadAimTriggers(ctx, triggers)
             })
         }
     }

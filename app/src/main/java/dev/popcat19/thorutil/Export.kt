@@ -3,12 +3,16 @@ package dev.popcat19.thorutil
 import android.content.Context
 import android.content.SharedPreferences
 import dev.popcat19.thorutil.onboarding.ProfileOption
+import dev.popcat19.thorutil.trackpad.AimGeometry
+import dev.popcat19.thorutil.trackpad.AimKeys
+import dev.popcat19.thorutil.trackpad.AimTapMode
 import org.json.JSONObject
 
 object Export {
     enum class Section(val key: String, val label: String) {
         PIN("pin", "IME Pin"),
         MOUSE("mouse", "Mouse Tuning"),
+        TRACKPAD("trackpad", "Trackpad"),
         ROTATION("rotation", "Rotation"),
         PIP("pip", "Bottom PiP"),
         DENSITY("density", "Density Presets"),
@@ -34,6 +38,14 @@ object Export {
         "lock_suspend" to Section.MOUSE,
         ProfileOption.ROTATE_DPAD.key to Section.MOUSE,
         "mouse_ignore_touch_focus" to Section.MOUSE,
+        Prefs.MOUSE_WITH_TRACKPAD to Section.MOUSE,
+        Prefs.TRACKPAD_ALT_OPACITY to Section.TRACKPAD,
+        Prefs.TRACKPAD_SENSITIVITY to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_GEOMETRY to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_MIRROR to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_KEYS to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_TRIGGERS to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_TAP_MODE to Section.TRACKPAD,
         ProfileOption.HIDE_CURSOR.key to Section.MOUSE,
         "mouse_idle_hide_s" to Section.MOUSE,
         "odin_key_first" to Section.MOUSE,
@@ -105,6 +117,14 @@ object Export {
             ProfileOption.ROTATE_DPAD.key to Prefs.mouseRotateDpad(ctx),
             ProfileOption.HIDE_CURSOR.key to Prefs.mouseIdleHide(ctx),
             ProfileOption.REVERSE_PORTRAIT.key to Prefs.rotationReverseInCycle(ctx),
+            Prefs.MOUSE_WITH_TRACKPAD to Prefs.mouseWithTrackpad(ctx),
+            Prefs.TRACKPAD_ALT_OPACITY to Prefs.trackpadAltOpacity(ctx),
+            Prefs.TRACKPAD_SENSITIVITY to Prefs.trackpadSensitivity(ctx),
+            Prefs.TRACKPAD_AIM_GEOMETRY to Prefs.trackpadAimGeometry(ctx).encode(),
+            Prefs.TRACKPAD_AIM_MIRROR to Prefs.trackpadAimMirror(ctx),
+            Prefs.TRACKPAD_AIM_KEYS to Prefs.trackpadAimKeys(ctx).name,
+            Prefs.TRACKPAD_AIM_TRIGGERS to Prefs.trackpadAimTriggers(ctx).name,
+            Prefs.TRACKPAD_AIM_TAP_MODE to Prefs.trackpadAimTapMode(ctx).name,
         )) {
             if (sections[key] in s) j.put(key, value)
         }
@@ -117,6 +137,11 @@ object Export {
         fun apply(prefs: SharedPreferences): Int {
             if (values.isEmpty()) return 0
             val e = prefs.edit()
+            val importedGeometry = AimGeometry.decode(values[Prefs.TRACKPAD_AIM_GEOMETRY] as? String)
+            if (importedGeometry != null) {
+                val previous = Prefs.trackpadAimGeometry(prefs)
+                if (importedGeometry != previous) e.putString(Prefs.TRACKPAD_AIM_UNDO, previous.encode())
+            }
             for ((k, v) in values) {
                 when (v) {
                     is Float -> e.putFloat(k, v)
@@ -140,7 +165,20 @@ object Export {
     internal fun stage(entries: Sequence<Pair<String, Any>>, selected: Set<Section>): Import = Import(buildMap {
         for ((k, v) in entries) {
             if (section(k) !in selected) continue
-            if (k == Prefs.AYN_TRACKPAD_SHORTCUT) require(v is Boolean) { "Trackpad shortcut must be a Boolean" }
+            when (k) {
+                Prefs.AYN_TRACKPAD_SHORTCUT, Prefs.MOUSE_WITH_TRACKPAD, Prefs.TRACKPAD_AIM_MIRROR ->
+                    require(v is Boolean) { "Invalid toggle: $k" }
+                Prefs.TRACKPAD_ALT_OPACITY -> require(v is Int && v in 0..100) { "Invalid trackpad opacity" }
+                Prefs.TRACKPAD_SENSITIVITY -> require(v is Int && v in 25..300) { "Invalid trackpad sensitivity" }
+                Prefs.TRACKPAD_AIM_KEYS, Prefs.TRACKPAD_AIM_TRIGGERS ->
+                    require(AimKeys.entries.any { it.name == v }) { "Invalid aim buttons" }
+                Prefs.TRACKPAD_AIM_TAP_MODE -> require(AimTapMode.entries.any { it.name == v }) { "Invalid aim tap mode" }
+                Prefs.TRACKPAD_AIM_GEOMETRY -> {
+                    val geometry = requireNotNull(AimGeometry.decode(v as? String)) { "Invalid aim geometry" }
+                    put(k, geometry.encode())
+                    continue
+                }
+            }
             when {
                 k in floats && v is Number -> put(k, v.toFloat())
                 v is Boolean || v is Int || v is String -> put(k, v)

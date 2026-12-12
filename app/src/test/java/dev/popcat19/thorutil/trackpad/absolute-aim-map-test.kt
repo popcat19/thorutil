@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.trackpad
 
+import dev.popcat19.thorutil.Export
+import dev.popcat19.thorutil.Prefs
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,10 +91,37 @@ class AbsoluteAimMapTest {
             bottomButtons = AbsoluteAimMap.Placement(40, 50, 10, 20),
             playfield = AbsoluteAimMap.Placement(80, 80, 0, 0),
             tapTarget = AbsoluteAimMap.Placement(10, 20, 40, 50),
+            rotation = AimRotation.CLOCKWISE,
         )
         assertEquals(original, AimGeometry.decode(original.encode()))
         assertEquals(null, AimGeometry.decode(original.encode() + ";"))
         assertEquals(null, AimGeometry.placement("10,20,30,40,broken"))
+        assertEquals(original.copy(rotation = AimRotation.ZERO), AimGeometry.decode(original.encode().substringBeforeLast(';')))
+    }
+
+    @Test
+    fun clockwiseMappingAndPreviewInverseAgreeForEveryRotation() {
+        val expectedCorners = listOf(0f to 0f, 1f to 0f, 1f to 1f, 0f to 1f)
+        for ((index, rotation) in AimRotation.entries.withIndex()) {
+            val corner = rotation.map(0f, 0f)
+            assertEquals(expectedCorners[index], corner.x to corner.y)
+            val target = rotation.map(0.25f, 0.625f)
+            assertEquals(AbsoluteAimMap.Fraction(0.25f, 0.625f), rotation.inverse.map(target.x, target.y))
+        }
+    }
+
+    @Test
+    fun trackpadConfigValidatesGeometryAndIndependentTriggerMapping() {
+        val section = setOf(Export.Section.TRACKPAD)
+        val geometry = AimGeometry(rotation = AimRotation.HALF).encode()
+        val settings = sequenceOf(Prefs.TRACKPAD_AIM_GEOMETRY to geometry, Prefs.TRACKPAD_AIM_TRIGGERS to AimKeys.MOUSE.name)
+        assertEquals(section, Export.stage(settings, section).affectedSections)
+        assertTrue(runCatching {
+            Export.stage(sequenceOf(Prefs.TRACKPAD_AIM_GEOMETRY to geometry.substringBeforeLast(';').plus(";45")), section)
+        }.isFailure)
+        assertTrue(runCatching {
+            Export.stage(sequenceOf(Prefs.TRACKPAD_AIM_TRIGGERS to "invalid"), section)
+        }.isFailure)
     }
 
     @Test
@@ -102,9 +131,12 @@ class AbsoluteAimMapTest {
         holds.update(false, AimKeyHolds.TAP, true)
         holds.update(true, AimKeyHolds.TAP, true)
         holds.update(false, AimKeyHolds.SHOULDER, true)
+        holds.update(false, AimKeyHolds.TRIGGER, true)
         holds.update(false, AimKeyHolds.TAP, false)
         holds.update(true, AimKeyHolds.TAP, false)
         holds.update(false, AimKeyHolds.SHOULDER, false)
+        assertEquals(listOf(false to true, true to true, true to false), events)
+        holds.update(false, AimKeyHolds.TRIGGER, false)
         assertEquals(listOf(false to true, true to true, true to false, false to false), events)
     }
 

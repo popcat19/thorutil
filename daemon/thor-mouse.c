@@ -48,6 +48,8 @@ static int ignore_touch_focus = 0;
 static int idle_hide_ms = 0;
 static const char *state_path = "/data/local/tmp/thorutil-mouse.state";
 static const char *lock_path = "/data/local/tmp/thorutil-mouse.lock";
+static const char *pointer_lock_path = "/data/local/tmp/thorutil-pointer.lock";
+static const char *trackpad_lock_path = "/data/local/tmp/thorutil-trackpad.lock";
 static const char *suspend_path = "/data/local/tmp/thorutil-mouse.suspend";
 static const char *cmd_path = "/data/local/tmp/thorutil-mouse.cmd";
 static const char *tap_path = "/data/local/tmp/thorutil-mouse.tap";
@@ -61,7 +63,7 @@ static volatile sig_atomic_t toggle_flag;
 static volatile sig_atomic_t suspend_flag;
 
 struct bridge {
-    int pad, mouse, pass, ayn_fd, ayn_uinput;
+    int pad, mouse, pass, ayn_fd, ayn_uinput, pointer_lock;
     int active;
     int ayn;
     int back_held;
@@ -180,7 +182,7 @@ static void write_atomic(const char *path, const char *buf, int len) {
 
 static void write_state(const struct bridge *b) {
     char buf[32];
-    int len = snprintf(buf, sizeof buf, "%d %d %d\n", b->active, (int)getpid(), b->suspended && b->resume_active);
+    int len = snprintf(buf, sizeof buf, "%d %d %d 1\n", b->active, (int)getpid(), b->suspended && b->resume_active);
     write_atomic(state_path, buf, len);
 }
 
@@ -412,6 +414,15 @@ static void reap(struct bridge *b) {
         if (p == b->mover) b->mover = 0;
 }
 
+static int shared_lock(const char *path, int flags) {
+    int fd = open(path, O_RDONLY | O_CREAT | flags, 0666);
+    if (fd >= 0 && flock(fd, LOCK_SH | LOCK_NB) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
 static void move_pointer(struct bridge *b, int bottom, int wait, int lazy) {
     reap(b);
     if (b->mover > 0) {
@@ -419,7 +430,11 @@ static void move_pointer(struct bridge *b, int bottom, int wait, int lazy) {
         waitpid(b->mover, NULL, 0);
         b->mover = 0;
     }
+    // The move worker holds this lock until the bottom display has been reconfigured.
+    int guard = bottom ? shared_lock(trackpad_lock_path, 0) : -1;
+    if (bottom && guard < 0) return;
     pid_t pid = run_move(bottom, lazy);
+    if (guard >= 0) close(guard);
     if (pid < 0) { perror("fork"); return; }
     b->bottom = bottom;
     if (rotate_dpad && b->active) sync_hat(b, 1);
@@ -435,12 +450,16 @@ static int consumed_abs(int code) {
 static void set_active(struct bridge *b, int on) {
     if (on == b->active) return;
     if (on) {
+        b->pointer_lock = shared_lock(pointer_lock_path, O_CLOEXEC);
+        if (b->pointer_lock < 0) return;
         b->mouse = make_mouse();
         b->pass = make_pass(b->pad);
         if (b->mouse < 0 || b->pass < 0 || ioctl(b->pad, EVIOCGRAB, 1) < 0) {
             perror("activate");
             destroy(&b->mouse);
             destroy(&b->pass);
+            close(b->pointer_lock);
+            b->pointer_lock = -1;
             return;
         }
         b->acc_x = b->acc_y = b->acc_w = b->acc_h = 0;
@@ -472,6 +491,8 @@ static void set_active(struct bridge *b, int on) {
         if (b->bottom) move_pointer(b, 0, 1, 0);
         destroy(&b->mouse);
         destroy(&b->pass);
+        close(b->pointer_lock);
+        b->pointer_lock = -1;
     }
     b->active = on;
     write_state(b);
@@ -554,8 +575,9 @@ static void handle(struct bridge *b, const struct input_event *ev) {
     if (ev->type == EV_KEY && ev->code == BTN_THUMBL) {
         if (ev->value == 1) {
             mouse_activity(b);
-            move_pointer(b, !b->bottom, 0, 0);
-            notify(b->bottom ? "pointer_bottom" : "pointer_top");
+            int previous = b->bottom;
+            move_pointer(b, !previous, 0, 0);
+            if (b->bottom != previous) notify(b->bottom ? "pointer_bottom" : "pointer_top");
         }
         return;
     }
@@ -753,7 +775,7 @@ int main(int argc, char **argv) {
 
     struct bridge b;
     memset(&b, 0, sizeof(b));
-    b.pad = b.mouse = b.pass = b.ayn_fd = b.ayn_uinput = -1;
+    b.pad = b.mouse = b.pass = b.ayn_fd = b.ayn_uinput = b.pointer_lock = -1;
     b.touch_fd[0] = b.touch_fd[1] = -1;
     b.last_touch_disp = -1;
     b.ayn_uinput = make_ayn_uinput();

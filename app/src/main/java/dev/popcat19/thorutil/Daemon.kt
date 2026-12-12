@@ -31,7 +31,23 @@ object Daemon {
         return State(true, line.trim().startsWith("1 "))
     }
 
-    internal fun trackpadConflict() = mouseTrackpadConflict(proc.readStateLine())
+    internal fun trackpadConflict(shared: Boolean) = mouseTrackpadConflict(proc.readStateLine(), shared)
+
+    internal fun refreshIdleForTrackpad(ctx: Context) = synchronized(proc.lock) {
+        val state = proc.readStateLine() ?: return@synchronized
+        val fields = state.trim().split(' ')
+        if (fields.firstOrNull() == "0" && fields.getOrNull(2) == "0" &&
+            mouseTrackpadConflict(state, shared = true) == MouseTrackpadConflict.LEGACY_DAEMON
+        ) restart(ctx)
+    }
+
+    internal fun trackpadProcessArgs(command: String, shared: Boolean): List<String> {
+        val guard = "umask 000; exec 9>>/data/local/tmp/thorutil-trackpad.lock; flock -nx 9 9>&9 || exit 1; "
+        val exclusive = if (shared) "" else
+            "exec 8>>/data/local/tmp/thorutil-pointer.lock; flock -nx 8 8>&8 || exit 1; "
+        val inherited = if (shared) "9>&9" else "9>&9 8>&8"
+        return listOf("su", "-c", "$guard${exclusive}exec $command $inherited")
+    }
 
     // Set by a manual stop so the keeper watchdog leaves the daemon down until the next start.
     @Volatile
@@ -120,11 +136,11 @@ object Daemon {
 
 internal enum class MouseTrackpadConflict { LEGACY_DAEMON, ACTIVE_OR_RESUMING }
 
-internal fun mouseTrackpadConflict(status: String?): MouseTrackpadConflict? {
+internal fun mouseTrackpadConflict(status: String?, shared: Boolean = false): MouseTrackpadConflict? {
     if (status == null) return null
     val fields = status.trim().lineSequence().first().split(' ')
-    return when (fields.getOrNull(2)) {
-        "0", "1" -> MouseTrackpadConflict.ACTIVE_OR_RESUMING.takeIf { fields[0] == "1" || fields[2] == "1" }
-        else -> MouseTrackpadConflict.LEGACY_DAEMON
+    if (fields.getOrNull(3) != "1" || fields.getOrNull(2) !in listOf("0", "1")) {
+        return MouseTrackpadConflict.LEGACY_DAEMON
     }
+    return MouseTrackpadConflict.ACTIVE_OR_RESUMING.takeIf { !shared && (fields[0] == "1" || fields[2] == "1") }
 }

@@ -139,7 +139,9 @@ internal object TrackpadSession {
             val commands = Channel<String>(capacity = 64)
             val surface = TrackpadSurface(ctx, ::stop)
             try {
-                val status = withContext(Dispatchers.IO) { startupError(ctx) }
+                val tapMode = Prefs.trackpadAimTapMode(ctx)
+                val sharedMouse = Prefs.mouseWithTrackpad(ctx) && (!absolute || tapMode != AimTapMode.TOUCHSCREEN)
+                val status = withContext(Dispatchers.IO) { startupError(ctx, sharedMouse) }
                 if (status != null) {
                     failStartup(status)
                     return@launch
@@ -152,22 +154,23 @@ internal object TrackpadSession {
                     }
                     FlatTrackpadCursor(top, cursorPosition).also { cursor = it }
                 } else null
-                val args = flatCursor?.processArgs(ctx.applicationInfo.sourceDir)
-                    ?: listOf("su", "-c", "exec '${Daemon.binary(ctx)}' -P")
+                val command = flatCursor?.processCommand(ctx.applicationInfo.sourceDir)
+                    ?: "'${Daemon.binary(ctx)}' -P"
+                val args = Daemon.trackpadProcessArgs(command, sharedMouse)
                 val ready = withContext(Dispatchers.IO) {
                     val proc = ProcessBuilder(args).redirectErrorStream(true).start()
                     process = proc
                     withTimeoutOrNull(4000L) { awaitReady(proc, proc.inputStream) } == true
                 }
-                if (!ready) {
-                    failStartup(if (flat) "Could not start the flat cursor." else "Could not start the virtual mouse.")
+                val conflict = withContext(Dispatchers.IO) { pointerConflict(ctx, sharedMouse) }
+                if (!ready || conflict != null) {
+                    failStartup(conflict ?: "Could not acquire the Trackpad pointer or start its input helper.")
                     return@launch
                 }
                 val proc = checkNotNull(process)
                 val aimDisplay = if (absolute) checkNotNull(flatCursor).snapshot() else null
                 val geometry = aimDisplay?.let { Prefs.trackpadAimGeometry(ctx) }
                 val playfield = aimDisplay?.let { checkNotNull(geometry).playfield.square(it.width, it.height) }
-                val tapMode = Prefs.trackpadAimTapMode(ctx)
                 val keyHolds = AimKeyHolds { right, pressed ->
                     val command = checkNotNull(flatCursor).aimKey(AimKeys.KEYBOARD, right, pressed)
                     if (commands.trySend(command).isFailure) stop()
@@ -205,7 +208,7 @@ internal object TrackpadSession {
                 }
                 val shown = surface.show(palette, geometry?.bottom(tapMode), mirror != null, tapLabel, createTap) { wc ->
                     if (playfield != null) {
-                        checkNotNull(flatCursor).aimSurface(wc, palette.base04Argb, playfield, mirror, tapMode, ::stop, { lastAimDown = it }) { command ->
+                        checkNotNull(flatCursor).aimSurface(wc, palette.base04Argb, playfield, checkNotNull(geometry).rotation, mirror, tapMode, ::stop, { lastAimDown = it }) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
                         }
                     } else TrackpadTouchView(wc, move = { dx, dy ->
@@ -223,24 +226,26 @@ internal object TrackpadSession {
                 flatCursor?.show()
                 if (fromShortcut) RecentsOverlay.dismissOnDisplay(AynActions.BOTTOM)
                 if (absolute) {
-                    val mapping = Prefs.trackpadAimKeys(ctx).forMode(tapMode)
-                    if (mapping != AimKeys.PASSTHROUGH) {
-                        val heldKeys = mutableSetOf<Int>()
-                        aimInput = { code, pressed ->
-                            val right = code == KeyEvent.KEYCODE_BUTTON_R1 || code == KeyEvent.KEYCODE_BUTTON_R2
-                            val shoulder = if (right) KeyEvent.KEYCODE_BUTTON_R1 else KeyEvent.KEYCODE_BUTTON_L1
-                            val trigger = if (right) KeyEvent.KEYCODE_BUTTON_R2 else KeyEvent.KEYCODE_BUTTON_L2
-                            val wasHeld = shoulder in heldKeys || trigger in heldKeys
-                            if (pressed) heldKeys.add(code) else heldKeys.remove(code)
-                            val isHeld = shoulder in heldKeys || trigger in heldKeys
-                            if (wasHeld != isHeld) {
-                                if (mapping == AimKeys.KEYBOARD) keyHolds.update(right, AimKeyHolds.SHOULDER, isHeld)
-                                else {
-                                    val event = checkNotNull(flatCursor).aimKey(mapping, right, isHeld)
-                                    if (commands.trySend(event).isFailure) stop()
-                                }
+                    val shoulders = Prefs.trackpadAimKeys(ctx).forMode(tapMode)
+                    val triggers = Prefs.trackpadAimTriggers(ctx).forMode(tapMode)
+                    val mouseHolds = AimKeyHolds { right, pressed ->
+                        val command = checkNotNull(flatCursor).aimKey(AimKeys.MOUSE, right, pressed)
+                        if (commands.trySend(command).isFailure) stop()
+                    }
+                    aimInput = { code, pressed ->
+                        val trigger = code == KeyEvent.KEYCODE_BUTTON_L2 || code == KeyEvent.KEYCODE_BUTTON_R2
+                        val right = code == KeyEvent.KEYCODE_BUTTON_R1 || code == KeyEvent.KEYCODE_BUTTON_R2
+                        val source = if (trigger) AimKeyHolds.TRIGGER else AimKeyHolds.SHOULDER
+                        when (if (trigger) triggers else shoulders) {
+                            AimKeys.KEYBOARD -> {
+                                keyHolds.update(right, source, pressed)
+                                true
                             }
-                            true
+                            AimKeys.MOUSE -> {
+                                mouseHolds.update(right, source, pressed)
+                                true
+                            }
+                            AimKeys.PASSTHROUGH -> false
                         }
                     }
                 }
@@ -311,15 +316,18 @@ internal object TrackpadSession {
         job?.cancel()
     }
 
-    private fun startupError(ctx: Context): String? {
+    private fun startupError(ctx: Context, sharedMouse: Boolean): String? {
         if (!Priv.rootReady()) return "Trackpad requires root."
-        return when (Daemon.trackpadConflict()) {
-            MouseTrackpadConflict.LEGACY_DAEMON -> "Stop or restart the older Mouse Emu daemon before starting Trackpad."
-            MouseTrackpadConflict.ACTIVE_OR_RESUMING -> "Turn off Mouse Emu before starting Trackpad."
-            null -> if (Settings.Global.getInt(ctx.contentResolver, TrackpadSurface.DESKTOP_MODE, 0) != 0) {
-                "Turn off external display desktop mode before starting Trackpad."
-            } else null
-        }
+        Daemon.refreshIdleForTrackpad(ctx)
+        return pointerConflict(ctx, sharedMouse)
+    }
+
+    private fun pointerConflict(ctx: Context, sharedMouse: Boolean): String? = when (Daemon.trackpadConflict(sharedMouse)) {
+        MouseTrackpadConflict.LEGACY_DAEMON -> "Stop or restart the older Mouse Emu daemon before starting Trackpad."
+        MouseTrackpadConflict.ACTIVE_OR_RESUMING -> "Turn off Mouse Emu before starting Trackpad."
+        null -> if (Settings.Global.getInt(ctx.contentResolver, TrackpadSurface.DESKTOP_MODE, 0) != 0) {
+            "Move the pointer to the top display and turn off external display desktop mode before starting Trackpad."
+        } else null
     }
 
     private suspend fun awaitReady(process: Process, reply: InputStream): Boolean {

@@ -50,15 +50,17 @@ object Prefs {
     private const val IME_REBIND_FIX = "ime_rebind_fix"
     private const val PIP_FIX_MODE = "pip_fix_mode"
     private const val MOUSE_IGNORE_TOUCH_FOCUS = "mouse_ignore_touch_focus"
+    internal const val MOUSE_WITH_TRACKPAD = "mouse_with_trackpad"
     private const val MOUSE_IDLE_HIDE_S = "mouse_idle_hide_s"
-    private const val TRACKPAD_ALT_OPACITY = "trackpad_alt_opacity"
-    private const val TRACKPAD_SENSITIVITY = "trackpad_sensitivity"
+    internal const val TRACKPAD_ALT_OPACITY = "trackpad_alt_opacity"
+    internal const val TRACKPAD_SENSITIVITY = "trackpad_sensitivity"
     private const val TRACKPAD_AIM_HEIGHT = "trackpad_aim_height"
-    private const val TRACKPAD_AIM_GEOMETRY = "trackpad_aim_geometry"
-    private const val TRACKPAD_AIM_UNDO = "trackpad_aim_undo"
-    private const val TRACKPAD_AIM_MIRROR = "trackpad_aim_mirror"
-    private const val TRACKPAD_AIM_KEYS = "trackpad_aim_keys"
-    private const val TRACKPAD_AIM_TAP_MODE = "trackpad_aim_tap_mode"
+    internal const val TRACKPAD_AIM_GEOMETRY = "trackpad_aim_geometry"
+    internal const val TRACKPAD_AIM_UNDO = "trackpad_aim_undo"
+    internal const val TRACKPAD_AIM_MIRROR = "trackpad_aim_mirror"
+    internal const val TRACKPAD_AIM_KEYS = "trackpad_aim_keys"
+    internal const val TRACKPAD_AIM_TRIGGERS = "trackpad_aim_triggers"
+    internal const val TRACKPAD_AIM_TAP_MODE = "trackpad_aim_tap_mode"
     private const val TRACKPAD_PLAYFIELD = "trackpad_aim_playfield"
     private const val TRACKPAD_TAP_TARGET = "trackpad_aim_tap_target"
     private const val AYN_FOCUS_COMBOS = "ayn_focus_combos"
@@ -249,6 +251,9 @@ object Prefs {
     fun mouseIgnoreTouchFocus(ctx: Context) = sp(ctx).getBoolean(MOUSE_IGNORE_TOUCH_FOCUS, false)
     fun setMouseIgnoreTouchFocus(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(MOUSE_IGNORE_TOUCH_FOCUS, v).apply()
 
+    fun mouseWithTrackpad(ctx: Context) = sp(ctx).getBoolean(MOUSE_WITH_TRACKPAD, false)
+    fun setMouseWithTrackpad(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(MOUSE_WITH_TRACKPAD, value).apply()
+
     fun mouseIdleHide(ctx: Context) = ProfileStore.profileToggle(sp(ctx), ProfileOption.HIDE_CURSOR)
     fun setMouseIdleHide(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean(ProfileOption.HIDE_CURSOR.key, v).apply()
@@ -268,8 +273,21 @@ object Prefs {
     internal fun trackpadAimKeys(ctx: Context) = dev.popcat19.thorutil.trackpad.AimKeys.entries.firstOrNull {
         it.name == sp(ctx).getString(TRACKPAD_AIM_KEYS, null)
     } ?: dev.popcat19.thorutil.trackpad.AimKeys.PASSTHROUGH
-    internal fun setTrackpadAimKeys(ctx: Context, value: dev.popcat19.thorutil.trackpad.AimKeys) =
-        sp(ctx).edit().putString(TRACKPAD_AIM_KEYS, value.name).apply()
+    internal fun setTrackpadAimKeys(ctx: Context, value: dev.popcat19.thorutil.trackpad.AimKeys) {
+        val prefs = sp(ctx)
+        prefs.edit().apply {
+            if (!prefs.contains(TRACKPAD_AIM_TRIGGERS)) putString(TRACKPAD_AIM_TRIGGERS, trackpadAimKeys(ctx).name)
+            putString(TRACKPAD_AIM_KEYS, value.name)
+        }.apply()
+    }
+
+    internal fun trackpadAimTriggers(ctx: Context): dev.popcat19.thorutil.trackpad.AimKeys {
+        val saved = sp(ctx).getString(TRACKPAD_AIM_TRIGGERS, null)
+        return dev.popcat19.thorutil.trackpad.AimKeys.entries.firstOrNull { it.name == saved } ?: trackpadAimKeys(ctx)
+    }
+
+    internal fun setTrackpadAimTriggers(ctx: Context, value: dev.popcat19.thorutil.trackpad.AimKeys) =
+        sp(ctx).edit().putString(TRACKPAD_AIM_TRIGGERS, value.name).apply()
 
     internal fun trackpadAimTapMode(ctx: Context): AimTapMode {
         val saved = sp(ctx).getString(TRACKPAD_AIM_TAP_MODE, null)
@@ -279,8 +297,9 @@ object Prefs {
     internal fun setTrackpadAimTapMode(ctx: Context, value: AimTapMode) =
         sp(ctx).edit().putString(TRACKPAD_AIM_TAP_MODE, value.name).apply()
 
-    internal fun trackpadAimGeometry(ctx: Context): AimGeometry {
-        val prefs = sp(ctx)
+    internal fun trackpadAimGeometry(ctx: Context): AimGeometry = trackpadAimGeometry(sp(ctx))
+
+    internal fun trackpadAimGeometry(prefs: SharedPreferences): AimGeometry {
         AimGeometry.decode(prefs.getString(TRACKPAD_AIM_GEOMETRY, null))?.let { return it }
         val defaults = AimGeometry()
         val legacyHeight = prefs.getInt(TRACKPAD_AIM_HEIGHT, defaults.bottomSquare.width).coerceIn(25, 80)

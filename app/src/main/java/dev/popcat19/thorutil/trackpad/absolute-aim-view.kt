@@ -22,6 +22,7 @@ internal class AbsoluteAimView(
     private val targetWidth: Int,
     private val targetHeight: Int,
     private val target: AbsoluteAimMap.Region,
+    private val rotation: AimRotation,
     guideColor: Int,
     mirror: TrackpadMirror?,
     private val captureDensity: Int,
@@ -83,9 +84,20 @@ internal class AbsoluteAimView(
         super.onSizeChanged(w, h, oldw, oldh)
         release()
         taps.cancel()
+        if (w <= 0 || h <= 0) return
         preview?.setTransform(Matrix().apply {
-            setScale(targetWidth.toFloat() / target.width, targetHeight.toFloat() / target.height)
-            postTranslate(-target.left.toFloat() * w / target.width, -target.top.toFloat() * h / target.height)
+            val topLeft = rotation.inverse.map(0f, 0f)
+            val topRight = rotation.inverse.map(1f, 0f)
+            val bottomLeft = rotation.inverse.map(0f, 1f)
+            val left = target.left.toFloat() * w / targetWidth
+            val top = target.top.toFloat() * h / targetHeight
+            val right = (target.left + target.width).toFloat() * w / targetWidth
+            val bottom = (target.top + target.height).toFloat() * h / targetHeight
+            setPolyToPoly(
+                floatArrayOf(left, top, right, top, left, bottom), 0,
+                floatArrayOf(topLeft.x * w, topLeft.y * h, topRight.x * w, topRight.y * h, bottomLeft.x * w, bottomLeft.y * h), 0,
+                3,
+            )
         })
     }
 
@@ -95,14 +107,17 @@ internal class AbsoluteAimView(
         canvas.drawRect(inset, inset, width - inset, height - inset, guide)
         if (!released) return
         val point = lastPoint ?: return
-        val x = width.toFloat() * (point.x - target.left) / (target.width - 1).coerceAtLeast(1)
-        val y = height.toFloat() * (point.y - target.top) / (target.height - 1).coerceAtLeast(1)
-        canvas.drawCircle(x, y, dotRadius + 1f, dotOutline)
-        canvas.drawCircle(x, y, dotRadius, dot)
+        val source = rotation.inverse.map(
+            (point.x - target.left).toFloat() / (target.width - 1).coerceAtLeast(1),
+            (point.y - target.top).toFloat() / (target.height - 1).coerceAtLeast(1),
+        )
+        canvas.drawCircle(source.x * width, source.y * height, dotRadius + 1f, dotOutline)
+        canvas.drawCircle(source.x * width, source.y * height, dotRadius, dot)
     }
 
     private fun aimAt(phase: AimPhase, x: Float, y: Float) {
-        val point = target.point(x / width, y / height)
+        val rotated = rotation.map(x / width, y / height)
+        val point = target.point(rotated.x, rotated.y)
         lastPoint = point
         aim(phase, point)
     }

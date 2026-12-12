@@ -28,10 +28,9 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
     private val view = CursorView(context, position)
     private var shown = false
 
-    fun processArgs(apk: String): List<String> = listOf(
-        "su", "-c", "exec env CLASSPATH='${apk.replace("'", "'\\''")}' /system/bin/app_process /system/bin " +
-            "${FlatMouseProcess::class.java.name} ${position.width} ${position.height}",
-    )
+    fun processCommand(apk: String): String =
+        "env CLASSPATH='${apk.replace("'", "'\\''")}' /system/bin/app_process /system/bin " +
+            "${FlatMouseProcess::class.java.name} ${position.width} ${position.height}"
 
     fun show() {
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -59,13 +58,14 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
         ctx: Context,
         guideColor: Int,
         target: AbsoluteAimMap.Region,
+        rotation: AimRotation,
         mirror: TrackpadMirror?,
         tapMode: AimTapMode,
         exit: () -> Unit,
         onTouchDown: (Long) -> Unit,
         send: (String) -> Unit,
     ): AbsoluteAimView = AbsoluteAimView(
-        ctx, position.width, position.height, target, guideColor, mirror, context.resources.displayMetrics.densityDpi, exit, onTouchDown,
+        ctx, position.width, position.height, target, rotation, guideColor, mirror, context.resources.displayMetrics.densityDpi, exit, onTouchDown,
     ) { phase, point ->
         position.place(point)
         view.invalidate()

@@ -1,7 +1,7 @@
 # Trackpad
 
-- `absolute-aim-map.kt` Purpose: Size the bottom touch regions and map input to the top display.
-- `aim-geometry.kt` Purpose: Define aim region defaults and group continuous edits for Undo.
+- `absolute-aim-map.kt` Purpose: Size the bottom touch regions and map rotated aim input to the top display.
+- `aim-geometry.kt` Purpose: Store aim regions and rotation for preferences, config export, and Undo.
 - `absolute-aim-view.kt` Purpose: Render the playfield and send aim-only touch positions.
 - `aim-keys.kt` Purpose: Select tap and controller button outputs and track overlapping key holds.
 - `aim-tap-view.kt` Purpose: Capture independent tap contacts below the aim square.

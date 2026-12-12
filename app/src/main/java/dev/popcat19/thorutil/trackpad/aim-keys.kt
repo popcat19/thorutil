@@ -28,5 +28,6 @@ internal class AimKeyHolds(private val send: (right: Boolean, pressed: Boolean) 
     companion object {
         const val TAP = 1
         const val SHOULDER = 2
+        const val TRIGGER = 4
     }
 }

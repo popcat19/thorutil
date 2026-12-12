@@ -44,6 +44,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
     var lockOff by remember(epoch) { mutableStateOf(Prefs.lockSuspend(ctx)) }
     var rotDpad by remember(epoch) { mutableStateOf(Prefs.mouseRotateDpad(ctx)) }
     var ignoreTouch by remember(epoch) { mutableStateOf(Prefs.mouseIgnoreTouchFocus(ctx)) }
+    var withTrackpad by remember(epoch) { mutableStateOf(Prefs.mouseWithTrackpad(ctx)) }
     var idleHide by remember(epoch) { mutableStateOf(Prefs.mouseIdleHide(ctx)) }
     var idleSec by remember(epoch) { mutableFloatStateOf(Prefs.mouseIdleHideSec(ctx).toFloat()) }
     var dz by remember(epoch) { mutableFloatStateOf(Prefs.deadzone(ctx)) }
@@ -139,6 +140,14 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             ignoreTouch = it
             Prefs.setMouseIgnoreTouchFocus(ctx, it)
             act { if (Daemon.state().running) Daemon.restart(ctx) }
+        }
+        SwitchRow(
+            title = "Allow Mouse Emu with Trackpad",
+            subtitle = "Use the controller pointer on the top display during mouse-based Trackpad sessions. Applies when Trackpad starts.",
+            checked = withTrackpad,
+        ) {
+            withTrackpad = it
+            Prefs.setMouseWithTrackpad(ctx, it)
         }
         SwitchRow(
             title = "Hide cursor when idle",
