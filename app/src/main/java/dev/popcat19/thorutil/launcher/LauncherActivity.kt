@@ -95,6 +95,7 @@ open class LauncherActivity : Activity() {
     private var imeWasVisible = false
     private var imeOpenedAt = 0L
     private var imeShowSeq = 0L
+    private var dismissImeOnResume = false
 
     // Two-level stratified navigation: parent bento cards first, then strict-scope inner contents.
     @Volatile private var navLevel = NavLevel.CARDS
@@ -980,7 +981,8 @@ open class LauncherActivity : Activity() {
         r2AnalogDown = false
         applyPmdTheme()
         if (search.text.isNotEmpty()) search.text.clear()
-        dismissIme()
+        if (dismissImeOnResume) dismissIme()
+        dismissImeOnResume = false
         navLevel = NavLevel.CARDS
         stripScrollAnim?.cancel()
         vertScrollAnim?.cancel()
@@ -995,6 +997,22 @@ open class LauncherActivity : Activity() {
         mediaHandler.removeCallbacks(mediaPoll)
         mediaHandler.post(mediaPoll)
         updateSelectionVisuals(scrollToActive = false)
+        if (display == AynActions.BOTTOM && Prefs.imeRebindFix(applicationContext) &&
+            PinMode.current(applicationContext) == PinMode.BOTTOM
+        ) {
+            for (delayMs in longArrayOf(500L, 1300L)) {
+                mediaHandler.postDelayed({
+                    if (gen != resumeGen || live[display] !== this || isFinishing) return@postDelayed
+                    Bg.post {
+                        val rebound = PinMode.rebindIme(applicationContext)
+                        DiagLog.log(
+                            "home", DiagDomain.IME, "resume_rebind_ime",
+                            mapOf("disp" to display, "seq" to gen, "delayMs" to delayMs, "ok" to rebound),
+                        )
+                    }
+                }, delayMs)
+            }
+        }
         refreshAppsAndTasks(force = false) {
             if (!userInteractedSinceResume && !imeActive && !menuShowing) {
                 val initial = LauncherNav.initialCard(availableCards())
@@ -1071,6 +1089,7 @@ open class LauncherActivity : Activity() {
     }
 
     override fun onPause() {
+        dismissImeOnResume = imeActive || imeUp
         if (live[display] === this) live.remove(display)
         resumeGen++
         refreshGen++
