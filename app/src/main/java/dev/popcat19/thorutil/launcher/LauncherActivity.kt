@@ -96,6 +96,7 @@ open class LauncherActivity : Activity() {
     private var imeOpenedAt = 0L
     private var imeShowSeq = 0L
     private var dismissImeOnResume = false
+    private val imeRebindCallbacks = mutableListOf<Runnable>()
 
     // Two-level stratified navigation: parent bento cards first, then strict-scope inner contents.
     @Volatile private var navLevel = NavLevel.CARDS
@@ -997,22 +998,7 @@ open class LauncherActivity : Activity() {
         mediaHandler.removeCallbacks(mediaPoll)
         mediaHandler.post(mediaPoll)
         updateSelectionVisuals(scrollToActive = false)
-        if (display == AynActions.BOTTOM && Prefs.imeRebindFix(applicationContext) &&
-            PinMode.current(applicationContext) == PinMode.BOTTOM
-        ) {
-            for (delayMs in longArrayOf(500L, 1300L)) {
-                mediaHandler.postDelayed({
-                    if (gen != resumeGen || live[display] !== this || isFinishing) return@postDelayed
-                    Bg.post {
-                        val rebound = PinMode.rebindIme(applicationContext)
-                        DiagLog.log(
-                            "home", DiagDomain.IME, "resume_rebind_ime",
-                            mapOf("disp" to display, "seq" to gen, "delayMs" to delayMs, "ok" to rebound),
-                        )
-                    }
-                }, delayMs)
-            }
-        }
+        schedulePinnedImeRebind("resume")
         refreshAppsAndTasks(force = false) {
             if (!userInteractedSinceResume && !imeActive && !menuShowing) {
                 val initial = LauncherNav.initialCard(availableCards())
@@ -1080,7 +1066,10 @@ open class LauncherActivity : Activity() {
                 "menu" to menuShowing,
             ),
         )
-        if (!hasFocus) {
+        if (hasFocus) {
+            schedulePinnedImeRebind("window-focus")
+        } else {
+            cancelPinnedImeRebind()
             stopKeyRepeat()
             stopStickRepeat()
             stopRightStickScroll()
@@ -1088,7 +1077,41 @@ open class LauncherActivity : Activity() {
         }
     }
 
+    private fun schedulePinnedImeRebind(reason: String) {
+        if (display != AynActions.BOTTOM || !Prefs.imeRebindFix(applicationContext) ||
+            PinMode.current(applicationContext) != PinMode.BOTTOM
+        ) return
+        cancelPinnedImeRebind()
+        val gen = resumeGen
+        for (delayMs in longArrayOf(500L, 1300L)) {
+            val callback = Runnable {
+                if (gen != resumeGen || live[display] !== this || isFinishing || !hasWindowFocus()) {
+                    DiagLog.log(
+                        "home", DiagDomain.IME, "rebind_skipped",
+                        mapOf("disp" to display, "seq" to gen, "reason" to reason, "delayMs" to delayMs, "focus" to hasWindowFocus()),
+                    )
+                    return@Runnable
+                }
+                Bg.post {
+                    val rebound = PinMode.rebindIme(applicationContext)
+                    DiagLog.log(
+                        "home", DiagDomain.IME, "focus_rebind_ime",
+                        mapOf("disp" to display, "seq" to gen, "reason" to reason, "delayMs" to delayMs, "ok" to rebound),
+                    )
+                }
+            }
+            imeRebindCallbacks.add(callback)
+            mediaHandler.postDelayed(callback, delayMs)
+        }
+    }
+
+    private fun cancelPinnedImeRebind() {
+        imeRebindCallbacks.forEach(mediaHandler::removeCallbacks)
+        imeRebindCallbacks.clear()
+    }
+
     override fun onPause() {
+        cancelPinnedImeRebind()
         dismissImeOnResume = imeActive || imeUp
         if (live[display] === this) live.remove(display)
         resumeGen++
