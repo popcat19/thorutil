@@ -47,6 +47,9 @@ object Export {
         Prefs.TRACKPAD_AIM_GEOMETRY to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_MIRROR to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_GYRO to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_LEFT_HANDED to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_BUTTON_TAPS to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_DUAL to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_KEYS to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_TRIGGERS to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_TAP_MODE to Section.TRACKPAD,
@@ -130,6 +133,9 @@ object Export {
             Prefs.TRACKPAD_AIM_GEOMETRY to Prefs.trackpadAimGeometry(ctx).encode(),
             Prefs.TRACKPAD_AIM_MIRROR to Prefs.trackpadAimMirror(ctx),
             Prefs.TRACKPAD_AIM_GYRO to Prefs.trackpadAimGyro(ctx),
+            Prefs.TRACKPAD_AIM_LEFT_HANDED to Prefs.trackpadAimLeftHanded(ctx),
+            Prefs.TRACKPAD_AIM_BUTTON_TAPS to Prefs.trackpadAimButtonTaps(ctx),
+            Prefs.TRACKPAD_AIM_DUAL to Prefs.trackpadAimDual(ctx),
             Prefs.TRACKPAD_AIM_KEYS to Prefs.trackpadAimKeys(ctx).name,
             Prefs.TRACKPAD_AIM_TRIGGERS to Prefs.trackpadAimTriggers(ctx).name,
             Prefs.TRACKPAD_AIM_TAP_MODE to Prefs.trackpadAimTapMode(ctx).name,
@@ -175,7 +181,8 @@ object Export {
             if (section(k) !in selected) continue
             when (k) {
                 Prefs.AYN_TRACKPAD_SHORTCUT, Prefs.MOUSE_WITH_TRACKPAD, Prefs.MOUSE_PASS_FACE_BUTTONS,
-                Prefs.TRACKPAD_MOUSE_BUTTONS, Prefs.TRACKPAD_MOUSE_STICKS, Prefs.TRACKPAD_AIM_MIRROR, Prefs.TRACKPAD_AIM_GYRO ->
+                Prefs.TRACKPAD_MOUSE_BUTTONS, Prefs.TRACKPAD_MOUSE_STICKS, Prefs.TRACKPAD_AIM_MIRROR, Prefs.TRACKPAD_AIM_GYRO,
+                Prefs.TRACKPAD_AIM_LEFT_HANDED, Prefs.TRACKPAD_AIM_BUTTON_TAPS, Prefs.TRACKPAD_AIM_DUAL ->
                     require(v is Boolean) { "Invalid toggle: $k" }
                 Prefs.TRACKPAD_ALT_OPACITY -> require(v is Int && v in 0..100) { "Invalid trackpad opacity" }
                 Prefs.TRACKPAD_SENSITIVITY -> require(v is Int && v in 25..300) { "Invalid trackpad sensitivity" }

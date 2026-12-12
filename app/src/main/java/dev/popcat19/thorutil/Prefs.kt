@@ -62,6 +62,9 @@ object Prefs {
     internal const val TRACKPAD_MOUSE_BUTTONS = "trackpad_mouse_buttons"
     internal const val TRACKPAD_MOUSE_STICKS = "trackpad_mouse_sticks"
     internal const val TRACKPAD_AIM_GYRO = "trackpad_aim_gyro"
+    internal const val TRACKPAD_AIM_LEFT_HANDED = "trackpad_aim_left_handed"
+    internal const val TRACKPAD_AIM_BUTTON_TAPS = "trackpad_aim_button_taps"
+    internal const val TRACKPAD_AIM_DUAL = "trackpad_aim_dual"
     internal const val TRACKPAD_AIM_KEYS = "trackpad_aim_keys"
     internal const val TRACKPAD_AIM_TRIGGERS = "trackpad_aim_triggers"
     internal const val TRACKPAD_AIM_TAP_MODE = "trackpad_aim_tap_mode"
@@ -284,6 +287,12 @@ object Prefs {
     fun setTrackpadAimMirror(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_MIRROR, value).apply()
     internal fun trackpadAimGyro(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_GYRO, false)
     internal fun setTrackpadAimGyro(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_GYRO, value).apply()
+    internal fun trackpadAimLeftHanded(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_LEFT_HANDED, false)
+    internal fun setTrackpadAimLeftHanded(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_LEFT_HANDED, value).apply()
+    internal fun trackpadAimButtonTaps(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_BUTTON_TAPS, false)
+    internal fun setTrackpadAimButtonTaps(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_BUTTON_TAPS, value).apply()
+    internal fun trackpadAimDual(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_DUAL, false)
+    internal fun setTrackpadAimDual(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_DUAL, value).apply()
     internal fun trackpadAimKeys(ctx: Context) = dev.popcat19.thorutil.trackpad.AimKeys.entries.firstOrNull {
         it.name == sp(ctx).getString(TRACKPAD_AIM_KEYS, null)
     } ?: dev.popcat19.thorutil.trackpad.AimKeys.PASSTHROUGH

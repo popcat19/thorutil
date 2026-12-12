@@ -74,32 +74,47 @@ internal data class AimRotation(val degrees: Int = 0) {
     val foregroundDegrees get() = -degrees.toFloat()
 }
 
-internal class AbsoluteAimContact {
-    private var pointerId: Int? = null
+internal class AbsoluteAimContact(private val capacity: Int = 1) {
+    private val ids = LinkedHashSet<Int>(capacity)
     private val outside = mutableSetOf<Int>()
+    val empty get() = ids.isEmpty()
 
-    fun start(id: Int) {
+    fun start(id: Int): Boolean {
+        if (ids.size >= capacity || !ids.add(id)) return false
         outside.remove(id)
-        pointerId = id
+        return true
     }
 
-    fun owns(id: Int): Boolean = pointerId == id
+    fun owns(id: Int): Boolean = id in ids
+
+    fun center(position: (Int) -> AbsoluteAimMap.Fraction?): AbsoluteAimMap.Fraction? {
+        var x = 0f
+        var y = 0f
+        var count = 0
+        for (id in ids) {
+            val point = position(id) ?: continue
+            x += point.x
+            y += point.y
+            count++
+        }
+        return if (count == 0) null else AbsoluteAimMap.Fraction(x / count, y / count)
+    }
 
     fun canEnter(id: Int, inside: Boolean): Boolean {
         if (!inside) {
             outside.add(id)
             return false
         }
-        return pointerId == null && outside.remove(id)
+        return ids.size < capacity && id in outside
     }
 
     fun lift(id: Int) {
         outside.remove(id)
-        if (owns(id)) pointerId = null
+        ids.remove(id)
     }
 
     fun cancel() {
-        pointerId = null
+        ids.clear()
         outside.clear()
     }
 }

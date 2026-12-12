@@ -220,7 +220,10 @@ internal object TrackpadSession {
                     }
                 }
                 val aimDisplay = if (absolute) checkNotNull(flatCursor).snapshot() else null
-                val geometry = aimDisplay?.let { Prefs.trackpadAimGeometry(ctx) }
+                val leftHanded = absolute && Prefs.trackpadAimLeftHanded(ctx)
+                val buttonTaps = absolute && Prefs.trackpadAimButtonTaps(ctx)
+                val dualAim = absolute && Prefs.trackpadAimDual(ctx)
+                val geometry = aimDisplay?.let { Prefs.trackpadAimGeometry(ctx).forHand(leftHanded) }
                 val playfield = aimDisplay?.let { checkNotNull(geometry).playfield.square(it.width, it.height) }
                 val keyHolds = AimKeyHolds { right, pressed ->
                     val command = checkNotNull(flatCursor).aimKey(right, pressed)
@@ -264,7 +267,7 @@ internal object TrackpadSession {
                 val shown = surface.show(palette, absolute) { wc ->
                     if (playfield != null) {
                         checkNotNull(flatCursor).aimSurface(
-                            wc, palette.base04Argb, playfield, checkNotNull(geometry), mirror, tapMode, gyroEnabled,
+                            wc, palette.base04Argb, playfield, checkNotNull(geometry), mirror, tapMode, gyroEnabled, dualAim,
                             ::stop, { lastAimDown = it }, tapContacts,
                         ) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
@@ -307,15 +310,22 @@ internal object TrackpadSession {
                         }
                         return@input true
                     }
-                    val mapping = when (code) {
-                        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> shoulders
-                        KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2 -> triggers
+                    val aimButton = when (code) {
+                        KeyEvent.KEYCODE_BUTTON_L1 -> AimButton(physicalRight = false, trigger = false)
+                        KeyEvent.KEYCODE_BUTTON_R1 -> AimButton(physicalRight = true, trigger = false)
+                        KeyEvent.KEYCODE_BUTTON_L2 -> AimButton(physicalRight = false, trigger = true)
+                        KeyEvent.KEYCODE_BUTTON_R2 -> AimButton(physicalRight = true, trigger = true)
                         else -> return@input false
                     }
-                    val trigger = code == KeyEvent.KEYCODE_BUTTON_L2 || code == KeyEvent.KEYCODE_BUTTON_R2
-                    val right = code == KeyEvent.KEYCODE_BUTTON_R1 || code == KeyEvent.KEYCODE_BUTTON_R2
-                    val source = if (trigger) AimKeyHolds.TRIGGER else AimKeyHolds.SHOULDER
-                    when (mapping) {
+                    val tapSlot = aimButton.tapSlot(buttonTaps, leftHanded)
+                    if (tapSlot != null && tapContacts != null) {
+                        val x = if ((tapSlot == 1) xor leftHanded) 0.75f else 0.25f
+                        tapContacts.button(tapSlot, pressed, x)
+                        return@input true
+                    }
+                    val right = aimButton.right(leftHanded)
+                    val source = if (aimButton.trigger) AimKeyHolds.TRIGGER else AimKeyHolds.SHOULDER
+                    when (if (aimButton.trigger) triggers else shoulders) {
                         AimKeys.KEYBOARD -> keyHolds.update(right, source, pressed)
                         AimKeys.MOUSE -> mouseHolds.update(right, source, pressed)
                         AimKeys.PASSTHROUGH -> return@input false

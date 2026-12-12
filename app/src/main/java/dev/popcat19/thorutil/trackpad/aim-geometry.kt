@@ -11,6 +11,16 @@ internal data class AimGeometry(
     fun bottom(mode: AimTapMode): AbsoluteAimMap.Placement =
         if (mode == AimTapMode.BUTTONS) bottomButtons else bottomSquare
 
+    fun mirrored(): AimGeometry = copy(
+        bottomSquare = bottomSquare.copy(x = 100 - bottomSquare.x),
+        bottomButtons = bottomButtons.copy(x = 100 - bottomButtons.x),
+        playfield = playfield.copy(x = 100 - playfield.x),
+        tapTarget = tapTarget.copy(x = 100 - tapTarget.x),
+        rotation = AimRotation(rotation.clockwiseDegrees),
+    )
+
+    fun forHand(leftHanded: Boolean): AimGeometry = if (leftHanded) mirrored() else this
+
     fun encode(): String = listOf(bottomSquare, bottomButtons, playfield, tapTarget)
         .joinToString(";", postfix = ";${rotation.degrees}") { "${it.width},${it.height},${it.x},${it.y}" }
 

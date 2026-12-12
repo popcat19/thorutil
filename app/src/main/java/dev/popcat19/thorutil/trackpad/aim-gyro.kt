@@ -62,10 +62,19 @@ internal class AimPosition {
         return follow(point)
     }
 
+    fun rebase(point: AbsoluteAimMap.Fraction) {
+        val current = nudge(0f, 0f)
+        touch = bounded(point)
+        offset = AbsoluteAimMap.Fraction(current.x - touch.x, current.y - touch.y)
+    }
+
     fun follow(point: AbsoluteAimMap.Fraction): AbsoluteAimMap.Fraction {
-        touch = AbsoluteAimMap.Fraction(point.x.coerceIn(0f, 1f), point.y.coerceIn(0f, 1f))
+        touch = bounded(point)
         return nudge(0f, 0f)
     }
+
+    private fun bounded(point: AbsoluteAimMap.Fraction) =
+        AbsoluteAimMap.Fraction(point.x.coerceIn(0f, 1f), point.y.coerceIn(0f, 1f))
 
     fun nudge(dx: Float, dy: Float): AbsoluteAimMap.Fraction {
         val x = (touch.x + offset.x + dx).coerceIn(0f, 1f)

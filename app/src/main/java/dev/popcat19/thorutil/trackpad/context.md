@@ -5,7 +5,7 @@
 - `absolute-aim-view.kt` Purpose: Draw the rotated aim foreground and route touches against it.
 - `aim-gyro.kt` Purpose: Convert gyroscope samples into relative aim movement while the overlay is attached.
 - `aim-keys.kt` Purpose: Select tap and controller button outputs and track overlapping key holds.
-- `aim-tap-contacts.kt` Purpose: Keep up to two tap contacts assigned to their output slots until release.
+- `aim-tap-contacts.kt` Purpose: Share two tap slots between fingers and controller buttons.
 - `flat-cursor-position.kt` Purpose: Store and clamp relative and absolute pointer positions.
 - `flat-trackpad-cursor.kt` Purpose: Draw the flat pointer without taking focus or touch.
 - `FlatMouseProcess.java` Purpose: Send top-screen mouse and keyboard events and combine aim and tap contacts into one touchscreen stream.

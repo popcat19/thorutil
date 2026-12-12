@@ -55,6 +55,9 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     var sensitivity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadSensitivity(ctx)) }
     var mirror by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimMirror(ctx)) }
     var gyro by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimGyro(ctx)) }
+    var leftHanded by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimLeftHanded(ctx)) }
+    var buttonTaps by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimButtonTaps(ctx)) }
+    var dualAim by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimDual(ctx)) }
     val hasGyro = remember(ctx) {
         ctx.getSystemService(SensorManager::class.java).getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
     }
@@ -63,6 +66,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     var tapMode by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimTapMode(ctx)) }
     var geometry by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimGeometry(ctx)) }
     val defaults = remember { AimGeometry() }
+    val layout = geometry.forHand(leftHanded)
     var previousGeometry by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimUndo(ctx)) }
     val canStart = !active && !starting
     val undo = remember(ctx, canStart, tapMode) { AimGeometryUndo() }
@@ -161,10 +165,18 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 AimTapMode.BUTTONS -> "Use a controller or keyboard to hit notes."
             }, style = body)
             Text("Tap the lower screen with four fingers to return to passthrough.", style = body)
-            NumberSetting("Aim area rotation", geometry.rotation.clockwiseDegrees.toFloat(), 0f..359f, 1f, 0, "°", inlineRail = true,
+            SwitchRow("Left-handed mode", leftHanded, subtitle = "Swap shoulder and trigger sides and mirror the aim layout.") {
+                leftHanded = it
+                Prefs.setTrackpadAimLeftHanded(ctx, it)
+            }
+            SwitchRow("Dual aim", dualAim, subtitle = "Average movement from two thumbs in the aim area.") {
+                dualAim = it
+                Prefs.setTrackpadAimDual(ctx, it)
+            }
+            NumberSetting("Aim area rotation", layout.rotation.clockwiseDegrees.toFloat(), 0f..359f, 1f, 0, "°", inlineRail = true,
                 onEditingChange = { undo.editingChanged("Aim area rotation", it) },
             ) {
-                editGeometry(geometry.copy(rotation = AimRotation((360 - it.roundToInt()) % 360)))
+                editGeometry(layout.copy(rotation = AimRotation((360 - it.roundToInt()) % 360)).forHand(leftHanded))
             }
             SwitchRow(
                 "Gyro aim (experimental)", gyro,
@@ -194,41 +206,52 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             }
             val buttonsOnly = tapMode == AimTapMode.BUTTONS
             Text("Bottom-screen aim area", style = body)
-            AimRegionPreview(AynActions.BOTTOM, geometry.rotation.foregroundDegrees, tapsBehind = true) { width, height ->
-                val area = AbsoluteAimMap.bottomArea(width, height, geometry.bottom(tapMode), buttonsOnly, geometry.rotation)
+            AimRegionPreview(AynActions.BOTTOM, layout.rotation.foregroundDegrees, tapsBehind = true) { width, height ->
+                val area = AbsoluteAimMap.bottomArea(width, height, layout.bottom(tapMode), buttonsOnly, layout.rotation)
                 area.region to AbsoluteAimMap.Region(0, 0, width, height).takeUnless { buttonsOnly }
             }
             AimRegionSettings(
-                "Bottom aim", geometry.bottom(tapMode), square = !buttonsOnly, onEditing = undo::editingChanged,
+                "Bottom aim", layout.bottom(tapMode), square = !buttonsOnly, onEditing = undo::editingChanged,
             ) { update ->
-                if (buttonsOnly) editGeometry(geometry.copy(bottomButtons = update(geometry.bottomButtons)))
-                else editGeometry(geometry.copy(bottomSquare = update(geometry.bottomSquare)))
+                val updated = if (buttonsOnly) layout.copy(bottomButtons = update(layout.bottomButtons))
+                else layout.copy(bottomSquare = update(layout.bottomSquare))
+                editGeometry(updated.forHand(leftHanded))
             }
             Text("Top-screen regions", style = body)
             AimRegionPreview(AynActions.TOP) { width, height ->
-                val tap = geometry.tapTarget.rectangle(width, height).takeIf { tapMode == AimTapMode.TOUCHSCREEN }
-                geometry.playfield.square(width, height) to tap
+                val tap = layout.tapTarget.rectangle(width, height).takeIf { tapMode == AimTapMode.TOUCHSCREEN }
+                layout.playfield.square(width, height) to tap
             }
-            AimRegionSettings("Playfield", geometry.playfield, square = true, onEditing = undo::editingChanged) {
-                editGeometry(geometry.copy(playfield = it(geometry.playfield)))
+            AimRegionSettings("Playfield", layout.playfield, square = true, onEditing = undo::editingChanged) {
+                editGeometry(layout.copy(playfield = it(layout.playfield)).forHand(leftHanded))
             }
             if (tapMode == AimTapMode.TOUCHSCREEN) {
-                AimRegionSettings("Touchscreen target", geometry.tapTarget, square = false, onEditing = undo::editingChanged) {
-                    editGeometry(geometry.copy(tapTarget = it(geometry.tapTarget)))
+                AimRegionSettings("Touchscreen target", layout.tapTarget, square = false, onEditing = undo::editingChanged) {
+                    editGeometry(layout.copy(tapTarget = it(layout.tapTarget)).forHand(leftHanded))
                 }
             }
             SwitchRow("Mirror top-screen playfield", mirror, subtitle = "Shows a live preview after Android screen capture consent.") {
                 mirror = it
                 Prefs.setTrackpadAimMirror(ctx, it)
             }
+            val tapSide = if (leftHanded) "R1/R2" else "L1/L2"
+            SwitchRow(
+                title = "$tapSide use tap area",
+                checked = buttonTaps && !buttonsOnly,
+                enabled = !buttonsOnly,
+                subtitle = "Use tap slots 1 and 2 with Z/X or Touchscreen output.",
+            ) {
+                buttonTaps = it
+                Prefs.setTrackpadAimButtonTaps(ctx, it)
+            }
             val buttonOptions = AimKeys.entries.filter { it.forMode(tapMode) == it }
             val buttonLabels = buttonOptions.map { it.label }
-            Text("Shoulders (L1 / R1)", style = body)
+            Text(if (buttonTaps && !buttonsOnly) "Shoulder (${if (leftHanded) "L1" else "R1"})" else "Shoulders (L1 / R1)", style = body)
             PmdSegmentedRow(buttonLabels, buttonOptions.indexOf(keys.forMode(tapMode)), onSelect = {
                 keys = buttonOptions[it]
                 Prefs.setTrackpadAimKeys(ctx, keys)
             })
-            Text("Triggers (L2 / R2)", style = body)
+            Text(if (buttonTaps && !buttonsOnly) "Trigger (${if (leftHanded) "L2" else "R2"})" else "Triggers (L2 / R2)", style = body)
             PmdSegmentedRow(buttonLabels, buttonOptions.indexOf(triggers.forMode(tapMode)), onSelect = {
                 triggers = buttonOptions[it]
                 Prefs.setTrackpadAimTriggers(ctx, triggers)

@@ -62,13 +62,14 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
         mirror: TrackpadMirror?,
         tapMode: AimTapMode,
         gyroEnabled: Boolean,
+        dualAim: Boolean,
         exit: () -> Unit,
         onTouchDown: (Long) -> Unit,
         tapContacts: AimTapContacts?,
         send: (String) -> Unit,
     ): AbsoluteAimView = AbsoluteAimView(
         ctx, position.width, position.height, target, geometry.bottom(tapMode), geometry.rotation, tapMode,
-        gyroEnabled, rotation, guideColor, mirror,
+        gyroEnabled, dualAim, rotation, guideColor, mirror,
         context.resources.displayMetrics.densityDpi, exit, onTouchDown, tapContacts,
     ) { phase, point ->
         position.place(point)

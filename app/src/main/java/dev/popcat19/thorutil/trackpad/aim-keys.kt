@@ -14,6 +14,13 @@ internal enum class AimTapMode(val label: String) {
 
 internal enum class AimPhase { DOWN, MOVE, UP, HOVER }
 
+internal data class AimButton(val physicalRight: Boolean, val trigger: Boolean) {
+    fun right(leftHanded: Boolean): Boolean = physicalRight xor leftHanded
+
+    fun tapSlot(enabled: Boolean, leftHanded: Boolean): Int? =
+        if (!enabled || right(leftHanded)) null else if (trigger) 1 else 0
+}
+
 internal class AimKeyHolds(private val send: (right: Boolean, pressed: Boolean) -> Unit) {
     private val sources = IntArray(2)
 

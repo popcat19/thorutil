@@ -143,12 +143,71 @@ class AbsoluteAimMapTest {
     }
 
     @Test
+    fun fingerAndShoulderKeepTheSharedTapHeldUntilBothRelease() {
+        val events = mutableListOf<Pair<Int, Boolean>>()
+        val taps = AimTapContacts { slot, pressed, _, _ -> events.add(slot to pressed) }
+        taps.button(0, true, 0.25f)
+        taps.press(4, 0f, 0f)
+        taps.button(0, false, 0.25f)
+        assertEquals(listOf(0 to true), events)
+        taps.lift(4)
+        taps.press(6, 0f, 0f)
+        taps.button(0, true, 0.25f)
+        taps.cancel()
+        taps.button(0, false, 0.25f)
+        assertEquals(listOf(0 to true, 0 to false, 0 to true, 0 to false), events)
+    }
+
+    @Test
+    fun leftHandedModeSwapsTapButtonsAndMirrorsLayoutReversibly() {
+        val geometry = AimGeometry(
+            bottomSquare = AbsoluteAimMap.Placement(60, 60, 25, 0),
+            playfield = AbsoluteAimMap.Placement(70, 70, 10, 30),
+            rotation = AimRotation(35),
+        )
+        val mirrored = geometry.forHand(true)
+        assertEquals(75, mirrored.bottomSquare.x)
+        assertEquals(90, mirrored.playfield.x)
+        assertEquals(0, mirrored.tapTarget.x)
+        assertEquals(325, mirrored.rotation.degrees)
+        assertEquals(geometry, mirrored.forHand(true))
+        assertEquals(0, AimButton(false, false).tapSlot(enabled = true, leftHanded = false))
+        assertEquals(1, AimButton(true, true).tapSlot(enabled = true, leftHanded = true))
+        assertEquals(null, AimButton(false, true).tapSlot(enabled = true, leftHanded = true))
+        assertTrue(AimButton(false, false).right(leftHanded = true))
+    }
+
+    @Test
+    fun dualAimAveragesMovementAndKeepsPositionWhenThumbsJoinOrLeave() {
+        fun point(x: Float) = AbsoluteAimMap.Fraction(x, 0.5f)
+        val aim = AimPosition()
+        val contact = AbsoluteAimContact(capacity = 2)
+        val points = mutableMapOf(1 to point(0.25f), 2 to point(0.75f))
+        contact.start(1)
+        aim.anchor(checkNotNull(contact.center(points::get)))
+        assertTrue(contact.start(2))
+        assertFalse(contact.start(3))
+        aim.rebase(checkNotNull(contact.center(points::get)))
+        assertEquals(point(0.25f), aim.follow(checkNotNull(contact.center(points::get))))
+        points[2] = point(1f)
+        assertEquals(point(0.375f), aim.follow(checkNotNull(contact.center(points::get))))
+        contact.lift(1)
+        aim.rebase(checkNotNull(contact.center(points::get)))
+        assertEquals(point(0.375f), aim.follow(checkNotNull(contact.center(points::get))))
+        points[2] = point(0.875f)
+        assertEquals(point(0.25f), aim.follow(checkNotNull(contact.center(points::get))))
+    }
+
+    @Test
     fun trackpadConfigValidatesGeometryAndIndependentTriggerMapping() {
         val section = setOf(Export.Section.TRACKPAD)
         val geometry = AimGeometry(rotation = AimRotation(45)).encode()
         val settings = sequenceOf(
             Prefs.TRACKPAD_AIM_GEOMETRY to geometry, Prefs.TRACKPAD_AIM_TRIGGERS to AimKeys.MOUSE.name,
             Prefs.TRACKPAD_AIM_GYRO to true,
+            Prefs.TRACKPAD_AIM_LEFT_HANDED to true,
+            Prefs.TRACKPAD_AIM_BUTTON_TAPS to true,
+            Prefs.TRACKPAD_AIM_DUAL to true,
         )
         assertEquals(section, Export.stage(settings, section).affectedSections)
         assertTrue(runCatching {
