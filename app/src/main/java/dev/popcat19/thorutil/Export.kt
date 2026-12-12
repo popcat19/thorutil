@@ -39,6 +39,7 @@ object Export {
         ProfileOption.ROTATE_DPAD.key to Section.MOUSE,
         "mouse_ignore_touch_focus" to Section.MOUSE,
         Prefs.MOUSE_WITH_TRACKPAD to Section.MOUSE,
+        Prefs.MOUSE_PASS_FACE_BUTTONS to Section.MOUSE,
         Prefs.TRACKPAD_ALT_OPACITY to Section.TRACKPAD,
         Prefs.TRACKPAD_SENSITIVITY to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_GEOMETRY to Section.TRACKPAD,
@@ -119,6 +120,7 @@ object Export {
             ProfileOption.HIDE_CURSOR.key to Prefs.mouseIdleHide(ctx),
             ProfileOption.REVERSE_PORTRAIT.key to Prefs.rotationReverseInCycle(ctx),
             Prefs.MOUSE_WITH_TRACKPAD to Prefs.mouseWithTrackpad(ctx),
+            Prefs.MOUSE_PASS_FACE_BUTTONS to Prefs.mousePassFaceButtons(ctx),
             Prefs.TRACKPAD_ALT_OPACITY to Prefs.trackpadAltOpacity(ctx),
             Prefs.TRACKPAD_SENSITIVITY to Prefs.trackpadSensitivity(ctx),
             Prefs.TRACKPAD_AIM_GEOMETRY to Prefs.trackpadAimGeometry(ctx).encode(),
@@ -168,7 +170,8 @@ object Export {
         for ((k, v) in entries) {
             if (section(k) !in selected) continue
             when (k) {
-                Prefs.AYN_TRACKPAD_SHORTCUT, Prefs.MOUSE_WITH_TRACKPAD, Prefs.TRACKPAD_AIM_MIRROR, Prefs.TRACKPAD_AIM_GYRO ->
+                Prefs.AYN_TRACKPAD_SHORTCUT, Prefs.MOUSE_WITH_TRACKPAD, Prefs.MOUSE_PASS_FACE_BUTTONS,
+                Prefs.TRACKPAD_AIM_MIRROR, Prefs.TRACKPAD_AIM_GYRO ->
                     require(v is Boolean) { "Invalid toggle: $k" }
                 Prefs.TRACKPAD_ALT_OPACITY -> require(v is Int && v in 0..100) { "Invalid trackpad opacity" }
                 Prefs.TRACKPAD_SENSITIVITY -> require(v is Int && v in 25..300) { "Invalid trackpad sensitivity" }

@@ -45,6 +45,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
     var rotDpad by remember(epoch) { mutableStateOf(Prefs.mouseRotateDpad(ctx)) }
     var ignoreTouch by remember(epoch) { mutableStateOf(Prefs.mouseIgnoreTouchFocus(ctx)) }
     var withTrackpad by remember(epoch) { mutableStateOf(Prefs.mouseWithTrackpad(ctx)) }
+    var passFaceButtons by remember(epoch) { mutableStateOf(Prefs.mousePassFaceButtons(ctx)) }
     var idleHide by remember(epoch) { mutableStateOf(Prefs.mouseIdleHide(ctx)) }
     var idleSec by remember(epoch) { mutableFloatStateOf(Prefs.mouseIdleHideSec(ctx).toFloat()) }
     var dz by remember(epoch) { mutableFloatStateOf(Prefs.deadzone(ctx)) }
@@ -148,6 +149,15 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         ) {
             withTrackpad = it
             Prefs.setMouseWithTrackpad(ctx, it)
+        }
+        SwitchRow(
+            title = "Pass face buttons to apps",
+            subtitle = "Keep A, B, X, and Y as gamepad buttons while the sticks move the mouse and scroll. R3 still middle-clicks.",
+            checked = passFaceButtons,
+        ) {
+            passFaceButtons = it
+            Prefs.setMousePassFaceButtons(ctx, it)
+            act { Daemon.applyButtonMapping(ctx) }
         }
         SwitchRow(
             title = "Hide cursor when idle",

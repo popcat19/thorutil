@@ -75,12 +75,16 @@ object Daemon {
         }
     }
 
-    fun start(ctx: Context): Boolean = synchronized(proc.lock) {
+    fun start(ctx: Context): Boolean = start(ctx, active = false)
+
+    private fun start(ctx: Context, active: Boolean): Boolean = synchronized(proc.lock) {
         stopped = false
+        val activate = if (active) " -a" else ""
+        val faceButtons = if (Prefs.mousePassFaceButtons(ctx)) " -b" else ""
         val dpad = if (Prefs.mouseRotateDpad(ctx)) " -r" else ""
         val touch = if (Prefs.mouseIgnoreTouchFocus(ctx)) " -t" else ""
         val idle = if (Prefs.mouseIdleHide(ctx)) " -i ${Prefs.mouseIdleHideSec(ctx)}" else ""
-        val args = "-d ${Prefs.deadzone(ctx)} -p ${Prefs.pointerSpeed(ctx)} -s ${Prefs.scrollSpeed(ctx)}$dpad$touch$idle"
+        val args = "-d ${Prefs.deadzone(ctx)} -p ${Prefs.pointerSpeed(ctx)} -s ${Prefs.scrollSpeed(ctx)}$dpad$touch$idle$faceButtons$activate"
         // Remove stale root-owned touch file before launch so shell-run daemon can overwrite it.
         proc.launch(ctx, args = args, preCmd = "rm -f $TOUCH")
     }
@@ -127,10 +131,18 @@ object Daemon {
 
     fun setSuspended(on: Boolean): Boolean = setSuspended(SuspendReason.KEYGUARD, on)
 
-    fun restart(ctx: Context): Boolean = synchronized(proc.lock) {
+    internal fun applyButtonMapping(ctx: Context) = synchronized(proc.lock) {
+        val state = proc.readStateLine() ?: return@synchronized
+        val fields = state.trim().split(' ')
+        restart(ctx, active = fields.firstOrNull() == "1" || fields.getOrNull(2) == "1")
+    }
+
+    fun restart(ctx: Context): Boolean = restart(ctx, active = false)
+
+    private fun restart(ctx: Context, active: Boolean): Boolean = synchronized(proc.lock) {
         proc.kill()
         proc.waitStopped()
-        start(ctx)
+        start(ctx, active)
     }
 }
 

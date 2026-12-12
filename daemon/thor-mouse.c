@@ -44,6 +44,7 @@ static double deadzone = 0.02;
 static double pointer_speed = 1000.0;
 static double scroll_speed = 12.0;
 static int rotate_dpad = 0;
+static int pass_face_buttons = 0;
 static int ignore_touch_focus = 0;
 static int idle_hide_ms = 0;
 static const char *state_path = "/data/local/tmp/thorutil-mouse.state";
@@ -345,11 +346,11 @@ static void destroy(int *fd) {
 static int mouse_btn_index(int code) {
     switch (code) {
     // BTN_NORTH/BTN_WEST are X/Y on this pad (keylayout 0x133/0x134).
-    case BTN_SOUTH: return 0;  // A -> left
-    case BTN_NORTH: return 1;  // X -> right
-    case BTN_THUMBR: return 2; // R3 -> middle
-    case BTN_EAST: return 3;   // B -> back
-    case BTN_WEST: return 4;   // Y -> forward
+    case BTN_SOUTH: return pass_face_buttons ? -1 : 0;  // A -> left
+    case BTN_NORTH: return pass_face_buttons ? -1 : 1;  // X -> right
+    case BTN_THUMBR: return 2;                          // R3 -> middle
+    case BTN_EAST: return pass_face_buttons ? -1 : 3;   // B -> back
+    case BTN_WEST: return pass_face_buttons ? -1 : 4;   // Y -> forward
     default: return -1;
     }
 }
@@ -720,9 +721,10 @@ static int read_focus_lock(void) {
 
 static void usage(const char *argv0) {
     fprintf(stderr,
-            "usage: %s [-a] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer px/s] [-s scroll detents/s] [-f state file]\n"
+            "usage: %s [-a] [-b] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer px/s] [-s scroll detents/s] [-f state file]\n"
             "       %s -k | -P\n"
             "  -a  start in mouse mode\n"
+            "  -b  pass A/B/X/Y to apps in mouse mode\n"
             "  -r  rotate D-pad to match display orientation in mouse mode\n"
             "  -t  ignore touch focus and start mouse mode on top screen\n"
             "  -i  hide cursor after N idle seconds in mouse mode (0 = off)\n"
@@ -736,11 +738,12 @@ static void usage(const char *argv0) {
 
 int main(int argc, char **argv) {
     int start_active = 0, opt;
-    while ((opt = getopt(argc, argv, "arti:d:p:s:f:hkP")) != -1) {
+    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkP")) != -1) {
         switch (opt) {
         case 'k': return ayn_tap();
         case 'P': return trackpad_stream();
         case 'a': start_active = 1; break;
+        case 'b': pass_face_buttons = 1; break;
         case 'r': rotate_dpad = 1; break;
         case 't': ignore_touch_focus = 1; break;
         case 'i': idle_hide_ms = atoi(optarg) * 1000; break;

@@ -51,6 +51,7 @@ object Prefs {
     private const val PIP_FIX_MODE = "pip_fix_mode"
     private const val MOUSE_IGNORE_TOUCH_FOCUS = "mouse_ignore_touch_focus"
     internal const val MOUSE_WITH_TRACKPAD = "mouse_with_trackpad"
+    internal const val MOUSE_PASS_FACE_BUTTONS = "mouse_pass_face_buttons"
     private const val MOUSE_IDLE_HIDE_S = "mouse_idle_hide_s"
     internal const val TRACKPAD_ALT_OPACITY = "trackpad_alt_opacity"
     internal const val TRACKPAD_SENSITIVITY = "trackpad_sensitivity"
@@ -254,6 +255,9 @@ object Prefs {
 
     fun mouseWithTrackpad(ctx: Context) = sp(ctx).getBoolean(MOUSE_WITH_TRACKPAD, false)
     fun setMouseWithTrackpad(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(MOUSE_WITH_TRACKPAD, value).apply()
+
+    fun mousePassFaceButtons(ctx: Context) = sp(ctx).getBoolean(MOUSE_PASS_FACE_BUTTONS, false)
+    fun setMousePassFaceButtons(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(MOUSE_PASS_FACE_BUTTONS, value).apply()
 
     fun mouseIdleHide(ctx: Context) = ProfileStore.profileToggle(sp(ctx), ProfileOption.HIDE_CURSOR)
     fun setMouseIdleHide(ctx: Context, v: Boolean) =
