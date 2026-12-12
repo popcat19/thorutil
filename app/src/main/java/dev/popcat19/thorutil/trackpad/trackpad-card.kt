@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.trackpad
 
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.hardware.display.DisplayManager
 import android.view.WindowManager
 import androidx.compose.foundation.Canvas
@@ -22,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.NumberSetting
@@ -49,6 +52,10 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     var opacity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadAltOpacity(ctx)) }
     var sensitivity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadSensitivity(ctx)) }
     var mirror by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimMirror(ctx)) }
+    var gyro by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimGyro(ctx)) }
+    val hasGyro = remember(ctx) {
+        ctx.getSystemService(SensorManager::class.java).getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+    }
     var keys by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimKeys(ctx)) }
     var triggers by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimTriggers(ctx)) }
     var tapMode by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimTapMode(ctx)) }
@@ -103,7 +110,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 PmdButton("Start standard pointer", onClick = { TrackpadSession.start(ctx, palette, flat = false) })
                 PmdButton("Start absolute aim", onClick = { TrackpadSession.startAbsolute(ctx, palette) })
             }
-            Text("Standard pointer uses Android’s system cursor. Absolute aim uses a square playfield with separate controls for tapping.", style = body)
+            Text("Standard pointer uses Android’s system cursor. Absolute aim maps the foreground area to the top-screen playfield.", style = body)
         }
 
         PmdDivider()
@@ -128,16 +135,28 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 Prefs.setTrackpadAimTapMode(ctx, tapMode)
             })
             Text(when (tapMode) {
-                AimTapMode.KEYBOARD -> "Aim in the square. In the strip below it, the first finger holds Z and the second holds X."
-                AimTapMode.TOUCHSCREEN -> "Aim in the square. The strip below it adds up to two stationary contacts in the touchscreen target."
+                AimTapMode.KEYBOARD -> "Tap anywhere outside the aim area. The first finger holds Z and the second holds X."
+                AimTapMode.TOUCHSCREEN -> "Tap anywhere outside the aim area to place up to two contacts in the touchscreen target."
                 AimTapMode.BUTTONS -> "Use a controller or keyboard to hit notes."
             }, style = body)
-            Text("Tap with four fingers on the aim surface to return to passthrough.", style = body)
-            Text("Aim rotation", style = body)
-            PmdSegmentedRow(AimRotation.entries.map { "${it.degrees}°" }, geometry.rotation.ordinal, onSelect = {
-                undo.checkpoint()
-                editGeometry(geometry.copy(rotation = AimRotation.entries[it]))
-            })
+            Text("Tap the lower screen with four fingers to return to passthrough.", style = body)
+            NumberSetting("Aim area rotation", geometry.rotation.clockwiseDegrees.toFloat(), 0f..359f, 1f, 0, "°", inlineRail = true,
+                onEditingChange = { undo.editingChanged("Aim area rotation", it) },
+            ) {
+                editGeometry(geometry.copy(rotation = AimRotation((360 - it.roundToInt()) % 360)))
+            }
+            SwitchRow(
+                "Gyro aim (experimental)", gyro,
+                subtitle = when {
+                    !hasGyro -> "This device has no gyroscope."
+                    tapMode == AimTapMode.TOUCHSCREEN -> "Tilt to refine aim during touch. After lifting, tilt moves only the cursor preview."
+                    else -> "Tilt to adjust the cursor during or after aiming. A new aim touch resets the offset."
+                },
+                enabled = hasGyro,
+            ) {
+                gyro = it
+                Prefs.setTrackpadAimGyro(ctx, it)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
                 PmdButton("Reset aim layout", enabled = geometry != defaults, onClick = {
                     previousGeometry = geometry
@@ -154,13 +173,12 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             }
             val buttonsOnly = tapMode == AimTapMode.BUTTONS
             Text("Bottom-screen aim area", style = body)
-            AimRegionPreview(AynActions.BOTTOM) { width, height ->
-                val layout = AbsoluteAimMap.bottomLayout(width, height, geometry.bottom(tapMode), buttonsOnly)
-                layout.aim to layout.taps
+            AimRegionPreview(AynActions.BOTTOM, geometry.rotation.foregroundDegrees, tapsBehind = true) { width, height ->
+                val area = AbsoluteAimMap.bottomArea(width, height, geometry.bottom(tapMode), buttonsOnly, geometry.rotation)
+                area.region to AbsoluteAimMap.Region(0, 0, width, height).takeUnless { buttonsOnly }
             }
             AimRegionSettings(
-                "Bottom aim", geometry.bottom(tapMode), square = !buttonsOnly,
-                maxWidth = if (buttonsOnly) 100f else 80f, onEditing = undo::editingChanged,
+                "Bottom aim", geometry.bottom(tapMode), square = !buttonsOnly, onEditing = undo::editingChanged,
             ) { update ->
                 if (buttonsOnly) editGeometry(geometry.copy(bottomButtons = update(geometry.bottomButtons)))
                 else editGeometry(geometry.copy(bottomSquare = update(geometry.bottomSquare)))
@@ -203,7 +221,6 @@ private fun AimRegionSettings(
     label: String,
     value: AbsoluteAimMap.Placement,
     square: Boolean,
-    maxWidth: Float = 100f,
     onEditing: (String, Boolean) -> Unit,
     onChange: ((AbsoluteAimMap.Placement) -> AbsoluteAimMap.Placement) -> Unit,
 ) {
@@ -215,7 +232,7 @@ private fun AimRegionSettings(
             onChange { it.update(input.roundToInt()) }
         }
     }
-    field(if (square) "size" else "width", value.width, 5f..maxWidth) {
+    field(if (square) "size" else "width", value.width, 5f..100f) {
         copy(width = it, height = if (square) it else height)
     }
     if (!square) field("height", value.height, 5f..100f) { copy(height = it) }
@@ -224,7 +241,12 @@ private fun AimRegionSettings(
 }
 
 @Composable
-private fun AimRegionPreview(displayId: Int, regions: (Int, Int) -> Pair<AbsoluteAimMap.Region, AbsoluteAimMap.Region?>) {
+private fun AimRegionPreview(
+    displayId: Int,
+    aimRotation: Float = 0f,
+    tapsBehind: Boolean = false,
+    regions: (Int, Int) -> Pair<AbsoluteAimMap.Region, AbsoluteAimMap.Region?>,
+) {
     val ctx = LocalContext.current
     val palette = LocalPmdPalette.current
     val display = ctx.getSystemService(DisplayManager::class.java).getDisplay(displayId) ?: return
@@ -237,13 +259,17 @@ private fun AimRegionPreview(displayId: Int, regions: (Int, Int) -> Pair<Absolut
     val tapColor = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxWidth().aspectRatio(width.toFloat() / height)) {
         drawRect(Color(palette.base00Argb))
-        fun region(rect: AbsoluteAimMap.Region, color: Color) {
+        fun region(rect: AbsoluteAimMap.Region, color: Color, angle: Float = 0f, fill: Color = Color.Transparent) {
             val origin = Offset(rect.left * size.width / width, rect.top * size.height / height)
             val extent = Size(rect.width * size.width / width, rect.height * size.height / height)
-            drawRect(color.copy(alpha = 0.22f), origin, extent)
-            drawRect(color, origin, extent, style = Stroke(width = 1.dp.toPx()))
+            rotate(angle, origin + Offset(extent.width / 2, extent.height / 2)) {
+                drawRect(fill, origin, extent)
+                drawRect(color.copy(alpha = 0.22f), origin, extent)
+                drawRect(color, origin, extent, style = Stroke(width = 1.dp.toPx()))
+            }
         }
-        region(aimRegion, aimColor)
-        if (tapRegion != null) region(tapRegion, tapColor)
+        if (tapsBehind && tapRegion != null) region(tapRegion, tapColor)
+        region(aimRegion, aimColor, aimRotation, Color(palette.base00Argb))
+        if (!tapsBehind && tapRegion != null) region(tapRegion, tapColor)
     }
 }

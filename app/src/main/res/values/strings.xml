@@ -3,12 +3,9 @@
     <string name="ayn_keys_desc">Reads AYN button combos for focus, window swap, previous app and mouse mode. A lone AYN tap still opens the AYN menu.</string>
     <string name="trackpad_surface_title">Trackpad</string>
     <string name="trackpad_surface_hint">Swipe to move. Tap with one, two, or three fingers for left, right, or middle click. Tap the bottom-right corner to right-click. Swipe with two fingers to scroll. Tap with four fingers for passthrough.</string>
-    <string name="trackpad_surface_absolute_title">Absolute aim</string>
-    <string name="trackpad_surface_absolute_hint">Touch to aim in the top-screen playfield. Tap with four fingers for passthrough.</string>
+    <string name="trackpad_surface_absolute_hint">Touch inside the outline to aim. Tap the lower screen with four fingers for passthrough.</string>
     <string name="trackpad_center_hint">%1$s\n%2$s</string>
     <string name="trackpad_exit_shortcut">AYN + L3 or four-finger tap for passthrough</string>
-    <string name="trackpad_tap_keys">Tap area · Z / X</string>
-    <string name="trackpad_tap_touchscreen">Tap area · Top touchscreen</string>
     <string name="trackpad_exit_gesture">Four-finger tap for passthrough</string>
     <string name="trackpad_mirror_title">Absolute aim mirror</string>
     <string name="trackpad_mirror_active">Mirroring the top display to the bottom screen</string>

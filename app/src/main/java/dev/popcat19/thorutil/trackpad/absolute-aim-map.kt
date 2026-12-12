@@ -1,6 +1,9 @@
 package dev.popcat19.thorutil.trackpad
 
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 // Purpose: Size the bottom aim and tap areas and map them to top-display regions.
 internal object AbsoluteAimMap {
@@ -30,33 +33,45 @@ internal object AbsoluteAimMap {
         )
     }
 
-    data class BottomLayout(val aim: Region, val taps: Region? = null)
+    class AimArea(val region: Region, val rotation: AimRotation) {
+        fun local(x: Float, y: Float): Fraction {
+            val dx = x - (region.left + region.width / 2f)
+            val dy = y - (region.top + region.height / 2f)
+            return Fraction(
+                (rotation.cosine * dx - rotation.sine * dy) / region.width + 0.5f,
+                (rotation.sine * dx + rotation.cosine * dy) / region.height + 0.5f,
+            )
+        }
 
-    fun bottomLayout(width: Int, height: Int, placement: Placement, buttonsOnly: Boolean): BottomLayout {
-        if (buttonsOnly) return BottomLayout(placement.rectangle(width, height))
-        val aimLimit = pixels(height, 80).coerceAtMost(height - 1)
-        val side = minOf(width, pixels(height, placement.width.coerceAtMost(80)), aimLimit)
-        val aim = Region(pixels(width - side, placement.x, 0), pixels(aimLimit - side, placement.y, 0), side, side)
-        val stripTop = aim.top + side
-        return BottomLayout(aim, Region(0, stripTop, width, height - stripTop))
+        fun contains(point: Fraction): Boolean = point.x in 0f..1f && point.y in 0f..1f
+    }
+
+    fun bottomArea(width: Int, height: Int, placement: Placement, buttonsOnly: Boolean, rotation: AimRotation): AimArea {
+        val desired = if (buttonsOnly) placement.rectangle(width, height) else placement.square(width, height)
+        val cosine = abs(rotation.cosine)
+        val sine = abs(rotation.sine)
+        val rotatedWidth = desired.width * cosine + desired.height * sine
+        val rotatedHeight = desired.width * sine + desired.height * cosine
+        val scale = minOf(1f, width / rotatedWidth, height / rotatedHeight)
+        val aimWidth = (desired.width * scale).roundToInt().coerceAtLeast(1)
+        val aimHeight = (desired.height * scale).roundToInt().coerceAtLeast(1)
+        val halfWidth = (aimWidth * cosine + aimHeight * sine) / 2f
+        val halfHeight = (aimWidth * sine + aimHeight * cosine) / 2f
+        val centerX = halfWidth + (width - 2f * halfWidth).coerceAtLeast(0f) * placement.x / 100
+        val centerY = halfHeight + (height - 2f * halfHeight).coerceAtLeast(0f) * placement.y / 100
+        return AimArea(Region((centerX - aimWidth / 2f).roundToInt(), (centerY - aimHeight / 2f).roundToInt(), aimWidth, aimHeight), rotation)
     }
 
     private fun pixels(size: Int, percent: Int, minimum: Int = 1) =
         (size.toDouble() * percent.coerceIn(0, 100) / 100).roundToInt().coerceAtLeast(minimum)
 }
 
-internal enum class AimRotation(val degrees: Int) {
-    ZERO(0), CLOCKWISE(90), HALF(180), COUNTERCLOCKWISE(270);
-
-    fun map(x: Float, y: Float): AbsoluteAimMap.Fraction = when (this) {
-        ZERO -> AbsoluteAimMap.Fraction(x, y)
-        CLOCKWISE -> AbsoluteAimMap.Fraction(1f - y, x)
-        HALF -> AbsoluteAimMap.Fraction(1f - x, 1f - y)
-        COUNTERCLOCKWISE -> AbsoluteAimMap.Fraction(y, 1f - x)
-    }
-
-    val inverse: AimRotation
-        get() = entries[(entries.size - ordinal) % entries.size]
+internal data class AimRotation(val degrees: Int = 0) {
+    val cosine = cos(Math.toRadians(degrees.toDouble())).toFloat()
+    val sine = sin(Math.toRadians(degrees.toDouble())).toFloat()
+    // The foreground turns opposite to the aim mapping so its local axes match the playfield.
+    val clockwiseDegrees get() = (360 - degrees) % 360
+    val foregroundDegrees get() = -degrees.toFloat()
 }
 
 internal class AbsoluteAimContact {

@@ -15,7 +15,6 @@ import dev.popcat19.thorutil.Daemon
 import dev.popcat19.thorutil.MouseTrackpadConflict
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
-import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.pmd.PmdColor
@@ -182,33 +181,29 @@ internal object TrackpadSession {
                 fun sendScroll(horizontal: Float, vertical: Float) {
                     commands.trySend(flatCursor?.scroll(horizontal, vertical) ?: "scroll ${horizontal.toInt()} ${vertical.toInt()}")
                 }
-                val tapLabel = when (tapMode) {
-                    AimTapMode.KEYBOARD -> R.string.trackpad_tap_keys
-                    AimTapMode.TOUCHSCREEN -> R.string.trackpad_tap_touchscreen
-                    AimTapMode.BUTTONS -> null
-                }
-                val createTap: ((Context) -> AimTapView)? = aimDisplay?.takeIf { tapLabel != null }?.let { display ->
-                    val target = checkNotNull(geometry).tapTarget.rectangle(display.width, display.height)
-                    val factory: (Context) -> AimTapView = { wc ->
-                        AimTapView(wc, wc.getString(checkNotNull(tapLabel)), { lastAimDown = it }) { slot, pressed, x, y ->
-                            when (tapMode) {
-                                AimTapMode.KEYBOARD -> keyHolds.update(slot == 1, AimKeyHolds.TAP, pressed)
-                                AimTapMode.TOUCHSCREEN -> {
-                                    val command = if (pressed) {
-                                        val point = target.point(x, y)
-                                        "touch-down $slot ${point.x} ${point.y}"
-                                    } else "touch-up $slot"
-                                    if (commands.trySend(command).isFailure) stop()
-                                }
-                                AimTapMode.BUTTONS -> Unit
-                            }
+                val tapContacts = when {
+                    aimDisplay == null || tapMode == AimTapMode.BUTTONS -> null
+                    tapMode == AimTapMode.KEYBOARD -> AimTapContacts { slot, pressed, _, _ ->
+                        keyHolds.update(slot == 1, AimKeyHolds.TAP, pressed)
+                    }
+                    else -> {
+                        val target = checkNotNull(geometry).tapTarget.rectangle(aimDisplay.width, aimDisplay.height)
+                        AimTapContacts { slot, pressed, x, y ->
+                            val command = if (pressed) {
+                                val point = target.point(x, y)
+                                "touch-down $slot ${point.x} ${point.y}"
+                            } else "touch-up $slot"
+                            if (commands.trySend(command).isFailure) stop()
                         }
                     }
-                    factory
                 }
-                val shown = surface.show(palette, geometry?.bottom(tapMode), mirror != null, tapLabel, createTap) { wc ->
+                val gyroEnabled = absolute && Prefs.trackpadAimGyro(ctx)
+                val shown = surface.show(palette, absolute) { wc ->
                     if (playfield != null) {
-                        checkNotNull(flatCursor).aimSurface(wc, palette.base04Argb, playfield, checkNotNull(geometry).rotation, mirror, tapMode, ::stop, { lastAimDown = it }) { command ->
+                        checkNotNull(flatCursor).aimSurface(
+                            wc, palette.base04Argb, playfield, checkNotNull(geometry), mirror, tapMode, gyroEnabled,
+                            ::stop, { lastAimDown = it }, tapContacts,
+                        ) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
                         }
                     } else TrackpadTouchView(wc, move = { dx, dy ->

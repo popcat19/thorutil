@@ -6,7 +6,7 @@ internal data class AimGeometry(
     val bottomButtons: AbsoluteAimMap.Placement = AbsoluteAimMap.Placement(100, 100),
     val playfield: AbsoluteAimMap.Placement = AbsoluteAimMap.Placement(100, 100),
     val tapTarget: AbsoluteAimMap.Placement = AbsoluteAimMap.Placement(20, 20, 100, 100),
-    val rotation: AimRotation = AimRotation.ZERO,
+    val rotation: AimRotation = AimRotation(),
 ) {
     fun bottom(mode: AimTapMode): AbsoluteAimMap.Placement =
         if (mode == AimTapMode.BUTTONS) bottomButtons else bottomSquare
@@ -18,15 +18,16 @@ internal data class AimGeometry(
         fun decode(value: String?): AimGeometry? {
             val parts = value?.split(';') ?: return null
             if (parts.size !in 4..5) return null
-            val rotation = if (parts.size == 4) AimRotation.ZERO else {
-                AimRotation.entries.firstOrNull { it.degrees.toString() == parts[4] } ?: return null
-            }
+            val degrees = if (parts.size == 4) 0 else parts[4].toIntOrNull() ?: return null
+            if (degrees !in 0..359) return null
             val bottomSquare = placement(parts[0]) ?: return null
             val bottomButtons = placement(parts[1]) ?: return null
             val playfield = placement(parts[2]) ?: return null
             val tapTarget = placement(parts[3]) ?: return null
-            val side = bottomSquare.width.coerceAtMost(80)
-            return AimGeometry(bottomSquare.copy(width = side, height = side), bottomButtons, playfield.copy(height = playfield.width), tapTarget, rotation)
+            return AimGeometry(
+                bottomSquare.copy(height = bottomSquare.width), bottomButtons,
+                playfield.copy(height = playfield.width), tapTarget, AimRotation(degrees),
+            )
         }
 
         fun placement(value: String?): AbsoluteAimMap.Placement? {

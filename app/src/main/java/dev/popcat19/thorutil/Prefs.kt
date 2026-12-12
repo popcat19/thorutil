@@ -58,6 +58,7 @@ object Prefs {
     internal const val TRACKPAD_AIM_GEOMETRY = "trackpad_aim_geometry"
     internal const val TRACKPAD_AIM_UNDO = "trackpad_aim_undo"
     internal const val TRACKPAD_AIM_MIRROR = "trackpad_aim_mirror"
+    internal const val TRACKPAD_AIM_GYRO = "trackpad_aim_gyro"
     internal const val TRACKPAD_AIM_KEYS = "trackpad_aim_keys"
     internal const val TRACKPAD_AIM_TRIGGERS = "trackpad_aim_triggers"
     internal const val TRACKPAD_AIM_TAP_MODE = "trackpad_aim_tap_mode"
@@ -270,6 +271,8 @@ object Prefs {
 
     fun trackpadAimMirror(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_MIRROR, false)
     fun setTrackpadAimMirror(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_MIRROR, value).apply()
+    internal fun trackpadAimGyro(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_AIM_GYRO, false)
+    internal fun setTrackpadAimGyro(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_AIM_GYRO, value).apply()
     internal fun trackpadAimKeys(ctx: Context) = dev.popcat19.thorutil.trackpad.AimKeys.entries.firstOrNull {
         it.name == sp(ctx).getString(TRACKPAD_AIM_KEYS, null)
     } ?: dev.popcat19.thorutil.trackpad.AimKeys.PASSTHROUGH

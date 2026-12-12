@@ -2,6 +2,7 @@ package dev.popcat19.thorutil.trackpad
 
 import dev.popcat19.thorutil.Export
 import dev.popcat19.thorutil.Prefs
+import kotlin.math.abs
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,7 +21,7 @@ class AbsoluteAimMapTest {
     }
 
     @Test
-    fun touchStripMapsAcrossTheConfiguredRectangle() {
+    fun tapBackgroundMapsAcrossTheConfiguredRectangle() {
         val target = AbsoluteAimMap.Placement(25, 50, 100, 50).rectangle(1920, 1080)
         assertEquals(AbsoluteAimMap.Region(1440, 270, 480, 540), target)
         assertEquals(AbsoluteAimMap.Point(1440, 270), target.point(0f, 0f))
@@ -33,37 +34,40 @@ class AbsoluteAimMapTest {
     }
 
     @Test
-    fun splitLayoutPreservesTheTopCenteredDefault() {
-        val layout = AbsoluteAimMap.bottomLayout(1240, 1080, AimGeometry().bottomSquare, buttonsOnly = false)
-        assertEquals(AbsoluteAimMap.Region(215, 0, 810, 810), layout.aim)
-        assertEquals(AbsoluteAimMap.Region(0, 810, 1240, 270), layout.taps)
+    fun defaultAimKeepsTheTopCenteredSquareWithTapsAlongsideAndBelow() {
+        val area = AbsoluteAimMap.bottomArea(1240, 1080, AimGeometry().bottomSquare, false, AimRotation())
+        assertEquals(AbsoluteAimMap.Region(215, 0, 810, 810), area.region)
+        assertTrue(area.contains(area.local(620f, 405f)))
+        assertFalse(area.contains(area.local(100f, 405f)))
+        assertFalse(area.contains(area.local(620f, 950f)))
     }
 
     @Test
-    fun movingTheSquareKeepsTheTapStripBelowIt() {
+    fun rotationFitsBothForegroundShapesOnTheDisplay() {
         val random = Random(41)
         repeat(1_000) {
             val width = random.nextInt(2, 2000)
             val height = random.nextInt(2, 2000)
-            val placement = AbsoluteAimMap.Placement(random.nextInt(5, 81), 100, random.nextInt(101), random.nextInt(101))
-            val (aim, taps) = AbsoluteAimMap.bottomLayout(width, height, placement, buttonsOnly = false)
-            checkNotNull(taps)
-            assertTrue(aim.left >= 0 && aim.left + aim.width <= width)
-            assertTrue(aim.top >= 0 && aim.width > 0 && aim.width == aim.height)
-            assertEquals(aim.top + aim.height, taps.top)
-            assertTrue(taps.height > 0)
-            assertEquals(height, taps.top + taps.height)
+            val placement = AbsoluteAimMap.Placement(random.nextInt(5, 101), random.nextInt(5, 101), random.nextInt(101), random.nextInt(101))
+            val rotation = AimRotation(random.nextInt(360))
+            val aim = AbsoluteAimMap.bottomArea(width, height, placement, random.nextBoolean(), rotation).region
+            val halfWidth = (aim.width * abs(rotation.cosine) + aim.height * abs(rotation.sine)) / 2f
+            val halfHeight = (aim.width * abs(rotation.sine) + aim.height * abs(rotation.cosine)) / 2f
+            val centerX = aim.left + aim.width / 2f
+            val centerY = aim.top + aim.height / 2f
+            assertTrue(centerX - halfWidth >= -1f && centerX + halfWidth <= width + 1f)
+            assertTrue(centerY - halfHeight >= -1f && centerY + halfHeight <= height + 1f)
         }
     }
 
     @Test
     fun buttonsOnlyDefaultsToFullScreenAndCanUseASmallerRectangle() {
         val defaults = AimGeometry()
-        val full = AbsoluteAimMap.bottomLayout(1240, 1080, defaults.bottomButtons, buttonsOnly = true)
-        assertEquals(AbsoluteAimMap.BottomLayout(AbsoluteAimMap.Region(0, 0, 1240, 1080)), full)
+        val full = AbsoluteAimMap.bottomArea(1240, 1080, defaults.bottomButtons, true, AimRotation())
+        assertEquals(AbsoluteAimMap.Region(0, 0, 1240, 1080), full.region)
         val smaller = defaults.bottomButtons.copy(width = 50, height = 25, x = 100, y = 0)
-        val layout = AbsoluteAimMap.bottomLayout(1240, 1080, smaller, buttonsOnly = true)
-        assertEquals(AbsoluteAimMap.BottomLayout(AbsoluteAimMap.Region(620, 0, 620, 270)), layout)
+        val area = AbsoluteAimMap.bottomArea(1240, 1080, smaller, true, AimRotation())
+        assertEquals(AbsoluteAimMap.Region(620, 0, 620, 270), area.region)
         val playfield = defaults.playfield.square(1920, 1080)
         assertEquals(AbsoluteAimMap.Point(420, 0), playfield.point(0f, 0f))
         assertEquals(AbsoluteAimMap.Point(1499, 1079), playfield.point(1f, 1f))
@@ -91,33 +95,64 @@ class AbsoluteAimMapTest {
             bottomButtons = AbsoluteAimMap.Placement(40, 50, 10, 20),
             playfield = AbsoluteAimMap.Placement(80, 80, 0, 0),
             tapTarget = AbsoluteAimMap.Placement(10, 20, 40, 50),
-            rotation = AimRotation.CLOCKWISE,
+            rotation = AimRotation(137),
         )
         assertEquals(original, AimGeometry.decode(original.encode()))
         assertEquals(null, AimGeometry.decode(original.encode() + ";"))
         assertEquals(null, AimGeometry.placement("10,20,30,40,broken"))
-        assertEquals(original.copy(rotation = AimRotation.ZERO), AimGeometry.decode(original.encode().substringBeforeLast(';')))
+        assertEquals(original.copy(rotation = AimRotation()), AimGeometry.decode(original.encode().substringBeforeLast(';')))
+        assertEquals(AimRotation(90), AimGeometry.decode(original.encode().substringBeforeLast(';') + ";90")?.rotation)
     }
 
     @Test
-    fun clockwiseMappingAndPreviewInverseAgreeForEveryRotation() {
-        val expectedCorners = listOf(0f to 0f, 1f to 0f, 1f to 1f, 0f to 1f)
-        for ((index, rotation) in AimRotation.entries.withIndex()) {
-            val corner = rotation.map(0f, 0f)
-            assertEquals(expectedCorners[index], corner.x to corner.y)
-            val target = rotation.map(0.25f, 0.625f)
-            assertEquals(AbsoluteAimMap.Fraction(0.25f, 0.625f), rotation.inverse.map(target.x, target.y))
-        }
+    fun rotatedForegroundMapsLocalAxesAndLeavesTheBoundingCornersTappable() {
+        val region = AbsoluteAimMap.Region(50, 50, 100, 100)
+        val area = AbsoluteAimMap.AimArea(region, AimRotation(45))
+        assertFalse(area.contains(area.local(51f, 51f)))
+        assertTrue(area.contains(area.local(100f, 40f)))
+        val right = area.local(100f + 25f * area.rotation.cosine, 100f - 25f * area.rotation.sine)
+        assertEquals(0.75f, right.x, 0.00001f)
+        assertEquals(0.5f, right.y, 0.00001f)
+        val quarterTurn = AbsoluteAimMap.AimArea(region, AimRotation(90))
+        assertEquals(AbsoluteAimMap.Fraction(0.75f, 0.5f), quarterTurn.local(100f, 75f))
+    }
+
+    @Test
+    fun gyroOffsetFollowsTouchPersistsAfterReleaseAndResetsOnAnchor() {
+        val aim = AimPosition()
+        aim.anchor(AbsoluteAimMap.Fraction(0.25f, 0.5f))
+        assertEquals(AbsoluteAimMap.Fraction(0.5f, 0.5f), aim.nudge(0.25f, 0f))
+        assertEquals(AbsoluteAimMap.Fraction(0.75f, 0.25f), aim.follow(AbsoluteAimMap.Fraction(0.5f, 0.25f)))
+        assertEquals(AbsoluteAimMap.Fraction(1f, 0f), aim.nudge(0.5f, -0.5f))
+        assertEquals(AbsoluteAimMap.Fraction(0.75f, 0.25f), aim.nudge(-0.25f, 0.25f))
+        assertEquals(AbsoluteAimMap.Fraction(0.25f, 0.5f), aim.anchor(AbsoluteAimMap.Fraction(0.25f, 0.5f)))
+    }
+
+    @Test
+    fun tapSlotsStayAssignedUntilTheirOwnFingerLiftsOrTheGestureCancels() {
+        val events = mutableListOf<Pair<Int, Boolean>>()
+        val taps = AimTapContacts { slot, pressed, _, _ -> events.add(slot to pressed) }
+        taps.press(4, 0f, 0f)
+        taps.press(8, 0.5f, 0f)
+        taps.press(9, 1f, 0f)
+        taps.lift(9)
+        taps.lift(4)
+        taps.press(6, 0f, 0.5f)
+        taps.cancel()
+        assertEquals(listOf(0 to true, 1 to true, 0 to false, 0 to true, 0 to false, 1 to false), events)
     }
 
     @Test
     fun trackpadConfigValidatesGeometryAndIndependentTriggerMapping() {
         val section = setOf(Export.Section.TRACKPAD)
-        val geometry = AimGeometry(rotation = AimRotation.HALF).encode()
-        val settings = sequenceOf(Prefs.TRACKPAD_AIM_GEOMETRY to geometry, Prefs.TRACKPAD_AIM_TRIGGERS to AimKeys.MOUSE.name)
+        val geometry = AimGeometry(rotation = AimRotation(45)).encode()
+        val settings = sequenceOf(
+            Prefs.TRACKPAD_AIM_GEOMETRY to geometry, Prefs.TRACKPAD_AIM_TRIGGERS to AimKeys.MOUSE.name,
+            Prefs.TRACKPAD_AIM_GYRO to true,
+        )
         assertEquals(section, Export.stage(settings, section).affectedSections)
         assertTrue(runCatching {
-            Export.stage(sequenceOf(Prefs.TRACKPAD_AIM_GEOMETRY to geometry.substringBeforeLast(';').plus(";45")), section)
+            Export.stage(sequenceOf(Prefs.TRACKPAD_AIM_GEOMETRY to geometry.substringBeforeLast(';').plus(";360")), section)
         }.isFailure)
         assertTrue(runCatching {
             Export.stage(sequenceOf(Prefs.TRACKPAD_AIM_TRIGGERS to "invalid"), section)

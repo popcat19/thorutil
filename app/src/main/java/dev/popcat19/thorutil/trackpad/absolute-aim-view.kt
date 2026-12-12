@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -15,23 +16,35 @@ import android.widget.FrameLayout
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.pmd.PmdPrompts
 
-// Purpose: Render the playfield square and send aim positions from its primary finger.
-@SuppressLint("ViewConstructor")
+// Purpose: Draw the rotated aim foreground and route touches against it.
+@SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 internal class AbsoluteAimView(
     ctx: Context,
     private val targetWidth: Int,
     private val targetHeight: Int,
     private val target: AbsoluteAimMap.Region,
+    private val placement: AbsoluteAimMap.Placement,
     private val rotation: AimRotation,
+    private val tapMode: AimTapMode,
+    gyroEnabled: Boolean,
+    gyroRotation: Int,
     guideColor: Int,
     mirror: TrackpadMirror?,
     private val captureDensity: Int,
     private val exit: () -> Unit,
     private val onTouchDown: (Long) -> Unit,
+    private val tapContacts: AimTapContacts?,
     private val aim: (AimPhase, AbsoluteAimMap.Point) -> Unit,
 ) : FrameLayout(ctx) {
     private val contact = AbsoluteAimContact()
-    private val taps = TrackpadTap(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
+    private val exitGesture = TrackpadTap(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
+    private val foreground = FrameLayout(ctx)
+    private val aimPosition = AimPosition()
+    private var area = AbsoluteAimMap.bottomArea(1, 1, placement, tapMode == AimTapMode.BUTTONS, rotation)
+    private var aiming = false
+    private var dotPosition: AbsoluteAimMap.Fraction? = null
+    private var lastPoint: AbsoluteAimMap.Point? = null
+    private val gyro = if (gyroEnabled) AimGyro(ctx, gyroRotation, ::onGyro) else null
     private val preview = mirror?.let { capture ->
         TextureView(ctx).apply {
             isOpaque = false
@@ -64,8 +77,9 @@ internal class AbsoluteAimView(
             }
         }
     }
-    private var lastPoint: AbsoluteAimMap.Point? = null
-    private var released = false
+    private val previewMatrix = Matrix()
+    private val previewSource = RectF()
+    private val previewDestination = RectF()
     private val dotRadius = PmdPrompts.dp(ctx, 3).toFloat()
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = guideColor }
     private val dotOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
@@ -77,98 +91,157 @@ internal class AbsoluteAimView(
 
     init {
         contentDescription = ctx.getString(R.string.trackpad_surface_absolute_hint)
-        preview?.let { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+        addView(foreground, LayoutParams(1, 1))
+        foreground.rotation = rotation.foregroundDegrees
+        preview?.let { foreground.addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        release()
-        taps.cancel()
-        if (w <= 0 || h <= 0) return
-        preview?.setTransform(Matrix().apply {
-            val topLeft = rotation.inverse.map(0f, 0f)
-            val topRight = rotation.inverse.map(1f, 0f)
-            val bottomLeft = rotation.inverse.map(0f, 1f)
-            val left = target.left.toFloat() * w / targetWidth
-            val top = target.top.toFloat() * h / targetHeight
-            val right = (target.left + target.width).toFloat() * w / targetWidth
-            val bottom = (target.top + target.height).toFloat() * h / targetHeight
-            setPolyToPoly(
-                floatArrayOf(left, top, right, top, left, bottom), 0,
-                floatArrayOf(topLeft.x * w, topLeft.y * h, topRight.x * w, topRight.y * h, bottomLeft.x * w, bottomLeft.y * h), 0,
-                3,
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        gyro?.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        gyro?.stop()
+        cancelTouches()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+        if (width > 0 && height > 0) {
+            area = AbsoluteAimMap.bottomArea(width, height, placement, tapMode == AimTapMode.BUTTONS, rotation)
+            val region = area.region
+            // At some angles the unrotated rectangle can extend beyond its parent's bounds.
+            foreground.measure(
+                MeasureSpec.makeMeasureSpec(region.width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(region.height, MeasureSpec.EXACTLY),
             )
-        })
+        }
+        setMeasuredDimension(width, height)
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val region = area.region
+        foreground.layout(region.left, region.top, region.left + region.width, region.top + region.height)
+        if (preview != null) {
+            val w = region.width.toFloat()
+            val h = region.height.toFloat()
+            previewSource.set(
+                target.left * w / targetWidth,
+                target.top * h / targetHeight,
+                (target.left + target.width) * w / targetWidth,
+                (target.top + target.height) * h / targetHeight,
+            )
+            previewDestination.set(0f, 0f, w, h)
+            previewMatrix.setRectToRect(previewSource, previewDestination, Matrix.ScaleToFit.FILL)
+            preview.setTransform(previewMatrix)
+        }
     }
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
+        val box = area.region
+        val checkpoint = canvas.save()
+        canvas.translate(box.left.toFloat(), box.top.toFloat())
+        canvas.rotate(rotation.foregroundDegrees, box.width / 2f, box.height / 2f)
         val inset = guide.strokeWidth / 2f
-        canvas.drawRect(inset, inset, width - inset, height - inset, guide)
-        if (!released) return
-        val point = lastPoint ?: return
-        val source = rotation.inverse.map(
-            (point.x - target.left).toFloat() / (target.width - 1).coerceAtLeast(1),
-            (point.y - target.top).toFloat() / (target.height - 1).coerceAtLeast(1),
-        )
-        canvas.drawCircle(source.x * width, source.y * height, dotRadius + 1f, dotOutline)
-        canvas.drawCircle(source.x * width, source.y * height, dotRadius, dot)
+        canvas.drawRect(inset, inset, box.width - inset, box.height - inset, guide)
+        if (!aiming) dotPosition?.let { point ->
+            val x = point.x * box.width
+            val y = point.y * box.height
+            canvas.drawCircle(x, y, dotRadius + 1f, dotOutline)
+            canvas.drawCircle(x, y, dotRadius, dot)
+        }
+        canvas.restoreToCount(checkpoint)
     }
 
-    private fun aimAt(phase: AimPhase, x: Float, y: Float) {
-        val rotated = rotation.map(x / width, y / height)
-        val point = target.point(rotated.x, rotated.y)
+    private fun updateAim(phase: AimPhase, position: AbsoluteAimMap.Fraction) {
+        val point = target.point(position.x, position.y)
+        val changed = point != lastPoint
         lastPoint = point
-        aim(phase, point)
+        dotPosition = position
+        if (!aiming) invalidate()
+        if (changed || phase == AimPhase.DOWN) aim(phase, point)
     }
 
-    private fun release() {
-        if (released) return
-        lastPoint?.let { aim(AimPhase.UP, it) }
+    private fun onGyro(dx: Float, dy: Float) {
+        if (lastPoint == null) return
+        updateAim(if (aiming) AimPhase.MOVE else AimPhase.HOVER, aimPosition.nudge(dx * 0.7f, dy * 0.7f))
+    }
+
+    private fun press(event: MotionEvent) {
+        val index = event.actionIndex
+        val id = event.getPointerId(index)
+        val x = event.getX(index)
+        val y = event.getY(index)
+        onTouchDown(event.eventTime)
+        val local = area.local(x, y)
+        if (area.contains(local)) {
+            if (aiming) return
+            contact.start(id)
+            aiming = true
+            gyro?.reanchor()
+            updateAim(AimPhase.DOWN, aimPosition.anchor(local))
+            invalidate()
+        } else tapContacts?.press(id, x / width, y / height)
+    }
+
+    private fun follow(event: MotionEvent, index: Int) {
+        val local = area.local(event.getX(index), event.getY(index))
+        updateAim(AimPhase.MOVE, aimPosition.follow(local))
+    }
+
+    private fun lift(event: MotionEvent) {
+        val index = event.actionIndex
+        val id = event.getPointerId(index)
+        if (contact.owns(id)) {
+            follow(event, index)
+            releaseAim()
+        }
+        tapContacts?.lift(id)
+    }
+
+    private fun releaseAim() {
+        if (!aiming) return
+        aiming = false
         contact.cancel()
-        released = true
+        lastPoint?.let { aim(AimPhase.UP, it) }
         invalidate()
     }
 
-    private fun releaseAt(x: Float, y: Float) {
-        aimAt(AimPhase.MOVE, x, y)
-        release()
+    private fun cancelTouches() {
+        releaseAim()
+        tapContacts?.cancel()
+        exitGesture.cancel()
     }
 
-    @SuppressLint("ClickableViewAccessibility") // Aim-only touch never performs a click.
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return false
-        taps.trackMotion(event)
+        exitGesture.trackMotion(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 requestUnbufferedDispatch(event)
-                val id = event.getPointerId(0)
-                onTouchDown(event.eventTime)
-                taps.start(id, event.x, event.y, event.eventTime)
-                contact.start(id)
-                released = false
-                invalidate()
-                aimAt(AimPhase.DOWN, event.x, event.y)
+                exitGesture.start(event.getPointerId(0), event.x, event.y, event.eventTime)
+                press(event)
             }
-            MotionEvent.ACTION_POINTER_DOWN -> taps.addPointer(event)
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                exitGesture.addPointer(event)
+                press(event)
+            }
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
-                if (!contact.owns(event.getPointerId(i))) continue
-                aimAt(AimPhase.MOVE, event.getX(i), event.getY(i))
-                break
+                if (contact.owns(event.getPointerId(i))) {
+                    follow(event, i)
+                    break
+                }
             }
-            MotionEvent.ACTION_POINTER_UP -> {
-                taps.lift()
-                val i = event.actionIndex
-                if (contact.owns(event.getPointerId(i))) releaseAt(event.getX(i), event.getY(i))
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
+                exitGesture.lift()
+                lift(event)
+                if (event.actionMasked == MotionEvent.ACTION_UP && exitGesture.finish(event.eventTime) == TrackpadButton.EXIT) exit()
             }
-            MotionEvent.ACTION_UP -> {
-                if (contact.owns(event.getPointerId(0))) releaseAt(event.x, event.y)
-                if (taps.finish(event.eventTime) == TrackpadButton.EXIT) exit()
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                release()
-                taps.cancel()
-            }
+            MotionEvent.ACTION_CANCEL -> cancelTouches()
         }
         return true
     }

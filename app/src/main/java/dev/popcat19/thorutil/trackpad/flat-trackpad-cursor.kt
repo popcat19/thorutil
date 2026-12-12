@@ -58,14 +58,18 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
         ctx: Context,
         guideColor: Int,
         target: AbsoluteAimMap.Region,
-        rotation: AimRotation,
+        geometry: AimGeometry,
         mirror: TrackpadMirror?,
         tapMode: AimTapMode,
+        gyroEnabled: Boolean,
         exit: () -> Unit,
         onTouchDown: (Long) -> Unit,
+        tapContacts: AimTapContacts?,
         send: (String) -> Unit,
     ): AbsoluteAimView = AbsoluteAimView(
-        ctx, position.width, position.height, target, rotation, guideColor, mirror, context.resources.displayMetrics.densityDpi, exit, onTouchDown,
+        ctx, position.width, position.height, target, geometry.bottom(tapMode), geometry.rotation, tapMode,
+        gyroEnabled, rotation, guideColor, mirror,
+        context.resources.displayMetrics.densityDpi, exit, onTouchDown, tapContacts,
     ) { phase, point ->
         position.place(point)
         view.invalidate()
@@ -75,6 +79,7 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
                 AimPhase.DOWN -> "touch-down $slot ${point.x} ${point.y}"
                 AimPhase.MOVE -> "touch-move $slot ${point.x} ${point.y}"
                 AimPhase.UP -> "touch-up $slot"
+                AimPhase.HOVER -> return@AbsoluteAimView
             })
         } else if (phase != AimPhase.UP) {
             send("hover ${point.x} ${point.y}")

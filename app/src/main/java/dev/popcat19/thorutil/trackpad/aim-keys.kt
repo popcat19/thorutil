@@ -12,7 +12,7 @@ internal enum class AimTapMode(val label: String) {
     KEYBOARD("Z / X"), TOUCHSCREEN("Touchscreen"), BUTTONS("Buttons only"),
 }
 
-internal enum class AimPhase { DOWN, MOVE, UP }
+internal enum class AimPhase { DOWN, MOVE, UP, HOVER }
 
 internal class AimKeyHolds(private val send: (right: Boolean, pressed: Boolean) -> Unit) {
     private val sources = IntArray(2)
