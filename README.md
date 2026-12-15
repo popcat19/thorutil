@@ -43,6 +43,27 @@ Release cert SHA-256: `31bbf3ecf29910736b3e7c65cc16cb8b47f24c6d92044a358dff439a5
 
 The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorutil-mouse.state` (`<active> <pid>`). `kill -USR1 <pid>` toggles mouse mode. While `/data/local/tmp/thorutil-mouse.suspend` exists the pad is released and the hotkey is ignored; `kill -USR2 <pid>` makes the daemon re-read it. The app creates the file while the lockscreen is up ("Off on lockscreen", on by default).
 
+## Thor Hyprland
+
+Use the [Thor Nix chroot](https://dawn.wine/popcat19/popcat19-nixos-hm/src/branch/dev/configuration/termux/setup.md) with its `--wayland` launcher. The standalone ARM64 companion `dev.popcat19.thorwayland` needs no Android permissions. Termux uses Magisk for the chroot mounts and display lifecycle. Hyprland runs as the Termux UID.
+
+Build from native Termux with JDK 17+, Android platform 35 under `$ANDROID_HOME` or `~/android-sdk`, `aapt`, `d8`, `zipalign`, `apksigner`, `zip`, `unzip`, `curl`, `python`, `coreutils` and `util-linux`.
+
+```bash
+cd ~/thorutil
+bash wayland_host/build.sh
+apk=wayland_host/build/thor-wayland.apk
+su -c "pm install -r -S $(stat -c %s "$apk")" < "$apk"
+mkdir -p ~/.local/bin
+ln -s "$PWD/tools/hyprland-session.sh" ~/.local/bin/thor-hyprland
+thor-hyprland --check
+thor-hyprland
+```
+
+Keep Thor open and unlocked. The check starts a 1280×720 surface, verifies the FD740 renderer and Foot client, then samples the companion surface without saving images. The interactive session ends when the first Foot window closes. Alt+Return opens a terminal, Alt+Q closes a window and Alt+Shift+M exits Hyprland.
+
+The build extracts the Wayland host, Turnip and supporting libraries from the hash-pinned [Trierarch 0.6.1 release](https://github.com/Beauty114514/trierarch-app/releases/tag/v0.6.1). See the [native sources and licenses](https://github.com/Beauty114514/trierarch-packages). The APK and local signing material are for device use. Keep `~/.local/share/thor-wayland` private and retain it for upgrades. The regular ThorUtil APK is unchanged.
+
 ## Thor Wayland session
 
 Set up the [Thor chroot](https://dawn.wine/popcat19/popcat19-nixos-hm/src/branch/dev/configuration/termux/setup.md) including the `--x11` launcher, Termux:X11 app and CLI packages. Run these in native Termux:
