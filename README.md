@@ -43,6 +43,17 @@ Release cert SHA-256: `31bbf3ecf29910736b3e7c65cc16cb8b47f24c6d92044a358dff439a5
 
 The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorutil-mouse.state` (`<active> <pid>`). `kill -USR1 <pid>` toggles mouse mode. While `/data/local/tmp/thorutil-mouse.suspend` exists the pad is released and the hotkey is ignored; `kill -USR2 <pid>` makes the daemon re-read it. The app creates the file while the lockscreen is up ("Off on lockscreen", on by default).
 
+## Thor Wayland session
+
+Set up the [Thor chroot](https://dawn.wine/popcat19/popcat19-nixos-hm/src/branch/dev/configuration/termux/setup.md) including the `--x11` launcher, Termux:X11 app and CLI packages. Run these in native Termux:
+
+```bash
+bash ~/thorutil/tools/wayland-session.sh --check
+bash ~/thorutil/tools/wayland-session.sh
+```
+
+The check runs a short Wayland protocol test inside Foot and exits. The interactive command opens Termux:X11 with Weston, Foot and Fish. Keep the Termux tab running. Exit the original Foot shell to end the session. Display `:19` uses a fresh Xauthority file and no TCP listener. No boot service is installed.
+
 ## Thor memory session
 
 Run `su -c '/system/bin/sh -s -- watch' < ~/thorutil/tools/memory-session.sh` in a Termux tab on a rooted Thor. Use `status` instead of `watch` to inspect the scores.
