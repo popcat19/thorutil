@@ -66,7 +66,9 @@ internal class HidKeys(private val send: (String) -> Unit) {
             Modifier(KeyEvent.META_ALT_ON, 56, 100), Modifier(KeyEvent.META_META_ON, 125, 126),
         )
 
-        private fun evdev(code: Int): Int? = when (code) {
+        fun printableCode(ch: Char): Int? = PLAIN.indexOf(ch).takeIf { it >= 0 }?.plus(2)
+
+        fun evdev(code: Int): Int? = when (code) {
             in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> PLAIN.indexOf('a' + (code - KeyEvent.KEYCODE_A)) + 2
             in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> code - KeyEvent.KEYCODE_1 + 2
             in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F10 -> code - KeyEvent.KEYCODE_F1 + 59

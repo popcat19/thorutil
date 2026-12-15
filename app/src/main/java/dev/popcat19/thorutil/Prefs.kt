@@ -8,6 +8,7 @@ import dev.popcat19.thorutil.onboarding.ProfileOption
 import dev.popcat19.thorutil.onboarding.ProfileStore
 import dev.popcat19.thorutil.trackpad.AimGeometry
 import dev.popcat19.thorutil.trackpad.AimTapMode
+import dev.popcat19.thorutil.trackpad.HidSoftkeys
 
 // Device-protected storage so the pin choice is readable before first unlock.
 object Prefs {
@@ -62,6 +63,7 @@ object Prefs {
     internal const val TRACKPAD_MOUSE_BUTTONS = "trackpad_mouse_buttons"
     internal const val TRACKPAD_MOUSE_STICKS = "trackpad_mouse_sticks"
     internal const val TRACKPAD_HID = "trackpad_hid"
+    internal const val TRACKPAD_SOFTKEYS = "trackpad_softkeys"
     internal const val TRACKPAD_TOP_PAD = "trackpad_top_pad"
     internal const val TRACKPAD_NATURAL_SCROLL = "trackpad_natural_scroll"
     internal const val TRACKPAD_START_TOP_TOUCH = "trackpad_start_top_touch"
@@ -281,6 +283,11 @@ object Prefs {
     internal fun setTrackpadMouseSticks(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_MOUSE_STICKS, value).apply()
     internal fun trackpadHid(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_HID, false)
     internal fun setTrackpadHid(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_HID, value).apply()
+    internal fun trackpadSoftkeys(ctx: Context) = sp(ctx).getString(TRACKPAD_SOFTKEYS, null) ?: HidSoftkeys.DEFAULT
+    internal fun setTrackpadSoftkeys(ctx: Context, layout: String) {
+        HidSoftkeys.parse(layout)
+        sp(ctx).edit().putString(TRACKPAD_SOFTKEYS, layout.trim()).apply()
+    }
     internal fun trackpadTopPad(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_TOP_PAD, false)
     internal fun setTrackpadTopPad(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_TOP_PAD, value).apply()
     internal fun trackpadNaturalScroll(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_NATURAL_SCROLL, true)

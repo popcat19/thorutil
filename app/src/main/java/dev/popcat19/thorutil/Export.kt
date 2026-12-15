@@ -6,6 +6,7 @@ import dev.popcat19.thorutil.onboarding.ProfileOption
 import dev.popcat19.thorutil.trackpad.AimGeometry
 import dev.popcat19.thorutil.trackpad.AimKeys
 import dev.popcat19.thorutil.trackpad.AimTapMode
+import dev.popcat19.thorutil.trackpad.HidSoftkeys
 import org.json.JSONObject
 
 object Export {
@@ -46,6 +47,7 @@ object Export {
         Prefs.TRACKPAD_MOUSE_STICKS to Section.TRACKPAD,
         Prefs.TRACKPAD_START_TOP_TOUCH to Section.TRACKPAD,
         Prefs.TRACKPAD_HID to Section.TRACKPAD,
+        Prefs.TRACKPAD_SOFTKEYS to Section.TRACKPAD,
         Prefs.TRACKPAD_TOP_PAD to Section.TRACKPAD,
         Prefs.TRACKPAD_NATURAL_SCROLL to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_GEOMETRY to Section.TRACKPAD,
@@ -137,6 +139,7 @@ object Export {
             Prefs.TRACKPAD_MOUSE_STICKS to Prefs.trackpadMouseSticks(ctx),
             Prefs.TRACKPAD_START_TOP_TOUCH to Prefs.trackpadStartTopTouch(ctx),
             Prefs.TRACKPAD_HID to Prefs.trackpadHid(ctx),
+            Prefs.TRACKPAD_SOFTKEYS to Prefs.trackpadSoftkeys(ctx),
             Prefs.TRACKPAD_TOP_PAD to Prefs.trackpadTopPad(ctx),
             Prefs.TRACKPAD_NATURAL_SCROLL to Prefs.trackpadNaturalScroll(ctx),
             Prefs.TRACKPAD_AIM_GEOMETRY to Prefs.trackpadAimGeometry(ctx).encode(),
@@ -197,6 +200,7 @@ object Export {
                 Prefs.TRACKPAD_AIM_LEFT_HANDED, Prefs.TRACKPAD_AIM_BUTTON_TAPS, Prefs.TRACKPAD_AIM_DUAL,
                 Prefs.TRACKPAD_AIM_FULLSCREEN ->
                     require(v is Boolean) { "Invalid toggle: $k" }
+                Prefs.TRACKPAD_SOFTKEYS -> HidSoftkeys.parse(requireNotNull(v as? String) { "Invalid softkeys" })
                 Prefs.TRACKPAD_ALT_OPACITY -> require(v is Int && v in 0..100) { "Invalid trackpad opacity" }
                 Prefs.TRACKPAD_SENSITIVITY -> require(v is Int && v in 25..300) { "Invalid trackpad sensitivity" }
                 Prefs.TRACKPAD_AIM_KEYS, Prefs.TRACKPAD_AIM_TRIGGERS ->

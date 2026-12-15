@@ -57,6 +57,19 @@ With ThorUtil accessibility enabled, **Start trackpad** uses a flat cursor on bo
 
 The session creates a local Android virtual keyboard routed to the upper display. Text commits support US printable ASCII, Tab, Enter and Backspace. Commits containing unsupported characters are skipped in full. Browser handling of shortcuts and mouse gestures varies. HID keyboard and Top trackpad default to off and leave Absolute aim unchanged.
 
+### HID softkeys
+
+With Trackpad stopped and **HID keyboard** enabled, open **Controls → Trackpad → Edit softkeys**. Separate keys with spaces and start a new line for an optional second row. **Save** applies the layout on the next start. **Reset** restores the default in the editor. IME and Exit always follow the first row.
+
+The first line below is the default. The second adds navigation keys without duplicating the typing keyboard.
+
+```text
+CTRL SHIFT ALT SPACE M1 M2
+ESC TAB HOME LEFT UP DOWN RIGHT END
+```
+
+Use up to six keys on the first line and eight on the second. `M1` and `M2` hold left and right mouse buttons. Other choices include `META`, `ENTER`, `BS` (Backspace), `DEL`, `INS`, `PGUP`, `PGDN`, `F1` through `F12`, individual letters, digits and US punctuation. Letter names are case-insensitive. Hold Shift for uppercase. Shifted symbols such as `!` send a single tap.
+
 ## Thor Hyprland
 
 Use the [Thor Nix chroot](https://dawn.wine/popcat19/popcat19-nixos-hm/src/branch/dev/configuration/termux/setup.md) with its `--wayland` launcher. The standalone ARM64 companion `dev.popcat19.thorwayland` needs no Android permissions. Termux uses Magisk for the chroot mounts and display lifecycle. Hyprland runs as the Termux UID.

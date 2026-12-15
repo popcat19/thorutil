@@ -15,6 +15,8 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.popcat19.thorutil.Prefs
+import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdPrompts
@@ -38,19 +40,25 @@ internal class HidDeck(
     init {
         orientation = VERTICAL
         isFocusableInTouchMode = true
-        val bar = LinearLayout(ctx)
-        bar.isMotionEventSplittingEnabled = true
-        addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, dp(54)))
-        fun button(label: String, action: ((Boolean) -> Unit)? = null, click: (() -> Unit)? = null) {
+        val edge = dp(PmdAtomTokens.spacingPair)
+        val gap = dp(PmdAtomTokens.spacingCompact)
+        val rows = LinearLayout(ctx).apply {
+            orientation = VERTICAL
+            isMotionEventSplittingEnabled = true
+            setPadding(edge, edge, edge, edge)
+        }
+        addView(rows, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        fun LinearLayout.button(label: String, action: ((Boolean) -> Unit)? = null, click: (() -> Unit)? = null) {
             val view = TextView(ctx).apply {
                 text = label
-                typeface = PmdFonts.fredokaTypeface(ctx, 500)
-                textSize = 13f
+                typeface = PmdFonts.fredokaTypeface(ctx, PmdAtomTokens.actionFontWeight)
+                textSize = PmdAtomTokens.actionFontSize.toFloat()
+                maxLines = 1
                 gravity = Gravity.CENTER
                 setTextColor(palette.base05Argb)
                 background = GradientDrawable().apply {
                     setColor(palette.base01Argb)
-                    cornerRadius = dp(10).toFloat()
+                    cornerRadius = dp(PmdAtomTokens.stencilRadius).toFloat()
                 }
                 if (click != null) setOnClickListener { click() }
                 if (action != null) setOnClickListener {
@@ -74,23 +82,30 @@ internal class HidDeck(
                     true
                 }
             }
-            bar.addView(view, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(2), dp(3), dp(2), dp(3)) })
+            addView(view, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                if (childCount > 0) marginStart = gap
+            })
         }
-        button("Ctrl", { keys.toolbar(29, it) })
-        button("Shift", { keys.toolbar(42, it) })
-        button("Alt", { keys.toolbar(56, it) })
-        button("Space", { keys.toolbar(57, it) })
-        button("Left", { mouse(false, it) })
-        button("Right", { mouse(true, it) })
-        button("IME", click = {
-            if (ime.isActive(this) && rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
-                hideIme()
-            } else {
-                wantIme = true
-                HidActivity.foreground(context)
+        val layout = try {
+            HidSoftkeys.parse(Prefs.trackpadSoftkeys(ctx))
+        } catch (_: IllegalArgumentException) {
+            HidSoftkeys.parse(HidSoftkeys.DEFAULT)
+        }
+        layout.forEachIndexed { index, row ->
+            val bar = LinearLayout(ctx).apply { isMotionEventSplittingEnabled = true }
+            rows.addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).apply {
+                if (index > 0) topMargin = gap
+            })
+            for (key in row) when (key) {
+                is HidSoftkeys.Key.Hold -> bar.button(key.label, { keys.toolbar(key.code, it) })
+                is HidSoftkeys.Key.Mouse -> bar.button(key.label, { mouse(key.right, it) })
+                is HidSoftkeys.Key.Symbol -> bar.button(key.label, click = { keys.text(key.label) })
             }
-        })
-        button("Exit", click = exit)
+            if (index == 0) {
+                bar.button("IME", click = ::toggleIme)
+                bar.button("Exit", click = exit)
+            }
+        }
         addView(pad, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         setOnApplyWindowInsetsListener { _, insets ->
             val space = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
@@ -100,6 +115,15 @@ internal class HidDeck(
     }
 
     private fun dp(value: Int) = PmdPrompts.dp(context, value)
+
+    private fun toggleIme() {
+        if (ime.isActive(this) && rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+            hideIme()
+        } else {
+            wantIme = true
+            HidActivity.foreground(context)
+        }
+    }
 
     fun requestIme() {
         wantIme = true

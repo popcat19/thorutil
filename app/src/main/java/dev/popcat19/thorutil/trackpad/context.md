@@ -19,6 +19,7 @@
 - `hid-activity.kt` Purpose: Give the HID editor a real lower-display task that can acquire Android IME focus.
 - `hid-deck.kt` Purpose: Keep a relative trackpad and held controls above the lower-screen IME.
 - `hid-keys.kt` Purpose: Combine IME and toolbar key holds into a single evdev keyboard stream.
+- `hid-softkeys.kt` Purpose: Validate editable HID softkey rows and resolve each token to one desktop key or mouse button.
 - `top-trackpad.kt` Purpose: Route upper-panel contacts through the shared gesture view without covering the app.
 - `trackpad-tap.kt` Purpose: Resolve touch gestures and controller buttons to Trackpad pointer actions.
 - `trackpad-touch-view.kt` Purpose: Turn bottom-screen touch into relative movement, scrolling, and clicks.

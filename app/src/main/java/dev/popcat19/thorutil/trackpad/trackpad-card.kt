@@ -38,6 +38,7 @@ import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdSegmentedRow
+import dev.popcat19.thorutil.pmd.PmdTextField
 import kotlin.math.roundToInt
 
 // Purpose: Configure and start relative Trackpad or Absolute aim from Controls.
@@ -122,6 +123,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             hid = it
             Prefs.setTrackpadHid(ctx, it)
         }
+        if (hid && canStart) SoftkeyEditor(epoch)
         SwitchRow(
             title = "Top trackpad",
             subtitle = "Use the whole upper touchscreen for relative gestures while typing below. Direct touch returns on exit. Applies to relative Trackpad only.",
@@ -355,6 +357,44 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 Prefs.setTrackpadAimTriggers(ctx, triggers)
             })
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SoftkeyEditor(epoch: Int) {
+    val ctx = LocalContext.current
+    var saved by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadSoftkeys(ctx)) }
+    var draft by remember(saved) { mutableStateOf(saved) }
+    var editing by remember(ctx, epoch) { mutableStateOf(false) }
+    if (!editing) {
+        PmdButton("Edit softkeys", onClick = { editing = true })
+        return
+    }
+    val error = remember(draft) {
+        try {
+            HidSoftkeys.parse(draft)
+            null
+        } catch (e: IllegalArgumentException) {
+            e.message
+        }
+    }
+    val body = MaterialTheme.typography.bodySmall
+    Text("Separate keys with spaces. Use up to 6 keys on the first line and 8 on a second line. IME and Exit stay on the first row.", style = body)
+    PmdTextField(draft, { draft = it }, maxLines = 4, monospace = true, isError = error != null)
+    if (error != null) Text(error, color = MaterialTheme.colorScheme.error, style = body)
+    Text("M1/M2: mouse buttons. CTRL SHIFT ALT META SPACE ESC TAB ENTER BS DEL INS HOME END PGUP PGDN LEFT RIGHT UP DOWN. Also F1 to F12, single letters, digits and US symbols.", style = body)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+        PmdButton("Save", enabled = error == null, onClick = {
+            Prefs.setTrackpadSoftkeys(ctx, draft)
+            saved = draft.trim()
+            editing = false
+        })
+        PmdButton("Reset", onClick = { draft = HidSoftkeys.DEFAULT })
+        PmdButton("Cancel", onClick = {
+            draft = saved
+            editing = false
+        })
     }
 }
 
