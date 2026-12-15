@@ -60,7 +60,11 @@ thor-hyprland --check
 thor-hyprland
 ```
 
-Keep Thor open and unlocked. The check starts a 1280×720 surface, verifies the FD740 renderer and Foot client, then samples the companion surface without saving images. The interactive session ends when the first Foot window closes. Alt+Return opens a terminal, Alt+Q closes a window and Alt+Shift+M exits Hyprland.
+Keep Thor open and unlocked. The check verifies the 1280×720 surface, FD740 renderer, Noctalia bar, IPC and Foot client. It samples only the companion surface and saves no images. Alt+Space toggles the launcher, Alt+Return opens a terminal, Alt+Q closes a window and Alt+Shift+M exits Hyprland. Closing the first Foot window ends the session.
+
+Use `thor-hyprland --pad` for a lower-screen touchpad. Enable Screen-2 before starting and use the Termux palette from `~/.termux/colors.properties`. Slide one finger to move, tap to click and slide two fingers to scroll. Buttons provide left and right click, Esc, Enter, Launcher, Terminal and Close. Omit `--pad` to leave the lower screen free.
+
+`thor-hyprland --pad --check` exercises the pad's own swipe listener and Launcher button, then checks for cursor motion and the open launcher inside Hyprland. This check requires the updated Thor Home Manager generation and companion 0.2 or newer.
 
 The build extracts the Wayland host, Turnip and supporting libraries from the hash-pinned [Trierarch 0.6.1 release](https://github.com/Beauty114514/trierarch-app/releases/tag/v0.6.1). See the [native sources and licenses](https://github.com/Beauty114514/trierarch-packages). The APK and local signing material are for device use. Keep `~/.local/share/thor-wayland` private and retain it for upgrades. The regular ThorUtil APK is unchanged.
 

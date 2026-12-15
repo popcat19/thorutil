@@ -2,6 +2,14 @@
 package app.trierarch.wayland;
 
 import android.app.Activity;
+import android.app.Presentation;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.display.DisplayManager;
+import android.os.SystemClock;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
@@ -24,6 +32,8 @@ final class WaylandBridge {
     native void nativeSetOutputSize(int width, int height);
     native boolean nativeSetKeyboardKey(int code, int scan, boolean pressed, int time);
     native void nativeMovePointerAbsolute(float x, float y, int time);
+    native void nativeMovePointerRelative(float x, float y, int time);
+    native boolean nativeSetKeyboardEvdevKey(int code, boolean pressed, int time);
     native void nativeSetPointerButton(int button, boolean pressed, int time);
     native void nativeScrollPointer(float dx, float dy, int source, int time);
     native void nativeResetPointer(int time);
@@ -34,6 +44,8 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean running;
     private SurfaceView view;
+    private Pad pad;
+    private boolean tested;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -53,6 +65,30 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         host.nativeConfigureVulkanProbe(libs + "libadrenotools.so", libs, libs, getCacheDir() + "/");
         running = host.nativeStart(runtime.getPath(), "dmabuf", 100);
         if (!running) throw new IllegalStateException("Wayland host failed");
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (!getIntent().getBooleanExtra("pad", false)) return;
+        DisplayManager manager = getSystemService(DisplayManager.class);
+        for (Display display : manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
+            if (!"Screen-2".equals(display.getName()) || display.getState() != Display.STATE_ON) continue;
+            try {
+                pad = new Pad(display);
+                pad.show();
+                return;
+            } catch (WindowManager.InvalidDisplayException ex) {
+                Log.w("ThorDisplay", "Lower display unavailable", ex);
+                pad = null;
+            }
+        }
+        Log.w("ThorDisplay", "Open Thor with Screen-2 enabled to use --pad");
+    }
+
+    @Override protected void onStop() {
+        if (pad != null) pad.dismiss();
+        pad = null;
+        super.onStop();
     }
 
     @Override public void surfaceCreated(SurfaceHolder holder) {
@@ -87,6 +123,10 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                             if (frame.getPixel(x, y) != first) different++;
                 }
                 Log.i("ThorDisplay", "copy=" + status + " varied=" + different);
+                if (different > 100 && pad != null && !tested) {
+                    tested = true;
+                    handler.postDelayed(pad::exercise, 3000);
+                }
                 frame.recycle();
                 if (left > 1 && running) sample(left - 1);
             }, handler);
@@ -99,6 +139,133 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                 || key == KeyEvent.KEYCODE_VOLUME_DOWN) return super.dispatchKeyEvent(e);
         return host.nativeSetKeyboardKey(key, e.getScanCode(), e.getAction() == KeyEvent.ACTION_DOWN,
                 (int)e.getEventTime()) || super.dispatchKeyEvent(e);
+    }
+
+    private int color(String key) {
+        String hex = getIntent().getStringExtra(key);
+        if (hex == null || !hex.matches("[0-9a-fA-F]{6}")) throw new IllegalArgumentException(key);
+        return Color.parseColor("#" + hex);
+    }
+
+    private static int now() { return (int)SystemClock.uptimeMillis(); }
+
+    private void chord(int... keys) {
+        if (!running) return;
+        for (int key : keys) host.nativeSetKeyboardEvdevKey(key, true, now());
+        for (int i = keys.length - 1; i >= 0; i--) host.nativeSetKeyboardEvdevKey(keys[i], false, now());
+    }
+
+    private void click(int button) {
+        if (!running) return;
+        host.nativeSetPointerButton(button, true, now());
+        host.nativeSetPointerButton(button, false, now());
+    }
+
+    private final class Pad extends Presentation {
+        private final float density;
+        private float x, y;
+        private double travel;
+        private boolean scrolling;
+        private TextView area;
+        private Button launcher;
+
+        Pad(Display display) {
+            super(ThorDisplay.this, display);
+            density = getContext().getResources().getDisplayMetrics().density;
+        }
+
+        private int dp(int value) { return Math.round(density * value); }
+
+        private void tile(TextView view, String text, int stroke) {
+            view.setText(text);
+            view.setGravity(Gravity.CENTER);
+            view.setTextColor(color("foreground"));
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(color("background"));
+            background.setStroke(dp(1), stroke);
+            background.setCornerRadius(dp(16));
+            view.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(color("color8")), background, null));
+        }
+
+        private Button key(LinearLayout row, String text, Runnable action) {
+            Button button = new Button(getContext());
+            button.setAllCaps(false);
+            button.setTextSize(14);
+            button.setPadding(0, 0, 0, 0);
+            tile(button, text, color("color4"));
+            button.setOnClickListener(v -> action.run());
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(56), 1);
+            params.setMargins(dp(3), dp(4), dp(3), 0);
+            row.addView(button, params);
+            return button;
+        }
+
+        @Override protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            LinearLayout root = new LinearLayout(getContext());
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(dp(12), dp(12), dp(12), dp(12));
+            root.setBackgroundColor(color("background"));
+            area = new TextView(getContext());
+            tile(area, "Tap to click  ·  Two fingers to scroll", color("color8"));
+            area.setOnTouchListener((v, event) -> gesture(event));
+            root.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
+            LinearLayout mouse = new LinearLayout(getContext());
+            root.addView(mouse);
+            key(mouse, "Left", () -> click(0x110));
+            key(mouse, "Right", () -> click(0x111));
+            key(mouse, "Esc", () -> chord(1));
+            key(mouse, "Enter", () -> chord(28));
+            LinearLayout keys = new LinearLayout(getContext());
+            root.addView(keys);
+            // Linux evdev Alt+Space, Alt+Return and Alt+Q.
+            launcher = key(keys, "Launcher", () -> chord(56, 57));
+            key(keys, "Terminal", () -> chord(56, 28));
+            key(keys, "Close", () -> chord(56, 16));
+            setContentView(root);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            root.post(() -> Log.i("ThorDisplay", "pad display=" + getDisplay().getDisplayId()
+                    + " size=" + root.getWidth() + "x" + root.getHeight()));
+        }
+
+        private boolean gesture(MotionEvent event) {
+            if (!running) return false;
+            int action = event.getActionMasked();
+            float dx = event.getX() - x, dy = event.getY() - y;
+            x = event.getX();
+            y = event.getY();
+            if (action == MotionEvent.ACTION_DOWN) {
+                travel = 0;
+                scrolling = false;
+            } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                scrolling = true;
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                travel += Math.hypot(dx, dy);
+                if (event.getPointerCount() == 2) {
+                    host.nativeScrollPointer(-dx / density, -dy / density, 1, now());
+                } else if (!scrolling) {
+                    host.nativeMovePointerRelative(dx * 1.3f, dy * 1.3f, now());
+                }
+            } else if (action == MotionEvent.ACTION_UP && !scrolling && travel < dp(8)
+                    && event.getEventTime() - event.getDownTime() < 350) {
+                click(0x110);
+            }
+            return true;
+        }
+
+        // Check only this presentation's listeners. Never inject global Android events.
+        void exercise() {
+            if (!running || !isShowing() || !area.isShown()) return;
+            long start = SystemClock.uptimeMillis();
+            for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
+                float px = action == MotionEvent.ACTION_DOWN ? 40 : 135;
+                MotionEvent event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, px, 80, 0);
+                area.dispatchTouchEvent(event);
+                event.recycle();
+            }
+            launcher.performClick();
+        }
     }
 
     private boolean pointer(MotionEvent e) {

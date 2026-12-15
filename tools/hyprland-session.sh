@@ -2,24 +2,40 @@
 # Purpose: Pair the Thor Android display with one nested Adreno Hyprland session
 set -Eeuo pipefail
 umask 077
-if (($# > 1)) || [[ -n ${1:-} && $1 != --check ]]; then
-	echo 'Usage: thor-hyprland [--check]' >&2
-	exit 2
+check=false
+pad=false
+for arg in "$@"; do
+	case $arg in
+	--check) check=true ;;
+	--pad) pad=true ;;
+	*)
+		echo 'Usage: thor-hyprland [--check] [--pad]' >&2; exit 2
+		;;
+	esac
+done
+palette=()
+if $pad; then
+	colors=$HOME/.termux/colors.properties
+	for key in background foreground color4 color8; do
+		value=$(awk -F= -v key="$key" '$1 == key {print substr($2,2)}' "$colors")
+		[[ $value =~ ^[[:xdigit:]]{6}$ ]] || {
+			echo "Expected $key in $colors" >&2; exit 1
+		}
+		palette+=(--es "$key" "$value")
+	done
 fi
 exec 9>"$TMPDIR/thor-hyprland.lock"
 flock -n 9 || {
 	echo 'Thor Hyprland already running' >&2; exit 1
 }
 package=dev.popcat19.thorwayland
-check=false
-if [[ ${1:-} == --check ]]; then check=true; fi
 root() { timeout -k 1 7 su -c "$1" 9>&-; }
 cleanup() {
 	root "am force-stop $package" || :
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
-root "am start -W -S -n $package/app.trierarch.wayland.ThorDisplay --ez check $check"
+root "am start -W -S --display 0 -n $package/app.trierarch.wayland.ThorDisplay --ez check $check --ez pad $pad ${palette[*]}"
 pid=$(root "pidof $package")
 [[ $pid =~ ^[0-9]+$ ]]
 root 'while :; do
@@ -28,7 +44,7 @@ root 'while :; do
   sleep .1
 done'
 if $check; then
-	timeout -k 3 25 nix-chroot --wayland thor-hypr-session "$$" --check 9>&- &
+	timeout -k 4 32 nix-chroot --wayland thor-hypr-session "$$" "$@" 9>&- &
 else
 	nix-chroot --wayland thor-hypr-session "$$" 9>&- &
 fi
@@ -40,4 +56,5 @@ if $check; then
 		exit 1
 	fi
 	grep 'copy=0 varied=' <<<"$frames" | tail -3
+	if $pad; then grep 'pad display=' <<<"$frames"; fi
 fi
