@@ -43,6 +43,12 @@ Release cert SHA-256: `31bbf3ecf29910736b3e7c65cc16cb8b47f24c6d92044a358dff439a5
 
 The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorutil-mouse.state` (`<active> <pid>`). `kill -USR1 <pid>` toggles mouse mode. While `/data/local/tmp/thorutil-mouse.suspend` exists the pad is released and the hotkey is ignored; `kill -USR2 <pid>` makes the daemon re-read it. The app creates the file while the lockscreen is up ("Off on lockscreen", on by default).
 
+## Thor memory session
+
+Run `su -c '/system/bin/sh -s -- watch' < ~/thorutil/tools/memory-session.sh` in a Termux tab on a rooted Thor. Use `status` instead of `watch` to inspect the scores.
+
+The foreground command checks the main processes of Termux, Droid Deck, Honkai Star Rail and Arknights Endfield every five seconds. It requests `oom_score_adj=-100` for active apps and skips cached apps. Ctrl+C restores the previous scores for matching processes that still have the session value. Android can revise priorities independently. LMKD can still kill an app. Global thresholds, boot services and RAM mode stay unchanged.
+
 ## Build
 
 The daemon is a static musl binary built with `zig cc`, so no NDK is needed. The flake provides SDK 35, JDK 17, Gradle and Zig:
