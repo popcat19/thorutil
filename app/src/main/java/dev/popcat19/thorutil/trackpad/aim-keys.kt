@@ -57,5 +57,7 @@ internal class AimKeyHolds(private val send: (right: Boolean, pressed: Boolean) 
         const val GAMEPAD = 8
         const val TAP_SLOT_LEFT = 16
         const val TAP_SLOT_RIGHT = 32
+        const val TOOLBAR = 64
+        const val UPPER = 128
     }
 }

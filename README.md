@@ -43,6 +43,17 @@ Release cert SHA-256: `31bbf3ecf29910736b3e7c65cc16cb8b47f24c6d92044a358dff439a5
 
 The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorutil-mouse.state` (`<active> <pid>`). `kill -USR1 <pid>` toggles mouse mode. While `/data/local/tmp/thorutil-mouse.suspend` exists the pad is released and the hotkey is ignored; `kill -USR2 <pid>` makes the daemon re-read it. The app creates the file while the lockscreen is up ("Off on lockscreen", on by default).
 
+## Android keyboard and trackpad
+
+In **Controls → Trackpad**, enable **HID keyboard** and start Trackpad. Both screens must be on. This mode requires root, overlay permission and Mouse Emu off. For a browser on the upper screen, pin the keyboard to the lower screen and enable Android’s on-screen keyboard with hardware keyboards. ThorUtil leaves those settings and the current IME unchanged.
+
+- **IME** shows or hides the current keyboard, including Unexpected Keyboard. Use the space above it as a trackpad.
+- Hold **Ctrl**, **Shift**, **Alt** or **Space** while clicking or dragging. Hold **Left** or **Right** while moving a second finger. Try Shift+click to extend a selection and Space+drag to pan a Penpot canvas.
+- Enable **Top trackpad** before starting to use the entire upper touchscreen for relative gestures. This replaces direct touch during the session. It also works without HID keyboard.
+- Tap **Exit** or tap a trackpad with four fingers to restore direct touch. Turning off the screen ends the session.
+
+The session creates a local Android virtual keyboard routed to the upper display and uses the system mouse pointer. Text commits support US printable ASCII, Tab, Enter and Backspace. Commits containing unsupported characters are skipped in full. Browser handling of shortcuts and mouse gestures varies. Both options default to off and leave Absolute aim unchanged.
+
 ## Thor Hyprland
 
 Use the [Thor Nix chroot](https://dawn.wine/popcat19/popcat19-nixos-hm/src/branch/dev/configuration/termux/setup.md) with its `--wayland` launcher. The standalone ARM64 companion `dev.popcat19.thorwayland` needs no Android permissions. Termux uses Magisk for the chroot mounts and display lifecycle. Hyprland runs as the Termux UID.

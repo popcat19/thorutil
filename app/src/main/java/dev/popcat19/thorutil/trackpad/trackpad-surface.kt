@@ -28,7 +28,7 @@ import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdPrompts
 
-// Purpose: Attach the bottom-screen touch surface without taking keyboard focus.
+// Purpose: Attach the lower touch surface and reserve keyboard focus for the HID deck.
 internal class TrackpadSurface(private val ctx: Context, private val onExit: () -> Unit) {
     private val displays = ctx.getSystemService(DisplayManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -62,6 +62,7 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
     fun show(
         palette: PmdPalette,
         absolute: Boolean,
+        hid: Boolean,
         createTouch: (Context) -> View,
     ): Boolean {
         val display = displays.getDisplay(AynActions.BOTTOM) ?: return false
@@ -78,7 +79,7 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
         val shortcut = wc.getString(if (Feedback.a11y != null && Prefs.aynTrackpadShortcut(ctx)) {
             R.string.trackpad_exit_shortcut
         } else R.string.trackpad_exit_gesture)
-        val hint = if (absolute) null else wc.getString(R.string.trackpad_center_hint, title, shortcut)
+        val hint = if (absolute || hid) null else wc.getString(R.string.trackpad_center_hint, title, shortcut)
         val params = WindowManager.LayoutParams(
             full, full, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -86,6 +87,10 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
             PixelFormat.TRANSLUCENT,
         ).apply {
             this.title = "ThorUtil Trackpad"
+            if (hid) {
+                flags = flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            }
             gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)
             setFitInsetsTypes(0)
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -106,6 +111,7 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
                 }, FrameLayout.LayoutParams(full, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             }
         }
+        if (hid) root.getChildAt(0).requestFocus()
         wm.addView(root, params)
         content = root
         bottomRotation = display.rotation

@@ -181,7 +181,9 @@ internal object TrackpadSession {
             mirror?.close()
             return
         }
-        if (flat && Feedback.a11y == null) {
+        val hid = !absolute && Prefs.trackpadHid(ctx)
+        val topPad = !absolute && Prefs.trackpadTopPad(ctx)
+        if (flat && !hid && Feedback.a11y == null) {
             failStartup("Enable ThorUtil accessibility to use the flat cursor.")
             mirror?.close()
             return
@@ -195,17 +197,20 @@ internal object TrackpadSession {
             var stickProcess: Process? = null
             var stickReader: Job? = null
             var topTouchBlock: Job? = null
+            var upper: TopTrackpad? = null
+            var upperReader: Job? = null
             var cursor: FlatTrackpadCursor? = null
             var monitor: Job? = null
             var writerJob: Job? = null
-            val commands = Channel<String>(capacity = 64)
+            // A 4096-character IME commit can contain four key transitions per character.
+            val commands = Channel<String>(capacity = if (hid) 32768 else 64)
             val surface = TrackpadSurface(ctx, ::stop)
             try {
                 val tapMode = Prefs.trackpadAimTapMode(ctx)
-                val startTopTouch = Prefs.trackpadStartTopTouch(ctx)
+                val startTopTouch = !topPad && Prefs.trackpadStartTopTouch(ctx)
                 val mouseOutput = !absolute || tapMode != AimTapMode.TOUCHSCREEN
                 val fullControls = mouseOutput && Prefs.trackpadMouseSticks(ctx)
-                val sharedMouse = Prefs.mouseWithTrackpad(ctx) && !fullControls && (mouseOutput || absolute)
+                val sharedMouse = !hid && Prefs.mouseWithTrackpad(ctx) && !fullControls && (mouseOutput || absolute)
                 val inheritButtons = mouseOutput && (fullControls || Prefs.trackpadMouseButtons(ctx))
                 if (fullControls && Feedback.a11y == null) {
                     failStartup("Enable ThorUtil accessibility to use full Mouse Emu controls.")
@@ -216,16 +221,18 @@ internal object TrackpadSession {
                     failStartup(status)
                     return@launch
                 }
-                val flatCursor = if (flat) {
-                    val top = ctx.getSystemService(DisplayManager::class.java).getDisplay(AynActions.TOP)
-                    if (top?.state != Display.STATE_ON) {
-                        failStartup("The top display is unavailable.")
-                        return@launch
-                    }
-                    FlatTrackpadCursor(top, cursorPosition).also { cursor = it }
-                } else null
-                val command = flatCursor?.processCommand(ctx.applicationInfo.sourceDir)
-                    ?: "'${Daemon.binary(ctx)}' -P"
+                val top = ctx.getSystemService(DisplayManager::class.java).getDisplay(AynActions.TOP)
+                if (top?.state != Display.STATE_ON) {
+                    failStartup("The top display is unavailable.")
+                    return@launch
+                }
+                val flatCursor = if (flat && !hid) FlatTrackpadCursor(top, cursorPosition).also { cursor = it } else null
+                val command = when {
+                    hid -> "env CLASSPATH='${ctx.applicationInfo.sourceDir}' /system/bin/app_process /system/bin " +
+                        "${KeyboardRoute::class.java.name} '${Daemon.binary(ctx)}'"
+                    flatCursor != null -> flatCursor.processCommand(ctx.applicationInfo.sourceDir)
+                    else -> "'${Daemon.binary(ctx)}' -P"
+                }
                 val args = Daemon.trackpadProcessArgs(command, sharedMouse)
                 val ready = withContext(Dispatchers.IO) {
                     val proc = ProcessBuilder(args).redirectErrorStream(true).start()
@@ -238,13 +245,8 @@ internal object TrackpadSession {
                     return@launch
                 }
                 val proc = checkNotNull(process)
-                val top = ctx.getSystemService(DisplayManager::class.java).getDisplay(AynActions.TOP)
-                val stickRotation = top?.rotation
+                val stickRotation = top.rotation
                 if (fullControls) {
-                    if (stickRotation == null || top.state != Display.STATE_ON) {
-                        failStartup("The top display is unavailable.")
-                        return@launch
-                    }
                     val readySticks = withContext(Dispatchers.IO) {
                         val helper = ProcessBuilder(
                             "su", "-c", "exec '${Daemon.binary(ctx)}' -J $stickRotation " +
@@ -320,7 +322,14 @@ internal object TrackpadSession {
                 val heldAimMappings = mutableMapOf<Int, Pair<Boolean, AimKeys>>()
                 val heldDpadHelper = mutableMapOf<Int, Boolean>()
                 var aimView: AbsoluteAimView? = null
-                val shown = surface.show(palette, absolute) { wc ->
+                fun relative(wc: Context, source: Int) = TrackpadTouchView(
+                    wc, move = ::sendMove, click = ::sendClick,
+                    wholeScrollSteps = flatCursor == null, scroll = ::sendScroll,
+                    hold = { pressed -> mouseHolds.update(false, source, pressed) },
+                    hint = wc.getString(R.string.trackpad_surface_hint),
+                    sensitivity = { Prefs.trackpadSensitivity(wc) },
+                )
+                val shown = surface.show(palette, absolute, hid) { wc ->
                     if (playfield != null) {
                         checkNotNull(flatCursor).aimSurface(
                             wc, palette.base04Argb, playfield, checkNotNull(geometry), mirror, tapMode, gyroEnabled,
@@ -329,18 +338,43 @@ internal object TrackpadSession {
                         ) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
                         }.also { aimView = it; currentAimView = it; refreshAimConfig(ctx) }
-                    } else TrackpadTouchView(
-                        wc, move = ::sendMove, click = ::sendClick,
-                        wholeScrollSteps = flatCursor == null, scroll = ::sendScroll,
-                        hold = { pressed -> mouseHolds.update(false, AimKeyHolds.TAP, pressed) },
-                        hint = wc.getString(R.string.trackpad_surface_hint),
-                        sensitivity = { Prefs.trackpadSensitivity(wc) },
-                    )
+                    } else {
+                        val pad = relative(wc, AimKeyHolds.TAP)
+                        if (!hid) pad else HidDeck(wc, palette, pad,
+                            send = { if (commands.trySend(it).isFailure) stop() },
+                            mouse = { right, down -> mouseHolds.update(right, AimKeyHolds.TOOLBAR, down) },
+                            exit = ::stop,
+                        )
+                    }
                 }
                 if (!shown) {
                     val locked = ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked
                     failStartup(if (locked) "Unlock the device to start Trackpad." else "The bottom display is unavailable.")
                     return@launch
+                }
+                if (topPad) {
+                    val pad = TopTrackpad(ctx, top, relative(ctx.createDisplayContext(top), AimKeyHolds.UPPER))
+                    upper = pad
+                    val helper = pad.start(ctx)
+                    val attached = withContext(Dispatchers.IO) {
+                        withTimeoutOrNull(2000L) { awaitReady(helper, helper.inputStream) } == true
+                    }
+                    if (!attached) {
+                        failStartup("Lift all fingers from the top screen and restart Trackpad.")
+                        return@launch
+                    }
+                    upperReader = launch {
+                        try {
+                            pad.read(helper)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Top trackpad disconnected", e)
+                        }
+                        ensureActive()
+                        error = "Top trackpad disconnected."
+                        stop()
+                    }
                 }
                 flatCursor?.show()
                 if (fromShortcut) RecentsOverlay.dismissOnDisplay(AynActions.BOTTOM)
@@ -450,7 +484,8 @@ internal object TrackpadSession {
                 starting = false
                 monitor = launch {
                     while (proc.isAlive && (flatCursor == null || flatCursor.current()) &&
-                        (!fullControls || Feedback.a11y != null && top.isValid && top.state == Display.STATE_ON && top.rotation == stickRotation)
+                        (!fullControls || Feedback.a11y != null) &&
+                        (!(fullControls || hid || topPad) || top.isValid && top.state == Display.STATE_ON && top.rotation == stickRotation)
                     ) delay(250L)
                     error = when {
                         !proc.isAlive -> "Trackpad disconnected."
@@ -510,6 +545,7 @@ internal object TrackpadSession {
                     monitor?.cancel()
                     stickReader?.cancel()
                     topTouchBlock?.cancel()
+                    upperReader?.cancel()
                     commands.cancel()
                     writerJob?.cancel()
                     gamepadInput = null
@@ -533,6 +569,8 @@ internal object TrackpadSession {
                     currentMirror = null
                     mirror?.close()
                     withContext(NonCancellable + Dispatchers.IO) {
+                        upper?.close()
+                        upperReader?.join()
                         topTouchBlock?.join()
                         stickProcess?.let { helper ->
                             runCatching { helper.outputStream.close() }

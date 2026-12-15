@@ -13,6 +13,10 @@
 - `trackpad-gesture.kt` Purpose: Interpret finger movement, taps, and two-finger wheel motion.
 - `trackpad-mirror.kt` Purpose: Run the consent flow and capture the top display for Absolute aim.
 - `trackpad-session.kt` Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
-- `trackpad-surface.kt` Purpose: Attach the bottom-screen touch surface without taking keyboard focus.
+- `trackpad-surface.kt` Purpose: Attach the lower touch surface and reserve keyboard focus for the HID deck.
+- `KeyboardRoute.java` Purpose: Bind the session keyboard to the upper display while the IME owns lower focus.
+- `hid-deck.kt` Purpose: Keep a relative trackpad and held controls above the lower-screen IME.
+- `hid-keys.kt` Purpose: Combine IME and toolbar key holds into a single evdev keyboard stream.
+- `top-trackpad.kt` Purpose: Route upper-panel contacts through the shared gesture view without covering the app.
 - `trackpad-tap.kt` Purpose: Resolve touch gestures and controller buttons to Trackpad pointer actions.
 - `trackpad-touch-view.kt` Purpose: Turn bottom-screen touch into relative movement, scrolling, and clicks.

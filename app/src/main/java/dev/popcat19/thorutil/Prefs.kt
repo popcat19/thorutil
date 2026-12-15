@@ -61,6 +61,8 @@ object Prefs {
     internal const val TRACKPAD_AIM_MIRROR = "trackpad_aim_mirror"
     internal const val TRACKPAD_MOUSE_BUTTONS = "trackpad_mouse_buttons"
     internal const val TRACKPAD_MOUSE_STICKS = "trackpad_mouse_sticks"
+    internal const val TRACKPAD_HID = "trackpad_hid"
+    internal const val TRACKPAD_TOP_PAD = "trackpad_top_pad"
     internal const val TRACKPAD_START_TOP_TOUCH = "trackpad_start_top_touch"
     internal const val TRACKPAD_AIM_GYRO = "trackpad_aim_gyro"
     internal const val TRACKPAD_AIM_LEFT_HANDED = "trackpad_aim_left_handed"
@@ -276,6 +278,10 @@ object Prefs {
     internal fun setTrackpadMouseButtons(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_MOUSE_BUTTONS, value).apply()
     internal fun trackpadMouseSticks(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_MOUSE_STICKS, false)
     internal fun setTrackpadMouseSticks(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_MOUSE_STICKS, value).apply()
+    internal fun trackpadHid(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_HID, false)
+    internal fun setTrackpadHid(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_HID, value).apply()
+    internal fun trackpadTopPad(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_TOP_PAD, false)
+    internal fun setTrackpadTopPad(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_TOP_PAD, value).apply()
     internal fun trackpadStartTopTouch(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_START_TOP_TOUCH, false)
     internal fun setTrackpadStartTopTouch(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_START_TOP_TOUCH, value).apply()
 

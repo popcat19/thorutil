@@ -45,6 +45,8 @@ object Export {
         Prefs.TRACKPAD_MOUSE_BUTTONS to Section.TRACKPAD,
         Prefs.TRACKPAD_MOUSE_STICKS to Section.TRACKPAD,
         Prefs.TRACKPAD_START_TOP_TOUCH to Section.TRACKPAD,
+        Prefs.TRACKPAD_HID to Section.TRACKPAD,
+        Prefs.TRACKPAD_TOP_PAD to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_GEOMETRY to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_MIRROR to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_GYRO to Section.TRACKPAD,
@@ -133,6 +135,8 @@ object Export {
             Prefs.TRACKPAD_MOUSE_BUTTONS to Prefs.trackpadMouseButtons(ctx),
             Prefs.TRACKPAD_MOUSE_STICKS to Prefs.trackpadMouseSticks(ctx),
             Prefs.TRACKPAD_START_TOP_TOUCH to Prefs.trackpadStartTopTouch(ctx),
+            Prefs.TRACKPAD_HID to Prefs.trackpadHid(ctx),
+            Prefs.TRACKPAD_TOP_PAD to Prefs.trackpadTopPad(ctx),
             Prefs.TRACKPAD_AIM_GEOMETRY to Prefs.trackpadAimGeometry(ctx).encode(),
             Prefs.TRACKPAD_AIM_MIRROR to Prefs.trackpadAimMirror(ctx),
             Prefs.TRACKPAD_AIM_GYRO to Prefs.trackpadAimGyro(ctx),
@@ -186,6 +190,7 @@ object Export {
             when (k) {
                 Prefs.AYN_TRACKPAD_SHORTCUT, Prefs.MOUSE_WITH_TRACKPAD, Prefs.MOUSE_PASS_FACE_BUTTONS,
                 Prefs.TRACKPAD_MOUSE_BUTTONS, Prefs.TRACKPAD_MOUSE_STICKS, Prefs.TRACKPAD_START_TOP_TOUCH,
+                Prefs.TRACKPAD_HID, Prefs.TRACKPAD_TOP_PAD,
                 Prefs.TRACKPAD_AIM_MIRROR, Prefs.TRACKPAD_AIM_GYRO,
                 Prefs.TRACKPAD_AIM_LEFT_HANDED, Prefs.TRACKPAD_AIM_BUTTON_TAPS, Prefs.TRACKPAD_AIM_DUAL,
                 Prefs.TRACKPAD_AIM_FULLSCREEN ->

@@ -51,6 +51,8 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     var shortcut by remember(ctx, epoch) { mutableStateOf(Prefs.aynTrackpadShortcut(ctx)) }
     var mouseButtons by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseButtons(ctx)) }
     var mouseSticks by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseSticks(ctx)) }
+    var hid by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadHid(ctx)) }
+    var topPad by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadTopPad(ctx)) }
     var startTopTouch by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadStartTopTouch(ctx)) }
     var opacity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadAltOpacity(ctx)) }
     var sensitivity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadSensitivity(ctx)) }
@@ -110,10 +112,28 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
         }
 
         SwitchRow(
+            title = "HID keyboard",
+            subtitle = "Use the current keyboard with Android’s system pointer. Hold Ctrl, Shift, Alt or Space while dragging. Requires root. Pin the IME to the bottom screen.",
+            checked = hid,
+            enabled = canStart,
+        ) {
+            hid = it
+            Prefs.setTrackpadHid(ctx, it)
+        }
+        SwitchRow(
+            title = "Top trackpad",
+            subtitle = "Use the whole upper touchscreen for relative gestures while typing below. Direct touch returns on exit. Applies to relative Trackpad only.",
+            checked = topPad,
+            enabled = canStart,
+        ) {
+            topPad = it
+            Prefs.setTrackpadTopPad(ctx, it)
+        }
+        SwitchRow(
             title = "Start toggles top touch",
             subtitle = "During Trackpad, press Start to block or restore physical touch on the top screen. Requires accessibility.",
-            checked = startTopTouch,
-            enabled = canStart,
+            checked = startTopTouch && !topPad,
+            enabled = canStart && !topPad,
         ) {
             startTopTouch = it
             Prefs.setTrackpadStartTopTouch(ctx, it)

@@ -212,7 +212,7 @@ static int find_dev(const char *want, int vendor) {
     return found;
 }
 
-static int block_top_touch(void) {
+static int block_top_touch(int track) {
     int fd = find_dev(touch_names[0], 0);
     if (fd < 0) return 1;
     // Avoid interrupting an existing touch that Android has already received.
@@ -222,8 +222,16 @@ static int block_top_touch(void) {
         close(fd);
         return 1;
     }
+    struct input_absinfo x, y;
+    if (track && (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &x) < 0 ||
+                  ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &y) < 0 || x.maximum <= 0 || y.maximum <= 0)) {
+        close(fd);
+        return 1;
+    }
     puts("ready");
+    if (track) printf("%d %d\n", x.maximum, y.maximum);
     fflush(stdout);
+    int slot = 0, active[32] = {0}, px[32] = {0}, py[32] = {0};
     struct pollfd fds[] = {{.fd = STDIN_FILENO, .events = POLLIN}, {.fd = fd, .events = POLLIN}};
     struct input_event events[32];
     for (;;) {
@@ -232,7 +240,25 @@ static int block_top_touch(void) {
         if (result < 0 || fds[0].revents || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
         ssize_t count = read(fd, events, sizeof(events));
         if (count == 0 || (count < 0 && errno != EAGAIN && errno != EINTR)) break;
+        if (!track) continue;
+        for (int i = 0; i < count / (int)sizeof(*events); i++) {
+            const struct input_event *ev = &events[i];
+            if (ev->type == EV_ABS) {
+                if (ev->code == ABS_MT_SLOT) slot = ev->value;
+                if (slot < 0 || slot >= 32) goto disconnected;
+                if (ev->code == ABS_MT_TRACKING_ID) active[slot] = ev->value >= 0;
+                if (ev->code == ABS_MT_POSITION_X) px[slot] = ev->value;
+                if (ev->code == ABS_MT_POSITION_Y) py[slot] = ev->value;
+            } else if (ev->type == EV_SYN && ev->code == SYN_DROPPED) {
+                goto disconnected;
+            } else if (ev->type == EV_SYN && ev->code == SYN_REPORT) {
+                for (int j = 0; j < 32; j++) if (active[j]) printf("%d %d %d ", j, px[j], py[j]);
+                putchar('\n');
+                if (fflush(stdout) != 0) goto disconnected;
+            }
+        }
     }
+disconnected:
     close(fd);
     return 0;
 }
@@ -263,7 +289,30 @@ static int make_mouse(void) {
     return finish_dev(fd, MOUSE_NAME, id);
 }
 
-static int trackpad_stream(void) {
+// Restrict the session device to ordinary desktop keys. Power and system buttons stay physical.
+static int desktop_key(int key) {
+    return (key >= KEY_ESC && key <= KEY_F10) || key == KEY_F11 || key == KEY_F12 ||
+        key == KEY_RIGHTCTRL || key == KEY_RIGHTALT || (key >= KEY_HOME && key <= KEY_DELETE) ||
+        key == KEY_LEFTMETA || key == KEY_RIGHTMETA;
+}
+
+static int desktop_keyboard(void) {
+    int fd = open("/dev/uinput", O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    if (ioctl(fd, UI_SET_PHYS, "thorutil/trackpad-kbd") < 0 || ioctl(fd, UI_SET_EVBIT, EV_KEY) < 0) goto fail;
+    for (int key = 1; key <= KEY_RIGHTMETA; key++) {
+        if (desktop_key(key) && ioctl(fd, UI_SET_KEYBIT, key) < 0) goto fail;
+    }
+    return finish_dev(fd, "ThorUtil Trackpad Keyboard", (struct input_id){BUS_VIRTUAL, 0x2020, 0x7433, 1});
+fail:
+    close(fd);
+    return -1;
+}
+
+static int trackpad_stream(int hid) {
+    int keyboard = hid ? desktop_keyboard() : -1;
+    if (hid && keyboard < 0) return 1;
+    int keys[KEY_RIGHTMETA + 1] = {0};
     int fd = make_mouse();
     if (fd < 0) {
         perror("trackpad mouse");
@@ -283,6 +332,17 @@ static int trackpad_stream(void) {
     int held[sizeof(holds) / sizeof(*holds)] = {0};
     char line[64];
     while (fgets(line, sizeof(line), stdin)) {
+        int key, value;
+        char tail;
+        if (hid && sscanf(line, "key %3d %1d %c", &key, &value, &tail) == 2 && desktop_key(key) &&
+            (value == 0 || value == 1)) {
+            if (keys[key] != value) {
+                keys[key] = value;
+                emit(keyboard, EV_KEY, key, value);
+                emit(keyboard, EV_SYN, SYN_REPORT, 0);
+            }
+            continue;
+        }
         size_t i;
         for (i = 0; i < sizeof(holds) / sizeof(*holds); i++) {
             int down = !strcmp(line, holds[i].down);
@@ -324,6 +384,12 @@ static int trackpad_stream(void) {
     emit(fd, EV_SYN, SYN_REPORT, 0);
     ioctl(fd, UI_DEV_DESTROY);
     close(fd);
+    if (hid) {
+        for (int key = 1; key <= KEY_RIGHTMETA; key++) if (keys[key]) emit(keyboard, EV_KEY, key, 0);
+        emit(keyboard, EV_SYN, SYN_REPORT, 0);
+        ioctl(keyboard, UI_DEV_DESTROY);
+        close(keyboard);
+    }
     return 0;
 }
 
@@ -940,7 +1006,7 @@ static int read_focus_lock(void) {
 static void usage(const char *argv0) {
     fprintf(stderr,
             "usage: %s [-a] [-b] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer px/s] [-s scroll detents/s] [-f state file]\n"
-            "       %s -k | -P | -T | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
+            "       %s -k | -P | -K | -T | -G | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
             "  -a  start in mouse mode\n"
             "  -b  pass A/B/X/Y to apps in mouse mode\n"
             "  -r  rotate D-pad to match display orientation in mouse mode\n"
@@ -948,7 +1014,9 @@ static void usage(const char *argv0) {
             "  -i  hide cursor after N idle seconds in mouse mode (0 = off)\n"
             "  -k  send one AYN key tap and exit\n"
             "  -P  read trackpad movement and clicks from stdin without grabbing the pad\n"
+            "  -K  read desktop keyboard and trackpad commands until stdin closes\n"
             "  -T  block the physical top touchscreen until stdin closes\n"
+            "  -G  route physical top touch contacts to Trackpad until stdin closes\n"
             "  -J  send controller stick movement to Trackpad and forward other controller input\n"
             "  L3 in mouse mode moves the pointer between top and bottom screens\n"
             "  SIGUSR1 toggles mouse mode; double-press Select also toggles\n"
@@ -958,11 +1026,13 @@ static void usage(const char *argv0) {
 
 int main(int argc, char **argv) {
     int start_active = 0, stick_rotation = -1, opt;
-    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkPTJ:")) != -1) {
+    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkPKTGJ:")) != -1) {
         switch (opt) {
         case 'k': return ayn_tap();
-        case 'P': return trackpad_stream();
-        case 'T': return block_top_touch();
+        case 'P': return trackpad_stream(0);
+        case 'K': return trackpad_stream(1);
+        case 'T': return block_top_touch(0);
+        case 'G': return block_top_touch(1);
         case 'J':
             if (strlen(optarg) != 1 || *optarg < '0' || *optarg > '3') { usage(argv[0]); return 2; }
             stick_rotation = *optarg - '0';
