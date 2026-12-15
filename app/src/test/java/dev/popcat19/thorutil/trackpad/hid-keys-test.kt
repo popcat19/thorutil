@@ -67,6 +67,17 @@ class HidKeysTest {
         assertEquals(listOf(true, false), clicks)
     }
 
+    @Test fun flatPointerKeepsModifiersUntilBothSidesRelease() {
+        var mask = FlatMouseProcess.updateModifiers(0, 29, true)
+        mask = FlatMouseProcess.updateModifiers(mask, 97, true)
+        mask = FlatMouseProcess.updateModifiers(mask, 42, true)
+        mask = FlatMouseProcess.updateModifiers(mask, 29, false)
+        assertEquals(KeyEvent.META_CTRL_RIGHT_ON or KeyEvent.META_SHIFT_LEFT_ON, mask)
+        assertEquals(mask, FlatMouseProcess.updateModifiers(mask, 57, true))
+        mask = FlatMouseProcess.updateModifiers(mask, 42, false)
+        assertEquals(0, FlatMouseProcess.updateModifiers(mask, 97, false))
+    }
+
     @Test fun topPanelTracksRotation() {
         val expected = listOf(0.25f to 0.5f, 0.5f to 0.75f, 0.75f to 0.5f, 0.5f to 0.25f)
         assertEquals(expected, (0..3).map { topPadPoint(0.25f, 0.5f, it) })

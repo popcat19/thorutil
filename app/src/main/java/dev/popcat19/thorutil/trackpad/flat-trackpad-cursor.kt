@@ -13,7 +13,12 @@ import android.view.View
 import android.view.WindowManager
 import dev.popcat19.thorutil.feedback.Feedback
 
-internal class FlatTrackpadCursor(private val display: Display, remembered: FlatCursorPosition.Snapshot?) {
+// Purpose: Draw an unaccelerated pointer without taking focus or touch.
+internal class FlatTrackpadCursor(
+    private val display: Display,
+    remembered: FlatCursorPosition.Snapshot?,
+    private val idleMs: Long = 0L,
+) {
     private val service = checkNotNull(Feedback.a11y)
     private val type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
     private val context = service.createDisplayContext(display).createWindowContext(type, null)
@@ -27,10 +32,22 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
     }
     private val view = CursorView(context, position)
     private var shown = false
+    private val hide = Runnable { view.visibility = View.INVISIBLE }
+    private val held = mutableSetOf<TrackpadButton>()
 
-    fun processCommand(apk: String): String =
-        "env CLASSPATH='${apk.replace("'", "'\\''")}' /system/bin/app_process /system/bin " +
-            "${FlatMouseProcess::class.java.name} ${position.width} ${position.height}"
+    private fun activity() {
+        if (idleMs <= 0L || !shown) return
+        view.removeCallbacks(hide)
+        view.visibility = View.VISIBLE
+        if (held.isEmpty()) view.postDelayed(hide, idleMs)
+    }
+
+    fun processCommand(apk: String, keyboardBinary: String? = null): String {
+        val helper = if (keyboardBinary == null) FlatMouseProcess::class.java.name
+            else "${KeyboardRoute::class.java.name} '$keyboardBinary'"
+        return "env CLASSPATH='${apk.replace("'", "'\\''")}' /system/bin/app_process /system/bin " +
+            "$helper ${position.width} ${position.height}"
+    }
 
     fun show() {
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -44,6 +61,7 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
         }
         windows.addView(view, params)
         shown = true
+        activity()
     }
 
     fun current(): Boolean = Feedback.a11y === service && display.isValid && display.state == Display.STATE_ON &&
@@ -97,17 +115,29 @@ internal class FlatTrackpadCursor(private val display: Display, remembered: Flat
     }
 
     private fun redraw(): String {
+        activity()
         view.invalidate()
         return "hover ${position.x} ${position.y}"
     }
 
-    fun hold(button: TrackpadButton, pressed: Boolean): String = "${button.holdCommand(pressed)} ${position.x} ${position.y}"
+    fun hold(button: TrackpadButton, pressed: Boolean): String {
+        if (pressed) held.add(button) else held.remove(button)
+        activity()
+        return "${button.holdCommand(pressed)} ${position.x} ${position.y}"
+    }
 
-    fun click(button: TrackpadButton): String = "${button.command} ${position.x} ${position.y}"
+    fun click(button: TrackpadButton): String {
+        activity()
+        return "${button.command} ${position.x} ${position.y}"
+    }
 
-    fun scroll(horizontal: Float, vertical: Float): String = "scroll ${position.x} ${position.y} $horizontal $vertical"
+    fun scroll(horizontal: Float, vertical: Float): String {
+        activity()
+        return "scroll ${position.x} ${position.y} $horizontal $vertical"
+    }
 
     fun close() {
+        view.removeCallbacks(hide)
         if (shown) windows.removeViewImmediate(view)
         shown = false
     }

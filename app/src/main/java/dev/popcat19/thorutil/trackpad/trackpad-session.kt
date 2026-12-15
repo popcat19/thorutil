@@ -183,7 +183,7 @@ internal object TrackpadSession {
         }
         val hid = !absolute && Prefs.trackpadHid(ctx)
         val topPad = !absolute && Prefs.trackpadTopPad(ctx)
-        if (flat && !hid && Feedback.a11y == null) {
+        if (flat && Feedback.a11y == null) {
             failStartup("Enable ThorUtil accessibility to use the flat cursor.")
             mirror?.close()
             return
@@ -210,7 +210,7 @@ internal object TrackpadSession {
                 val startTopTouch = !topPad && Prefs.trackpadStartTopTouch(ctx)
                 val mouseOutput = !absolute || tapMode != AimTapMode.TOUCHSCREEN
                 val fullControls = mouseOutput && Prefs.trackpadMouseSticks(ctx)
-                val sharedMouse = !hid && Prefs.mouseWithTrackpad(ctx) && !fullControls && (mouseOutput || absolute)
+                val sharedMouse = Prefs.mouseWithTrackpad(ctx) && !fullControls && (mouseOutput || absolute)
                 val inheritButtons = mouseOutput && (fullControls || Prefs.trackpadMouseButtons(ctx))
                 if (fullControls && Feedback.a11y == null) {
                     failStartup("Enable ThorUtil accessibility to use full Mouse Emu controls.")
@@ -226,11 +226,12 @@ internal object TrackpadSession {
                     failStartup("The top display is unavailable.")
                     return@launch
                 }
-                val flatCursor = if (flat && !hid) FlatTrackpadCursor(top, cursorPosition).also { cursor = it } else null
+                val idleMs = if (!absolute && Prefs.mouseIdleHide(ctx)) Prefs.mouseIdleHideSec(ctx) * 1000L else 0L
+                val flatCursor = if (flat) FlatTrackpadCursor(top, cursorPosition, idleMs).also { cursor = it } else null
                 val command = when {
+                    flatCursor != null -> flatCursor.processCommand(ctx.applicationInfo.sourceDir, if (hid) Daemon.binary(ctx) else null)
                     hid -> "env CLASSPATH='${ctx.applicationInfo.sourceDir}' /system/bin/app_process /system/bin " +
                         "${KeyboardRoute::class.java.name} '${Daemon.binary(ctx)}'"
-                    flatCursor != null -> flatCursor.processCommand(ctx.applicationInfo.sourceDir)
                     else -> "'${Daemon.binary(ctx)}' -P"
                 }
                 val args = Daemon.trackpadProcessArgs(command, sharedMouse)
@@ -416,7 +417,10 @@ internal object TrackpadSession {
                         if (pressed) switchAimMode(ctx)
                         return@input true
                     }
-                    if (fullControls && binding == MouseBinding.MIDDLE) {
+                    if (!absolute && Prefs.mousePassFaceButtons(ctx) && binding != null && binding != MouseBinding.MIDDLE) {
+                        return@input false
+                    }
+                    if (absolute && fullControls && binding == MouseBinding.MIDDLE) {
                         if (flatCursor != null) {
                             val phase = if (pressed) "down" else "up"
                             if (commands.trySend("key-$phase ${KeyEvent.KEYCODE_ENTER}").isFailure) stop()

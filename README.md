@@ -45,14 +45,16 @@ The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorut
 
 ## Android keyboard and trackpad
 
-In **Controls → Trackpad**, enable **HID keyboard** and start Trackpad. Both screens must be on. This mode requires root, overlay permission and Mouse Emu off. For a browser on the upper screen, pin the keyboard to the lower screen and enable Android’s on-screen keyboard with hardware keyboards. ThorUtil leaves those settings and the current IME unchanged.
+In **Controls → Trackpad**, enable **HID keyboard** and start Trackpad. Both screens must be on. This mode requires root and overlay permission. Turn Mouse Emu off when using Full Mouse Emu controls. For a browser on the upper screen, pin the keyboard to the lower screen and enable Android’s on-screen keyboard with hardware keyboards. ThorUtil leaves those settings and the current IME unchanged.
 
-- **IME** shows or hides the current keyboard, including Unexpected Keyboard. Use the space above it as a trackpad.
+- **IME** brings the lower keyboard task to the foreground or hides its keyboard. No text field is required in the upper app. Use the space above the keyboard as a trackpad.
 - Hold **Ctrl**, **Shift**, **Alt** or **Space** while clicking or dragging. Hold **Left** or **Right** while moving a second finger. Try Shift+click to extend a selection and Space+drag to pan a Penpot canvas.
 - Enable **Top trackpad** before starting to use the entire upper touchscreen for relative gestures. This replaces direct touch during the session. It also works without HID keyboard.
 - Tap **Exit** or tap a trackpad with four fingers to restore direct touch. Turning off the screen ends the session.
 
-The session creates a local Android virtual keyboard routed to the upper display and uses the system mouse pointer. Text commits support US printable ASCII, Tab, Enter and Backspace. Commits containing unsupported characters are skipped in full. Browser handling of shortcuts and mouse gestures varies. Both options default to off and leave Absolute aim unchanged.
+With ThorUtil accessibility enabled, **Start trackpad** uses a flat cursor on both trackpads. Trackpad sensitivity sets the movement scale. Mouse Emu controls the idle timeout, face button passthrough and stick tuning. **Start standard pointer** uses Android’s system pointer.
+
+The session creates a local Android virtual keyboard routed to the upper display. Text commits support US printable ASCII, Tab, Enter and Backspace. Commits containing unsupported characters are skipped in full. Browser handling of shortcuts and mouse gestures varies. Both options default to off and leave Absolute aim unchanged.
 
 ## Thor Hyprland
 

@@ -32,7 +32,8 @@ internal class HidDeck(
     private val keys = HidKeys(send)
     private val ime = ctx.getSystemService(InputMethodManager::class.java)
     private var connection: Connection? = null
-    private var initialShow = true
+    private var wantIme = true
+    private var requestId = 0
 
     init {
         orientation = VERTICAL
@@ -82,7 +83,12 @@ internal class HidDeck(
         button("Left", { mouse(false, it) })
         button("Right", { mouse(true, it) })
         button("IME", click = {
-            if (rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) hideIme() else showIme()
+            if (ime.isActive(this) && rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+                hideIme()
+            } else {
+                wantIme = true
+                HidActivity.foreground(context)
+            }
         })
         button("Exit", click = exit)
         addView(pad, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -95,18 +101,35 @@ internal class HidDeck(
 
     private fun dp(value: Int) = PmdPrompts.dp(context, value)
 
-    private fun showIme() {
+    fun requestIme() {
+        wantIme = true
+        resumeIme()
+    }
+
+    fun resumeIme() {
+        if (!wantIme) return
         requestFocus()
-        post {
-            if (isAttachedToWindow && hasWindowFocus() && hasFocus()) {
-                ime.restartInput(this)
-                ime.showSoftInput(this, 0)
+        val id = ++requestId
+        // The task can resume before Android switches the active IME client to Screen-2.
+        for (delay in listOf(0L, 150L, 500L)) postDelayed({
+            if (id != requestId || !isAttachedToWindow || !hasWindowFocus() || !hasFocus()) return@postDelayed
+            if (connection != null && ime.isActive(this) && rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+                requestId++
+                return@postDelayed
             }
-        }
+            if (connection == null || !ime.isActive(this)) ime.restartInput(this)
+            ime.showSoftInput(this, 0)
+            windowInsetsController?.show(WindowInsets.Type.ime())
+        }, delay)
     }
 
     private fun hideIme() {
-        if (ime.isActive(this)) ime.hideSoftInputFromWindow(windowToken, 0)
+        wantIme = false
+        requestId++
+        if (ime.isActive(this)) {
+            ime.hideSoftInputFromWindow(windowToken, 0)
+            windowInsetsController?.hide(WindowInsets.Type.ime())
+        }
         keys.reset()
     }
 
@@ -116,10 +139,7 @@ internal class HidDeck(
             keys.reset()
             mouse(false, false)
             mouse(true, false)
-        } else if (initialShow) {
-            initialShow = false
-            showIme()
-        }
+        } else resumeIme()
     }
 
     override fun onDetachedFromWindow() {

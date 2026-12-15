@@ -2,6 +2,10 @@ package dev.popcat19.thorutil.trackpad;
 
 import android.annotation.SuppressLint;
 import android.view.Display;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.lang.reflect.Method;
 
 // Purpose: Bind the session keyboard to the upper display while the IME owns lower focus.
@@ -21,10 +25,25 @@ public final class KeyboardRoute {
         Method remove = inputs.getMethod("removeUniqueIdAssociation", String.class);
         inputs.getMethod("addUniqueIdAssociation", String.class, String.class).invoke(manager, PORT, id);
         try {
-            Process child = new ProcessBuilder(args[0], "-K").inheritIO().start();
-            if (child.waitFor() != 0) throw new IllegalStateException("Keyboard disconnected");
+            if (args.length == 3) {
+                runFlat(args);
+            } else {
+                Process child = new ProcessBuilder(args[0], "-K").inheritIO().start();
+                if (child.waitFor() != 0) throw new IllegalStateException("Keyboard disconnected");
+            }
         } finally {
             remove.invoke(manager, PORT);
+        }
+    }
+
+    private static void runFlat(String[] args) throws Exception {
+        Process child = new ProcessBuilder(args[0], "-H").redirectErrorStream(true).start();
+        try (BufferedReader status = new BufferedReader(new InputStreamReader(child.getInputStream()));
+             BufferedWriter keys = new BufferedWriter(new OutputStreamWriter(child.getOutputStream()))) {
+            if (!"ready".equals(status.readLine())) throw new IllegalStateException("Keyboard unavailable");
+            FlatMouseProcess.run(Integer.parseInt(args[1]), Integer.parseInt(args[2]), keys);
+        } finally {
+            child.waitFor();
         }
     }
 }

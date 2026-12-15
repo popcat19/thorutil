@@ -113,7 +113,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
 
         SwitchRow(
             title = "HID keyboard",
-            subtitle = "Use the current keyboard with Android’s system pointer. Hold Ctrl, Shift, Alt or Space while dragging. Requires root. Pin the IME to the bottom screen.",
+            subtitle = "Open the current keyboard on the lower screen. Tap IME to hide or reopen it. Hold Ctrl, Shift, Alt or Space while dragging. Pin the IME to the bottom screen.",
             checked = hid,
             enabled = canStart,
         ) {
@@ -167,7 +167,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 PmdButton("Start standard pointer", onClick = { TrackpadSession.start(ctx, palette, flat = false) })
                 PmdButton("Start absolute aim", onClick = { TrackpadSession.startAbsolute(ctx, palette) })
             }
-            Text("Standard pointer uses Android’s system cursor. Absolute aim maps the foreground area to the top-screen playfield.", style = body)
+            Text("Start trackpad uses flat movement on both screens with accessibility enabled. Standard pointer uses Android’s system cursor. Absolute aim maps the foreground area to the top-screen playfield.", style = body)
         }
 
         PmdDivider()

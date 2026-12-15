@@ -7,14 +7,15 @@
 - `aim-keys.kt` Purpose: Select tap and controller button outputs and track overlapping key holds.
 - `aim-tap-contacts.kt` Purpose: Share two tap slots between fingers and controller buttons.
 - `flat-cursor-position.kt` Purpose: Store and clamp relative and absolute pointer positions.
-- `flat-trackpad-cursor.kt` Purpose: Draw the flat pointer without taking focus or touch.
-- `FlatMouseProcess.java` Purpose: Send top-screen mouse and keyboard events and combine aim and tap contacts into one touchscreen stream.
+- `flat-trackpad-cursor.kt` Purpose: Draw an unaccelerated pointer without taking focus or touch.
+- `FlatMouseProcess.java` Purpose: Send flat mouse, keyboard and aim events to the upper display.
 - `trackpad-card.kt` Purpose: Configure and start relative Trackpad or Absolute aim from Controls.
 - `trackpad-gesture.kt` Purpose: Interpret finger movement, taps, and two-finger wheel motion.
 - `trackpad-mirror.kt` Purpose: Run the consent flow and capture the top display for Absolute aim.
 - `trackpad-session.kt` Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
 - `trackpad-surface.kt` Purpose: Attach the lower touch surface and reserve keyboard focus for the HID deck.
 - `KeyboardRoute.java` Purpose: Bind the session keyboard to the upper display while the IME owns lower focus.
+- `hid-activity.kt` Purpose: Give the HID editor a real lower-display task that can acquire Android IME focus.
 - `hid-deck.kt` Purpose: Keep a relative trackpad and held controls above the lower-screen IME.
 - `hid-keys.kt` Purpose: Combine IME and toolbar key holds into a single evdev keyboard stream.
 - `top-trackpad.kt` Purpose: Route upper-panel contacts through the shared gesture view without covering the app.

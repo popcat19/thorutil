@@ -7,11 +7,13 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+// Purpose: Send flat mouse, keyboard and aim events to the upper display.
 public final class FlatMouseProcess {
     static final int AIM_TOUCH_SLOT = 2;
     private static final int TOP_DISPLAY = 0;
@@ -30,6 +32,7 @@ public final class FlatMouseProcess {
     private final Map<Integer, MotionEvent.PointerCoords> touchSlots = new LinkedHashMap<>();
     private long touchDownTime;
     private int heldButtons;
+    private int modifiers;
     private long mouseDownTime;
 
     private FlatMouseProcess() throws Exception {
@@ -44,14 +47,26 @@ public final class FlatMouseProcess {
     }
 
     public static void main(String[] args) throws Exception {
+        run(Integer.parseInt(args[0]), Integer.parseInt(args[1]), null);
+    }
+
+    static void run(int width, int height, BufferedWriter keys) throws Exception {
         FlatMouseProcess mouse = new FlatMouseProcess();
-        int width = Integer.parseInt(args[0]);
-        int height = Integer.parseInt(args[1]);
         try (BufferedReader commands = new BufferedReader(new InputStreamReader(System.in))) {
             System.out.println("ready");
             for (String line; (line = commands.readLine()) != null; ) {
                 String[] parts = line.split(" ");
                 try {
+                    if (keys != null && parts.length == 3 && parts[0].equals("key")) {
+                        int code = Integer.parseInt(parts[1]);
+                        int state = Integer.parseInt(parts[2]);
+                        if (state != 0 && state != 1) continue;
+                        keys.write(line);
+                        keys.newLine();
+                        keys.flush();
+                        mouse.modifiers = updateModifiers(mouse.modifiers, code, state == 1);
+                        continue;
+                    }
                     if (parts.length == 2) {
                         int code = Integer.parseInt(parts[1]);
                         switch (parts[0]) {
@@ -121,6 +136,22 @@ public final class FlatMouseProcess {
             mouse.button(MotionEvent.BUTTON_BACK, false);
             mouse.button(MotionEvent.BUTTON_FORWARD, false);
         }
+    }
+
+    // Explicitly positioned mouse events do not inherit the hardware keyboard's meta state.
+    static int updateModifiers(int current, int code, boolean down) {
+        int mask = switch (code) {
+            case 29 -> KeyEvent.META_CTRL_LEFT_ON;
+            case 97 -> KeyEvent.META_CTRL_RIGHT_ON;
+            case 42 -> KeyEvent.META_SHIFT_LEFT_ON;
+            case 54 -> KeyEvent.META_SHIFT_RIGHT_ON;
+            case 56 -> KeyEvent.META_ALT_LEFT_ON;
+            case 100 -> KeyEvent.META_ALT_RIGHT_ON;
+            case 125 -> KeyEvent.META_META_LEFT_ON;
+            case 126 -> KeyEvent.META_META_RIGHT_ON;
+            default -> 0;
+        };
+        return down ? current | mask : current & ~mask;
     }
 
     private void hover() throws Exception {
@@ -251,7 +282,7 @@ public final class FlatMouseProcess {
     private boolean send(int action, int buttons, int actionButton, long downTime) throws Exception {
         coords.pressure = (buttons & CLICK_BUTTONS) != 0 ? 1f : 0f;
         MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1,
-                properties, points, 0, buttons, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
+                properties, points, KeyEvent.normalizeMetaState(modifiers), buttons, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
         try {
             setMotionDisplayId.invoke(event, TOP_DISPLAY);
             if (actionButton != 0) setActionButton.invoke(event, actionButton);

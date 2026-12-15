@@ -30,6 +30,15 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".trackpad.HidActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.hid"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
             android:name=".trackpad.TrackpadMirrorConsent"
             android:excludeFromRecents="true"
             android:exported="false"

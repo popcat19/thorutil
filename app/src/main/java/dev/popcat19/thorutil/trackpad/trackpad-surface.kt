@@ -27,12 +27,15 @@ import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdPrompts
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 // Purpose: Attach the lower touch surface and reserve keyboard focus for the HID deck.
 internal class TrackpadSurface(private val ctx: Context, private val onExit: () -> Unit) {
     private val displays = ctx.getSystemService(DisplayManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var content: View? = null
+    private var activity: HidActivity? = null
     private var bottomRotation: Int? = null
     private var bottomBounds: Rect? = null
     private var registered = false
@@ -49,9 +52,9 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
         override fun onDisplayChanged(displayId: Int) {
             if (displayId != AynActions.BOTTOM) return
             val display = displays.getDisplay(displayId)
-            val wm = content?.context?.getSystemService(WindowManager::class.java)
+            val wm = content?.context?.getSystemService(WindowManager::class.java) ?: return
             if (display?.state != Display.STATE_ON || display.rotation != bottomRotation ||
-                wm?.maximumWindowMetrics?.bounds != bottomBounds
+                wm.maximumWindowMetrics.bounds != bottomBounds
             ) onExit()
         }
         override fun onDisplayRemoved(displayId: Int) {
@@ -59,7 +62,7 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
         }
     }
 
-    fun show(
+    suspend fun show(
         palette: PmdPalette,
         absolute: Boolean,
         hid: Boolean,
@@ -75,11 +78,31 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
         if (bounds.width() <= 0 || bounds.height() <= 1) return false
         val opacity = Prefs.trackpadAltOpacity(ctx)
         val background = ColorUtils.setAlphaComponent(palette.base00Argb, (opacity * 255 + 50) / 100)
+        bottomRotation = display.rotation
+        bottomBounds = bounds
+        ContextCompat.registerReceiver(ctx, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+        registered = true
+        displays.registerDisplayListener(displayListener, main)
+        ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(DESKTOP_MODE), false, pointerRouting)
+        if (hid) {
+            // A focusable overlay alone leaves Android's active IME client on the upper display.
+            val attached = CompletableDeferred<Boolean>()
+            HidActivity.pending = { host ->
+                activity = host
+                val deck = createTouch(host) as HidDeck
+                deck.setBackgroundColor(background)
+                content = deck
+                host.attach(deck, onExit)
+                attached.complete(true)
+            }
+            HidActivity.foreground(ctx)
+            return withTimeoutOrNull(3500L) { attached.await() } == true
+        }
         val title = wc.getString(R.string.trackpad_surface_title)
         val shortcut = wc.getString(if (Feedback.a11y != null && Prefs.aynTrackpadShortcut(ctx)) {
             R.string.trackpad_exit_shortcut
         } else R.string.trackpad_exit_gesture)
-        val hint = if (absolute || hid) null else wc.getString(R.string.trackpad_center_hint, title, shortcut)
+        val hint = if (absolute) null else wc.getString(R.string.trackpad_center_hint, title, shortcut)
         val params = WindowManager.LayoutParams(
             full, full, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -87,10 +110,6 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
             PixelFormat.TRANSLUCENT,
         ).apply {
             this.title = "ThorUtil Trackpad"
-            if (hid) {
-                flags = flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            }
             gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)
             setFitInsetsTypes(0)
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -111,15 +130,8 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
                 }, FrameLayout.LayoutParams(full, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             }
         }
-        if (hid) root.getChildAt(0).requestFocus()
         wm.addView(root, params)
         content = root
-        bottomRotation = display.rotation
-        bottomBounds = bounds
-        ContextCompat.registerReceiver(ctx, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
-        registered = true
-        displays.registerDisplayListener(displayListener, main)
-        ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(DESKTOP_MODE), false, pointerRouting)
         return true
     }
 
@@ -130,8 +142,14 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
             ctx.contentResolver.unregisterContentObserver(pointerRouting)
             registered = false
         }
+        HidActivity.pending = null
         val view = content ?: return
         content = null
+        activity?.let {
+            activity = null
+            it.close()
+            return
+        }
         view.context.getSystemService(WindowManager::class.java).removeViewImmediate(view)
     }
 

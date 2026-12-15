@@ -309,12 +309,12 @@ fail:
     return -1;
 }
 
-static int trackpad_stream(int hid) {
+static int trackpad_stream(int hid, int flat) {
     int keyboard = hid ? desktop_keyboard() : -1;
     if (hid && keyboard < 0) return 1;
     int keys[KEY_RIGHTMETA + 1] = {0};
-    int fd = make_mouse();
-    if (fd < 0) {
+    int fd = flat ? -1 : make_mouse();
+    if (!flat && fd < 0) {
         perror("trackpad mouse");
         return 1;
     }
@@ -343,6 +343,7 @@ static int trackpad_stream(int hid) {
             }
             continue;
         }
+        if (flat) continue;
         size_t i;
         for (i = 0; i < sizeof(holds) / sizeof(*holds); i++) {
             int down = !strcmp(line, holds[i].down);
@@ -381,9 +382,11 @@ static int trackpad_stream(int hid) {
     for (size_t i = 0; i < sizeof(holds) / sizeof(*holds); i++) {
         if (held[i]) emit(fd, EV_KEY, holds[i].code, 0);
     }
-    emit(fd, EV_SYN, SYN_REPORT, 0);
-    ioctl(fd, UI_DEV_DESTROY);
-    close(fd);
+    if (fd >= 0) {
+        emit(fd, EV_SYN, SYN_REPORT, 0);
+        ioctl(fd, UI_DEV_DESTROY);
+        close(fd);
+    }
     if (hid) {
         for (int key = 1; key <= KEY_RIGHTMETA; key++) if (keys[key]) emit(keyboard, EV_KEY, key, 0);
         emit(keyboard, EV_SYN, SYN_REPORT, 0);
@@ -1006,7 +1009,7 @@ static int read_focus_lock(void) {
 static void usage(const char *argv0) {
     fprintf(stderr,
             "usage: %s [-a] [-b] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer px/s] [-s scroll detents/s] [-f state file]\n"
-            "       %s -k | -P | -K | -T | -G | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
+            "       %s -k | -P | -K | -H | -T | -G | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
             "  -a  start in mouse mode\n"
             "  -b  pass A/B/X/Y to apps in mouse mode\n"
             "  -r  rotate D-pad to match display orientation in mouse mode\n"
@@ -1015,6 +1018,7 @@ static void usage(const char *argv0) {
             "  -k  send one AYN key tap and exit\n"
             "  -P  read trackpad movement and clicks from stdin without grabbing the pad\n"
             "  -K  read desktop keyboard and trackpad commands until stdin closes\n"
+            "  -H  read desktop keyboard commands for the flat cursor until stdin closes\n"
             "  -T  block the physical top touchscreen until stdin closes\n"
             "  -G  route physical top touch contacts to Trackpad until stdin closes\n"
             "  -J  send controller stick movement to Trackpad and forward other controller input\n"
@@ -1026,11 +1030,12 @@ static void usage(const char *argv0) {
 
 int main(int argc, char **argv) {
     int start_active = 0, stick_rotation = -1, opt;
-    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkPKTGJ:")) != -1) {
+    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkPKHTGJ:")) != -1) {
         switch (opt) {
         case 'k': return ayn_tap();
-        case 'P': return trackpad_stream(0);
-        case 'K': return trackpad_stream(1);
+        case 'P': return trackpad_stream(0, 0);
+        case 'K': return trackpad_stream(1, 0);
+        case 'H': return trackpad_stream(1, 1);
         case 'T': return block_top_touch(0);
         case 'G': return block_top_touch(1);
         case 'J':
