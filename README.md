@@ -60,16 +60,23 @@ thor-hyprland --check
 thor-hyprland
 ```
 
-Keep Thor open and unlocked. The check verifies the 1280×720 surface, FD740 renderer, Noctalia bar, IPC and Foot client. It samples only the companion surface and saves no images. Alt+Space toggles the launcher, Alt+Return opens a terminal, Alt+Q closes a window and Alt+Shift+M exits Hyprland. Closing the first Foot window ends the session.
+Keep Thor open and unlocked. The check verifies the 1280×720 surface, FD740 renderer, Noctalia bar, IPC and Foot client. It samples only the companion surface and saves no images. Closing the first Foot window ends the session.
 
-Use `thor-hyprland --pad` for ThorUtil’s relative Trackpad on Screen-2. Enable the screen before starting. Companion 0.3 builds `TrackpadTouchView` with the repo’s Gradle wrapper and uses 100% sensitivity. The palette comes from `~/.termux/colors.properties`. The companion runs independently of the installed ThorUtil service and its preferences.
+- Fuzzel opens with Alt+Space, Super+A or the pad Launcher button.
+- The Noctalia launcher opens with Alt+Shift+Space.
+- Foot opens with Alt+Return or the pad Terminal button. Kitty opens with Super+T.
+- Alt+Q closes the focused window. Alt+Shift+M exits Hyprland.
+
+Use `thor-hyprland --pad` for ThorUtil’s relative Trackpad on Screen-2. Enable the screen before starting. Companion 0.4 builds `TrackpadTouchView` with the repo’s Gradle wrapper and uses 100% sensitivity. The palette comes from `~/.termux/colors.properties`. The companion runs independently of the installed ThorUtil service and its preferences.
 
 - Slide one finger to move. Tap once to click. Tap twice and hold the second tap to drag.
 - Tap with two fingers or in the bottom-right corner for right click. Tap with three fingers for middle click. Slide two fingers to scroll.
 - Tap with four fingers to hide the pad and buttons for the rest of the session. Hyprland keeps running. Restart with `--pad` to bring them back.
-- Buttons provide left and right click, Esc, Enter, Launcher, Terminal and Close. Omit `--pad` to leave the lower screen free.
+- Tap Keyboard to show or hide the current Android IME, including Unexpected Keyboard. Android controls its placement. The companion leaves the IME choice and pin settings unchanged.
+- Type into the focused Wayland app. The host uses a US keymap and accepts printable ASCII, Tab, Enter, Backspace, Delete and key events with Shift, Ctrl, Alt or Super. Text commits containing unsupported characters are skipped in full.
+- The remaining buttons provide left and right click, Esc, Enter and Close. Omit `--pad` to leave the lower screen free.
 
-`thor-hyprland --pad --check` sends a swipe and a four-finger tap to the shared view and presses Launcher. It verifies pad dismissal, cursor motion and the open launcher inside Hyprland. Use the updated Thor Home Manager generation and companion 0.3 or newer.
+`thor-hyprland --pad --check` shows and hides the IME and exercises text, Backspace and Ctrl+U through the companion’s input connection. It sends a swipe and a four-finger tap to the shared view and presses Launcher. It verifies pad dismissal, cursor motion and the open launcher inside Hyprland. Use the updated Thor Home Manager generation and companion 0.4 or newer.
 
 The build extracts the Wayland host, Turnip and supporting libraries from the hash-pinned [Trierarch 0.6.1 release](https://github.com/Beauty114514/trierarch-app/releases/tag/v0.6.1). See the [native sources and licenses](https://github.com/Beauty114514/trierarch-packages). The APK and local signing material are for device use. Keep `~/.local/share/thor-wayland` private and retain it for upgrades. The regular ThorUtil APK is unchanged.
 

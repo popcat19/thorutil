@@ -48,6 +48,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean running;
     private SurfaceView view;
+    private PadEditor editor;
     private Pad pad;
     private boolean padDismissed;
     private boolean tested;
@@ -60,7 +61,19 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         view.getHolder().addCallback(this);
         view.setOnTouchListener((v, e) -> pointer(e));
         view.setOnGenericMotionListener((v, e) -> pointer(e));
-        setContentView(view);
+        // Thor routes the pinned IME through the activity's display, even for Presentation windows.
+        editor = new PadEditor(this, new WaylandKeys.Sink() {
+            @Override public boolean androidKey(int key, boolean down) {
+                return running && host.nativeSetKeyboardKey(key, 0, down, now());
+            }
+            @Override public boolean evdev(int key, boolean down) {
+                return running && host.nativeSetKeyboardEvdevKey(key, down, now());
+            }
+        });
+        editor.addView(view);
+        setContentView(editor);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         WindowInsetsController bars = getWindow().getInsetsController();
         bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         bars.hide(WindowInsets.Type.systemBars());
@@ -171,6 +184,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         private TrackpadTouchView area;
         private boolean dragging;
         private Button launcher;
+        private Button keyboard;
 
         Pad(Display display) {
             super(ThorDisplay.this, display);
@@ -232,13 +246,29 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             key(mouse, "Esc", () -> chord(1));
             key(mouse, "Enter", () -> chord(28));
             LinearLayout keys = new LinearLayout(getContext());
-            root.addView(keys);
+            // Floating keyboards can cover the bottom row without reporting their full height.
+            root.addView(keys, 0);
             // Linux evdev Alt+Space, Alt+Return and Alt+Q.
             launcher = key(keys, "Launcher", () -> chord(56, 57));
             key(keys, "Terminal", () -> chord(56, 28));
             key(keys, "Close", () -> chord(56, 16));
+            keyboard = key(keys, "Keyboard", () -> editor.toggle(root));
+            Window window = getWindow();
+            window.getAttributes().setFitInsetsTypes(0);
+            // Keep the activity as Android's input target and let the IME draw above the pad.
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets space = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.ime());
+                root.setPadding(dp(12) + space.left, dp(12) + space.top,
+                        dp(12) + space.right, dp(12) + space.bottom);
+                return insets;
+            });
             setContentView(root);
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (getIntent().getBooleanExtra("check", false)) root.postDelayed(this::exerciseKeyboard, 800);
             root.post(() -> Log.i("ThorDisplay", "pad display=" + getDisplay().getDisplayId()
                     + " size=" + root.getWidth() + "x" + root.getHeight()));
         }
@@ -265,11 +295,27 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         }
 
         @Override protected void onStop() {
+            editor.hideKeyboard();
             hold(false);
             super.onStop();
         }
 
         // Check only this presentation's listeners. Never inject global Android events.
+        private void exerciseKeyboard() {
+            if (!running || !isShowing()) return;
+            keyboard.performClick();
+            editor.postDelayed(() -> {
+                if (!running || !isShowing() || !editor.exercise(area)) {
+                    Log.w("ThorDisplay", "IME input check failed");
+                    return;
+                }
+                keyboard.performClick();
+                editor.postDelayed(() -> {
+                    if (!editor.showing(area)) Log.i("ThorDisplay", "IME show, input and hide passed");
+                }, 600);
+            }, 1000);
+        }
+
         void exercise() {
             if (!running || !isShowing() || !area.isShown()) return;
             long start = SystemClock.uptimeMillis();

@@ -58,8 +58,12 @@ if $check; then
 	grep 'copy=0 varied=' <<<"$frames" | tail -3
 	if $pad; then
 		grep 'pad display=' <<<"$frames"
+		grep 'IME show, input and hide passed' <<<"$frames" || {
+			echo 'Keyboard check failed. Check the Android IME and companion version (0.4 or newer).' >&2
+			exit 1
+		}
 		grep 'four-finger dismissal passed' <<<"$frames" || {
-			echo 'Pad dismissal check failed. Check companion version (0.3 or newer).' >&2
+			echo 'Pad dismissal check failed.' >&2
 			exit 1
 		}
 	fi

@@ -23,7 +23,9 @@ done
 unzip -p "$apk" assets/turnip/mainline-v32/libvulkan_freedreno.so >"$work/$lib/libvulkan_freedreno.so"
 ../gradlew -p .. --max-workers=2 :app:compileWaylandTrackpad
 pad=../app/build/wayland_trackpad
-javac -Xlint:all,-options -Werror -source 11 -target 11 -classpath "$jar:$pad/trackpad.jar:$pad/stdlib.jar" -d "$work/classes" ThorDisplay.java
+javac -Xlint:all,-options -Werror -source 11 -target 11 -classpath "$jar:$pad/trackpad.jar:$pad/stdlib.jar" -d "$work/classes" ThorDisplay.java PadEditor.java WaylandKeys.java
+javac -Xlint:all,-options -Werror -source 11 -target 11 -classpath "$jar:$work/classes" -d "$work/test" test/WaylandKeysTest.java
+java -classpath "$work/test:$work/classes" app.trierarch.wayland.WaylandKeysTest
 d8 --min-api 33 --lib "$jar" --output "$work" "$work"/classes/app/trierarch/wayland/*.class "$pad/trackpad.jar" "$pad/stdlib.jar"
 aapt package -f -M AndroidManifest.xml -I "$jar" -F "$work/base.apk"
 (cd "$work" && zip -q base.apk classes.dex "$lib"/*.so)
