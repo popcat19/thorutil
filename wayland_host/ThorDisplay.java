@@ -58,6 +58,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         view = new SurfaceView(this);
         view.getHolder().setFixedSize(1280, 720);
         view.getHolder().addCallback(this);
+        view.setFocusable(false);
         view.setOnTouchListener((v, e) -> pointer(e));
         view.setOnGenericMotionListener((v, e) -> pointer(e));
         // Thor routes the pinned IME through the activity's display, even for Presentation windows.
@@ -142,7 +143,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                 Log.i("ThorDisplay", "copy=" + status + " varied=" + different);
                 if (different > 100 && pad != null && !tested) {
                     tested = true;
-                    handler.postDelayed(pad::exercise, 3000);
+                    handler.postDelayed(pad::exerciseKeyboard, 2000);
                 }
                 frame.recycle();
                 if (left > 1 && running) sample(left - 1);
@@ -174,6 +175,11 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
 
     // Trierarch's PointerEventSink takes logical buttons, then translates to evdev.
     private static final int LEFT = 1, MIDDLE = 2, RIGHT = 3;
+
+    // Trierarch converts 100 units of wheel motion into one discrete step.
+    private void wheel(float horizontal, float vertical) {
+        if (running) host.nativeScrollPointer(-100f * horizontal, -100f * vertical, 0, now());
+    }
 
     private void click(int button) {
         if (!running) return;
@@ -234,9 +240,8 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             area = new TrackpadTouchView(getContext(), (dx, dy) -> {
                 if (running) host.nativeMovePointerRelative(dx, dy, now());
                 return Unit.INSTANCE;
-            }, this::tap, false, (horizontal, vertical) -> {
-                // Use the same axis signs and wheel units as Android mouse events.
-                if (running) host.nativeScrollPointer(horizontal * 12, -vertical * 12, 1, now());
+            }, this::tap, true, (horizontal, vertical) -> {
+                wheel(horizontal, vertical);
                 return Unit.INSTANCE;
             }, this::hold, hint.getText(), () -> 100);
             surface.addView(area);
@@ -270,7 +275,6 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             });
             setContentView(root);
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            if (getIntent().getBooleanExtra("check", false)) root.postDelayed(this::exerciseKeyboard, 800);
             root.post(() -> Log.i("ThorDisplay", "pad display=" + getDisplay().getDisplayId()
                     + " size=" + root.getWidth() + "x" + root.getHeight()));
         }
@@ -302,16 +306,27 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         // Check only this presentation's listeners. Never inject global Android events.
         private void exerciseKeyboard() {
             if (!running || !isShowing()) return;
+            host.nativeMovePointerAbsolute(640, 360, now());
             keyboard.performClick();
             editor.postDelayed(() -> {
                 if (!running || !isShowing() || !editor.exercise(area)) {
                     Log.w("ThorDisplay", "IME input check failed");
                     return;
                 }
-                keyboard.performClick();
-                editor.postDelayed(() -> {
-                    if (!editor.showing(area)) Log.i("ThorDisplay", "IME show, input and hide passed");
-                }, 600);
+                handler.postDelayed(() -> {
+                    if (!running || !isShowing()) return;
+                    exerciseGesture(2, true);
+                    handler.postDelayed(() -> {
+                        if (!running || !isShowing()) return;
+                        chord(28);
+                        keyboard.performClick();
+                        handler.postDelayed(() -> {
+                            if (!running || !isShowing()) return;
+                            if (!editor.showing(area)) Log.i("ThorDisplay", "IME show, input and hide passed");
+                            exercise();
+                        }, 900);
+                    }, 350);
+                }, 400);
             }, 1000);
         }
 
@@ -325,13 +340,11 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                 area.dispatchTouchEvent(event);
                 event.recycle();
             }
-            host.nativeMovePointerAbsolute(640, 360, now());
             handler.postDelayed(() -> {
                 if (!running || !isShowing()) return;
                 left.performClick();
                 right.performClick();
-                for (int count = 1; count <= 3; count++) exerciseTap(count);
-                exerciseTap(4);
+                for (int count = 1; count <= 4; count++) exerciseGesture(count, false);
                 handler.postDelayed(() -> {
                     if (!running || pad != this || !isShowing() || !area.isShown()) return;
                     if (editor.exerciseMeta()) Log.i("ThorDisplay", "pad retained and Meta+A sent");
@@ -339,7 +352,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             }, 250);
         }
 
-        private void exerciseTap(int count) {
+        private void exerciseGesture(int count, boolean scroll) {
             long start = SystemClock.uptimeMillis();
             MotionEvent.PointerProperties[] fingers = new MotionEvent.PointerProperties[4];
             MotionEvent.PointerCoords[] points = new MotionEvent.PointerCoords[4];
@@ -350,9 +363,17 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                 points[i] = new MotionEvent.PointerCoords();
                 // Separate the gestures so the next down cannot arm double-tap drag.
                 points[i].x = 80 + count * 80 + i * 60;
-                points[i].y = 100;
+                points[i].y = scroll ? dp(150) : 100;
             }
             for (int step = 0; step < count * 2; step++) {
+                if (scroll && step == count) {
+                    for (MotionEvent.PointerCoords point : points) point.y -= dp(100);
+                    MotionEvent swipe = MotionEvent.obtain(start, SystemClock.uptimeMillis(),
+                            MotionEvent.ACTION_MOVE, count, fingers, points, 0, 0, 1, 1,
+                            0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+                    area.dispatchTouchEvent(swipe);
+                    swipe.recycle();
+                }
                 int index = Math.min(step, count * 2 - 1 - step);
                 int action = step < count ? MotionEvent.ACTION_POINTER_DOWN : MotionEvent.ACTION_POINTER_UP;
                 if (index == 0) action = step == 0 ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_UP;
@@ -375,8 +396,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             case MotionEvent.ACTION_UP: host.nativeSetPointerButton(LEFT, false, time); break;
             case MotionEvent.ACTION_CANCEL: host.nativeResetPointer(time); break;
             case MotionEvent.ACTION_SCROLL:
-                host.nativeScrollPointer(e.getAxisValue(MotionEvent.AXIS_HSCROLL) * 12,
-                        -e.getAxisValue(MotionEvent.AXIS_VSCROLL) * 12, 0, time);
+                wheel(e.getAxisValue(MotionEvent.AXIS_HSCROLL), e.getAxisValue(MotionEvent.AXIS_VSCROLL));
                 break;
         }
         return true;

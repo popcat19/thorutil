@@ -16,11 +16,21 @@ final class PadEditor extends FrameLayout {
     private final WaylandKeys keys;
     private final InputMethodManager ime;
     private Connection current;
+    private boolean requested;
+    private final Runnable bindKeyboard = this::bindKeyboard;
+
+    private void bindKeyboard() {
+        if (!requested || !isAttachedToWindow() || !hasWindowFocus() || !requestFocus()) return;
+        ime.restartInput(this);
+        ime.showSoftInput(this, 0);
+        getWindowInsetsController().show(WindowInsets.Type.ime());
+    }
 
     PadEditor(Context context, WaylandKeys.Sink sink) {
         super(context);
         keys = new WaylandKeys(sink);
         ime = context.getSystemService(InputMethodManager.class);
+        setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         setFocusableInTouchMode(true);
     }
 
@@ -45,13 +55,19 @@ final class PadEditor extends FrameLayout {
     }
 
     void toggle(View pad) {
-        if (showing(pad)) hideKeyboard();
-        else if (requestFocus()) post(() -> {
-            if (isAttachedToWindow() && hasFocus()) ime.showSoftInput(this, 0);
-        });
+        if (showing(pad) && isFocused() && ime.isActive(this)) {
+            hideKeyboard();
+            return;
+        }
+        requested = true;
+        requestFocusFromTouch();
+        removeCallbacks(bindKeyboard);
+        post(bindKeyboard);
     }
 
     void hideKeyboard() {
+        requested = false;
+        removeCallbacks(bindKeyboard);
         if (isAttachedToWindow() && ime.isActive(this)) ime.hideSoftInputFromWindow(getWindowToken(), 0);
         keys.reset();
     }
@@ -59,6 +75,10 @@ final class PadEditor extends FrameLayout {
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (!focused) keys.reset();
+        else if (requested) {
+            removeCallbacks(bindKeyboard);
+            post(bindKeyboard);
+        }
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -68,12 +88,8 @@ final class PadEditor extends FrameLayout {
 
     boolean exercise(View pad) {
         InputConnection input = current;
-        if (input == null || !ime.isActive(this) || !showing(pad)) return false;
-        return input.commitText("Ab1!", 1) && input.deleteSurroundingText(1, 0)
-                && input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT))
-                && input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_U))
-                && input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_U))
-                && input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_CTRL_LEFT));
+        if (input == null || !isFocused() || !hasWindowFocus() || !ime.isActive(this) || !showing(pad)) return false;
+        return input.commitText("thorx", 1) && input.deleteSurroundingText(1, 0);
     }
 
     boolean exerciseMeta() {
