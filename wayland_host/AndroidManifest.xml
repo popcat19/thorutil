@@ -1,6 +1,6 @@
 <!-- Purpose: Declare a standalone, permission-free display for Thor Hyprland -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.popcat19.thorwayland" android:versionCode="2" android:versionName="0.2">
+    package="dev.popcat19.thorwayland" android:versionCode="3" android:versionName="0.3">
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />
     <application android:label="Thor Wayland" android:extractNativeLibs="true"
         android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">

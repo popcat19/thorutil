@@ -121,6 +121,29 @@ val generateMouseBindings = tasks.register("generateMouseBindings") {
     }
 }
 
+// Compile just the relative touch view for the permission-free Wayland companion.
+tasks.register<JavaExec>("compileWaylandTrackpad") {
+    dependsOn(generateMouseBindings)
+    val sources = fileTree("src/main/java/dev/popcat19/thorutil/trackpad") {
+        include("trackpad-gesture.kt", "trackpad-tap.kt", "trackpad-touch-view.kt")
+    } + fileTree(generatedMouseBindings) { include("**/MouseBinding.kt") }
+    val compiler = configurations.getByName("kotlinCompilerClasspath")
+    val platform = android.sdkDirectory.resolve("platforms/android-35/android.jar")
+    val out = layout.buildDirectory.dir("wayland_trackpad").get().asFile
+    inputs.files(sources, platform)
+    outputs.dir(out)
+    classpath = compiler
+    mainClass.set("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler")
+    doFirst {
+        out.mkdirs()
+        val stdlib = compiler.single { it.name.startsWith("kotlin-stdlib-") }
+        stdlib.copyTo(out.resolve("stdlib.jar"), overwrite = true)
+        args("-Werror", "-no-reflect", "-no-stdlib", "-jvm-target", "11",
+            "-classpath", files(platform, stdlib).asPath, "-d", out.resolve("trackpad.jar"))
+        args(sources.files)
+    }
+}
+
 val buildDaemon = daemonTask("buildDaemon", "thor-mouse.c", "libthormouse.so").apply {
     configure { inputs.file(mouseBindings) }
 }

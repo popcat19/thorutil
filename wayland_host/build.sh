@@ -3,7 +3,8 @@
 set -Eeuo pipefail
 umask 077
 cd "$(dirname "$0")"
-jar=${ANDROID_HOME:-$HOME/android-sdk}/platforms/android-35/android.jar
+export ANDROID_HOME=${ANDROID_HOME:-$HOME/android-sdk}
+jar=$ANDROID_HOME/platforms/android-35/android.jar
 keys=$HOME/.local/share/thor-wayland
 mkdir -p "$keys" build
 work=$(mktemp -d "$PWD/build/host.XXXXXXXX")
@@ -20,8 +21,10 @@ for name in ffi wayland-server trierarch-wayland-host adrenotools main_hook hook
 	unzip -p "$apk" "$lib/lib$name.so" >"$work/$lib/lib$name.so"
 done
 unzip -p "$apk" assets/turnip/mainline-v32/libvulkan_freedreno.so >"$work/$lib/libvulkan_freedreno.so"
-javac -Xlint:all,-options -Werror -source 11 -target 11 -classpath "$jar" -d "$work/classes" ThorDisplay.java
-d8 --min-api 33 --lib "$jar" --output "$work" "$work"/classes/app/trierarch/wayland/*.class
+../gradlew -p .. --max-workers=2 :app:compileWaylandTrackpad
+pad=../app/build/wayland_trackpad
+javac -Xlint:all,-options -Werror -source 11 -target 11 -classpath "$jar:$pad/trackpad.jar:$pad/stdlib.jar" -d "$work/classes" ThorDisplay.java
+d8 --min-api 33 --lib "$jar" --output "$work" "$work"/classes/app/trierarch/wayland/*.class "$pad/trackpad.jar" "$pad/stdlib.jar"
 aapt package -f -M AndroidManifest.xml -I "$jar" -F "$work/base.apk"
 (cd "$work" && zip -q base.apk classes.dex "$lib"/*.so)
 zipalign -f 4 "$work/base.apk" "$work/aligned.apk"

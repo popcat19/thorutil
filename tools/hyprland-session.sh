@@ -56,5 +56,11 @@ if $check; then
 		exit 1
 	fi
 	grep 'copy=0 varied=' <<<"$frames" | tail -3
-	if $pad; then grep 'pad display=' <<<"$frames"; fi
+	if $pad; then
+		grep 'pad display=' <<<"$frames"
+		grep 'four-finger dismissal passed' <<<"$frames" || {
+			echo 'Pad dismissal check failed. Check companion version (0.3 or newer).' >&2
+			exit 1
+		}
+	fi
 fi

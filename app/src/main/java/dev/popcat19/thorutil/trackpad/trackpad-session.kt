@@ -16,6 +16,7 @@ import dev.popcat19.thorutil.MouseBinding
 import dev.popcat19.thorutil.MouseTrackpadConflict
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
+import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.pmd.PmdColor
@@ -328,10 +329,13 @@ internal object TrackpadSession {
                         ) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
                         }.also { aimView = it; currentAimView = it; refreshAimConfig(ctx) }
-                    } else TrackpadTouchView(wc, move = ::sendMove,
-                        click = ::sendClick, wholeScrollSteps = flatCursor == null, scroll = ::sendScroll, hold = { pressed ->
-                        mouseHolds.update(false, AimKeyHolds.TAP, pressed)
-                    })
+                    } else TrackpadTouchView(
+                        wc, move = ::sendMove, click = ::sendClick,
+                        wholeScrollSteps = flatCursor == null, scroll = ::sendScroll,
+                        hold = { pressed -> mouseHolds.update(false, AimKeyHolds.TAP, pressed) },
+                        hint = wc.getString(R.string.trackpad_surface_hint),
+                        sensitivity = { Prefs.trackpadSensitivity(wc) },
+                    )
                 }
                 if (!shown) {
                     val locked = ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked

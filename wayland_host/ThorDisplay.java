@@ -8,6 +8,10 @@ import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
 import android.os.SystemClock;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import dev.popcat19.thorutil.trackpad.TrackpadButton;
+import dev.popcat19.thorutil.trackpad.TrackpadTouchView;
+import kotlin.Unit;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.graphics.Bitmap;
@@ -45,6 +49,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
     private boolean running;
     private SurfaceView view;
     private Pad pad;
+    private boolean padDismissed;
     private boolean tested;
 
     @Override public void onCreate(Bundle state) {
@@ -69,7 +74,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
 
     @Override protected void onStart() {
         super.onStart();
-        if (!getIntent().getBooleanExtra("pad", false)) return;
+        if (padDismissed || !getIntent().getBooleanExtra("pad", false)) return;
         DisplayManager manager = getSystemService(DisplayManager.class);
         for (Display display : manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
             if (!"Screen-2".equals(display.getName()) || display.getState() != Display.STATE_ON) continue;
@@ -163,10 +168,8 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
 
     private final class Pad extends Presentation {
         private final float density;
-        private float x, y;
-        private double travel;
-        private boolean scrolling;
-        private TextView area;
+        private TrackpadTouchView area;
+        private boolean dragging;
         private Button launcher;
 
         Pad(Display display) {
@@ -207,10 +210,21 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             root.setOrientation(LinearLayout.VERTICAL);
             root.setPadding(dp(12), dp(12), dp(12), dp(12));
             root.setBackgroundColor(color("background"));
-            area = new TextView(getContext());
-            tile(area, "Tap to click  ·  Two fingers to scroll", color("color8"));
-            area.setOnTouchListener((v, event) -> gesture(event));
-            root.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
+            FrameLayout surface = new FrameLayout(getContext());
+            TextView hint = new TextView(getContext());
+            tile(hint, "Tap to click  ·  Two fingers to scroll\nFour-finger tap to hide", color("color8"));
+            hint.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            surface.addView(hint);
+            area = new TrackpadTouchView(getContext(), (dx, dy) -> {
+                if (running) host.nativeMovePointerRelative(dx, dy, now());
+                return Unit.INSTANCE;
+            }, this::tap, false, (horizontal, vertical) -> {
+                // Use the same axis signs and wheel units as Android mouse events.
+                if (running) host.nativeScrollPointer(horizontal * 12, -vertical * 12, 1, now());
+                return Unit.INSTANCE;
+            }, this::hold, hint.getText(), () -> 100);
+            surface.addView(area);
+            root.addView(surface, new LinearLayout.LayoutParams(-1, 0, 1));
             LinearLayout mouse = new LinearLayout(getContext());
             root.addView(mouse);
             key(mouse, "Left", () -> click(0x110));
@@ -229,29 +243,30 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                     + " size=" + root.getWidth() + "x" + root.getHeight()));
         }
 
-        private boolean gesture(MotionEvent event) {
-            if (!running) return false;
-            int action = event.getActionMasked();
-            float dx = event.getX() - x, dy = event.getY() - y;
-            x = event.getX();
-            y = event.getY();
-            if (action == MotionEvent.ACTION_DOWN) {
-                travel = 0;
-                scrolling = false;
-            } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
-                scrolling = true;
-            } else if (action == MotionEvent.ACTION_MOVE) {
-                travel += Math.hypot(dx, dy);
-                if (event.getPointerCount() == 2) {
-                    host.nativeScrollPointer(-dx / density, -dy / density, 1, now());
-                } else if (!scrolling) {
-                    host.nativeMovePointerRelative(dx * 1.3f, dy * 1.3f, now());
-                }
-            } else if (action == MotionEvent.ACTION_UP && !scrolling && travel < dp(8)
-                    && event.getEventTime() - event.getDownTime() < 350) {
-                click(0x110);
+        private Unit tap(TrackpadButton button) {
+            switch (button) {
+                case PRIMARY: click(0x110); break;
+                case SECONDARY: click(0x111); break;
+                case TERTIARY: click(0x112); break;
+                case EXIT:
+                    padDismissed = true;
+                    dismiss();
+                    pad = null;
+                    break;
+                default: break;
             }
-            return true;
+            return Unit.INSTANCE;
+        }
+
+        private Unit hold(boolean pressed) {
+            if (running && dragging != pressed) host.nativeSetPointerButton(0x110, pressed, now());
+            dragging = pressed;
+            return Unit.INSTANCE;
+        }
+
+        @Override protected void onStop() {
+            hold(false);
+            super.onStop();
         }
 
         // Check only this presentation's listeners. Never inject global Android events.
@@ -261,10 +276,37 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
                 float px = action == MotionEvent.ACTION_DOWN ? 40 : 135;
                 MotionEvent event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, px, 80, 0);
+                event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
                 area.dispatchTouchEvent(event);
                 event.recycle();
             }
             launcher.performClick();
+            exerciseDismissal();
+        }
+
+        private void exerciseDismissal() {
+            long start = SystemClock.uptimeMillis();
+            MotionEvent.PointerProperties[] fingers = new MotionEvent.PointerProperties[4];
+            MotionEvent.PointerCoords[] points = new MotionEvent.PointerCoords[4];
+            for (int i = 0; i < 4; i++) {
+                fingers[i] = new MotionEvent.PointerProperties();
+                fingers[i].id = i;
+                fingers[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+                points[i] = new MotionEvent.PointerCoords();
+                points[i].x = 80 + i * 60;
+                points[i].y = 100;
+            }
+            for (int step = 0; step < 8; step++) {
+                int index = Math.min(step, 7 - step);
+                int action = step < 4 ? MotionEvent.ACTION_POINTER_DOWN : MotionEvent.ACTION_POINTER_UP;
+                if (index == 0) action = step == 0 ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_UP;
+                MotionEvent event = MotionEvent.obtain(start, SystemClock.uptimeMillis(),
+                        action | (index << MotionEvent.ACTION_POINTER_INDEX_SHIFT), index + 1,
+                        fingers, points, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+                area.dispatchTouchEvent(event);
+                event.recycle();
+            }
+            if (padDismissed && !isShowing() && running) Log.i("ThorDisplay", "four-finger dismissal passed");
         }
     }
 

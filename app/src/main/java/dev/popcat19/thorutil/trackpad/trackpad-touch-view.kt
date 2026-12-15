@@ -6,9 +6,6 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import dev.popcat19.thorutil.Prefs
-import dev.popcat19.thorutil.R
-import dev.popcat19.thorutil.pmd.PmdPrompts
 
 // Purpose: Turn bottom-screen touch into relative movement, scrolling, and clicks.
 @SuppressLint("ViewConstructor")
@@ -19,27 +16,31 @@ internal class TrackpadTouchView(
     wholeScrollSteps: Boolean,
     private val scroll: (Float, Float) -> Unit,
     private val hold: (Boolean) -> Unit,
+    hint: CharSequence,
+    private val sensitivity: () -> Int,
 ) : View(ctx) {
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
     private var gain = 1f
     private val gesture = TrackpadGesture(trackpadPointerSlop(slop)) { gain }
     private val taps = TrackpadTap(slop)
-    private val wheel = TrackpadScroll(PmdPrompts.dp(ctx, 48).coerceAtLeast(1).toFloat(), wholeScrollSteps, slop)
-    private val corner = PmdPrompts.dp(ctx, 64)
+    private val wheel = TrackpadScroll(dp(48).coerceAtLeast(1).toFloat(), wholeScrollSteps, slop)
+    private val corner = dp(64)
     private var cornerDown = false
     private val drag = TrackpadDrag(ViewConfiguration.getDoubleTapTimeout().toLong(), slop)
 
     init {
-        contentDescription = ctx.getString(R.string.trackpad_surface_hint)
+        contentDescription = hint
         isClickable = true
     }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return false
         taps.trackMotion(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                gain = Prefs.trackpadSensitivity(context) / 100f
+                gain = sensitivity() / 100f
                 cornerDown = inCorner(event.x, event.y)
                 if (drag.down(event.x, event.y, event.eventTime)) hold(true)
                 wheel.cancel()
