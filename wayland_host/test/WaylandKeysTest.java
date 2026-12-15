@@ -43,6 +43,11 @@ final class WaylandKeysTest implements WaylandKeys.Sink {
         keys.key(KEYCODE_SPACE, false, META_ALT_ON);
         keys.key(KEYCODE_ALT_LEFT, false, META_ALT_ON);
         expect("+a57+a62-a62-a57");
+        keys.key(KEYCODE_META_LEFT, true, META_META_ON);
+        keys.key(KEYCODE_A, true, META_META_ON);
+        keys.key(KEYCODE_A, false, META_META_ON);
+        keys.key(KEYCODE_META_LEFT, false, 0);
+        expect("+a117+a29-a29-a117");
         keys.key(KEYCODE_DEL, true, META_CTRL_ON);
         keys.key(KEYCODE_DEL, false, META_CTRL_ON);
         expect("+a113+a67-a113-a67");

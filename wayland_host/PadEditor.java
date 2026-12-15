@@ -76,6 +76,16 @@ final class PadEditor extends FrameLayout {
                 && input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_CTRL_LEFT));
     }
 
+    boolean exerciseMeta() {
+        InputConnection input = current;
+        if (input == null) return false;
+        boolean accepted = input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_META_LEFT));
+        accepted &= input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A));
+        accepted &= input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_A));
+        accepted &= input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_META_LEFT));
+        return accepted;
+    }
+
     private final class Connection extends BaseInputConnection {
         private String composing = "";
 

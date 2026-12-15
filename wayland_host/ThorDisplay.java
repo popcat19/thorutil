@@ -50,7 +50,6 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
     private SurfaceView view;
     private PadEditor editor;
     private Pad pad;
-    private boolean padDismissed;
     private boolean tested;
 
     @Override public void onCreate(Bundle state) {
@@ -87,7 +86,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
 
     @Override protected void onStart() {
         super.onStart();
-        if (padDismissed || !getIntent().getBooleanExtra("pad", false)) return;
+        if (!getIntent().getBooleanExtra("pad", false)) return;
         DisplayManager manager = getSystemService(DisplayManager.class);
         for (Display display : manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
             if (!"Screen-2".equals(display.getName()) || display.getState() != Display.STATE_ON) continue;
@@ -187,7 +186,6 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         private TrackpadTouchView area;
         private boolean dragging;
         private Button left, right;
-        private Button launcher;
         private Button keyboard;
 
         Pad(Display display) {
@@ -230,7 +228,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             root.setBackgroundColor(color("background"));
             FrameLayout surface = new FrameLayout(getContext());
             TextView hint = new TextView(getContext());
-            tile(hint, "Tap to click  ·  Two fingers to scroll\nFour-finger tap to hide", color("color8"));
+            tile(hint, "Tap to click  ·  Two fingers to scroll\nTwo-finger tap for right click", color("color8"));
             hint.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             surface.addView(hint);
             area = new TrackpadTouchView(getContext(), (dx, dy) -> {
@@ -253,7 +251,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             // Floating keyboards can cover the bottom row without reporting their full height.
             root.addView(keys, 0);
             // Linux evdev Alt+Space, Alt+Return and Alt+Q.
-            launcher = key(keys, "Launcher", () -> chord(56, 57));
+            key(keys, "Launcher", () -> chord(56, 57));
             key(keys, "Terminal", () -> chord(56, 28));
             key(keys, "Close", () -> chord(56, 16));
             keyboard = key(keys, "Keyboard", () -> editor.toggle(root));
@@ -282,11 +280,8 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                 case PRIMARY: click(LEFT); break;
                 case SECONDARY: click(RIGHT); break;
                 case TERTIARY: click(MIDDLE); break;
-                case EXIT:
-                    padDismissed = true;
-                    dismiss();
-                    pad = null;
-                    break;
+                // Passthrough belongs to the standalone ThorUtil overlay.
+                case EXIT: break;
                 default: break;
             }
             return Unit.INSTANCE;
@@ -336,10 +331,10 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                 left.performClick();
                 right.performClick();
                 for (int count = 1; count <= 3; count++) exerciseTap(count);
+                exerciseTap(4);
                 handler.postDelayed(() -> {
-                    if (!running || !isShowing()) return;
-                    launcher.performClick();
-                    exerciseTap(4);
+                    if (!running || pad != this || !isShowing() || !area.isShown()) return;
+                    if (editor.exerciseMeta()) Log.i("ThorDisplay", "pad retained and Meta+A sent");
                 }, 350);
             }, 250);
         }
@@ -367,7 +362,6 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                 area.dispatchTouchEvent(event);
                 event.recycle();
             }
-            if (padDismissed && !isShowing() && running) Log.i("ThorDisplay", "four-finger dismissal passed");
         }
     }
 

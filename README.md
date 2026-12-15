@@ -71,12 +71,13 @@ Use `thor-hyprland --pad` for ThorUtil’s relative Trackpad on Screen-2. Enable
 
 - Slide one finger to move. Tap once to click. Tap twice and hold the second tap to drag.
 - Tap with two fingers or in the bottom-right corner for right click. Tap with three fingers for middle click. Slide two fingers to scroll.
-- Tap with four fingers to hide the pad and buttons for the rest of the session. Hyprland keeps running. Restart with `--pad` to bring them back.
+- Four-finger taps leave the pad and buttons visible. The standalone ThorUtil overlay keeps its passthrough gesture.
 - Tap Keyboard to show or hide the current Android IME, including Unexpected Keyboard. Android controls its placement. The companion leaves the IME choice and pin settings unchanged.
+- In Unexpected Keyboard, enable Meta under **Add keys to the keyboard**. On the standard layout, swipe up and right from Ctrl for Super. Tap A next to open Fuzzel.
 - Type into the focused Wayland app. The host uses a US keymap and accepts printable ASCII, Tab, Enter, Backspace, Delete and key events with Shift, Ctrl, Alt or Super. Text commits containing unsupported characters are skipped in full.
 - The remaining buttons provide left and right click, Esc, Enter and Close. Omit `--pad` to leave the lower screen free.
 
-`thor-hyprland --pad --check` shows and hides the IME and exercises text, Backspace and Ctrl+U through the companion’s input connection. It presses Left and Right and sends one-, two- and three-finger taps to the shared view. A Wayland client checks all five presses and releases. The check also verifies four-finger dismissal, cursor motion and Fuzzel. Use the updated Thor Home Manager generation and companion 0.5 or newer.
+`thor-hyprland --pad --check` shows and hides the IME and exercises text, Backspace and Ctrl+U through the companion’s input connection. It presses Left and Right and sends one-, two- and three-finger taps to the shared view. A Wayland client checks all five presses and releases. The check verifies cursor motion, confirms the pad stays visible after a four-finger tap and sends Meta+A through the input connection to open Fuzzel. Use the updated Thor Home Manager generation and companion 0.6 or newer.
 
 The build extracts the Wayland host, Turnip and supporting libraries from the hash-pinned [Trierarch 0.6.1 release](https://github.com/Beauty114514/trierarch-app/releases/tag/v0.6.1). See the [native sources and licenses](https://github.com/Beauty114514/trierarch-packages). The APK and local signing material are for device use. Keep `~/.local/share/thor-wayland` private and retain it for upgrades. The regular ThorUtil APK is unchanged.
 

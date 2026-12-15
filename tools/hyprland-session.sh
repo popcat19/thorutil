@@ -62,8 +62,8 @@ if $check; then
 			echo 'Keyboard check failed. Check the Android IME and companion version (0.4 or newer).' >&2
 			exit 1
 		}
-		grep 'four-finger dismissal passed' <<<"$frames" || {
-			echo 'Pad dismissal check failed.' >&2
+		grep -F 'pad retained and Meta+A sent' <<<"$frames" || {
+			echo 'Pad persistence or Meta check failed. Use companion 0.6 or newer.' >&2
 			exit 1
 		}
 	fi
