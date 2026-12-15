@@ -173,6 +173,9 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         for (int i = keys.length - 1; i >= 0; i--) host.nativeSetKeyboardEvdevKey(keys[i], false, now());
     }
 
+    // Trierarch's PointerEventSink takes logical buttons, then translates to evdev.
+    private static final int LEFT = 1, MIDDLE = 2, RIGHT = 3;
+
     private void click(int button) {
         if (!running) return;
         host.nativeSetPointerButton(button, true, now());
@@ -183,6 +186,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         private final float density;
         private TrackpadTouchView area;
         private boolean dragging;
+        private Button left, right;
         private Button launcher;
         private Button keyboard;
 
@@ -241,8 +245,8 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
             root.addView(surface, new LinearLayout.LayoutParams(-1, 0, 1));
             LinearLayout mouse = new LinearLayout(getContext());
             root.addView(mouse);
-            key(mouse, "Left", () -> click(0x110));
-            key(mouse, "Right", () -> click(0x111));
+            left = key(mouse, "Left", () -> click(LEFT));
+            right = key(mouse, "Right", () -> click(RIGHT));
             key(mouse, "Esc", () -> chord(1));
             key(mouse, "Enter", () -> chord(28));
             LinearLayout keys = new LinearLayout(getContext());
@@ -275,9 +279,9 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
 
         private Unit tap(TrackpadButton button) {
             switch (button) {
-                case PRIMARY: click(0x110); break;
-                case SECONDARY: click(0x111); break;
-                case TERTIARY: click(0x112); break;
+                case PRIMARY: click(LEFT); break;
+                case SECONDARY: click(RIGHT); break;
+                case TERTIARY: click(MIDDLE); break;
                 case EXIT:
                     padDismissed = true;
                     dismiss();
@@ -289,7 +293,7 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         }
 
         private Unit hold(boolean pressed) {
-            if (running && dragging != pressed) host.nativeSetPointerButton(0x110, pressed, now());
+            if (running && dragging != pressed) host.nativeSetPointerButton(LEFT, pressed, now());
             dragging = pressed;
             return Unit.INSTANCE;
         }
@@ -326,11 +330,21 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                 area.dispatchTouchEvent(event);
                 event.recycle();
             }
-            launcher.performClick();
-            exerciseDismissal();
+            host.nativeMovePointerAbsolute(640, 360, now());
+            handler.postDelayed(() -> {
+                if (!running || !isShowing()) return;
+                left.performClick();
+                right.performClick();
+                for (int count = 1; count <= 3; count++) exerciseTap(count);
+                handler.postDelayed(() -> {
+                    if (!running || !isShowing()) return;
+                    launcher.performClick();
+                    exerciseTap(4);
+                }, 350);
+            }, 250);
         }
 
-        private void exerciseDismissal() {
+        private void exerciseTap(int count) {
             long start = SystemClock.uptimeMillis();
             MotionEvent.PointerProperties[] fingers = new MotionEvent.PointerProperties[4];
             MotionEvent.PointerCoords[] points = new MotionEvent.PointerCoords[4];
@@ -339,12 +353,13 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
                 fingers[i].id = i;
                 fingers[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
                 points[i] = new MotionEvent.PointerCoords();
-                points[i].x = 80 + i * 60;
+                // Separate the gestures so the next down cannot arm double-tap drag.
+                points[i].x = 80 + count * 80 + i * 60;
                 points[i].y = 100;
             }
-            for (int step = 0; step < 8; step++) {
-                int index = Math.min(step, 7 - step);
-                int action = step < 4 ? MotionEvent.ACTION_POINTER_DOWN : MotionEvent.ACTION_POINTER_UP;
+            for (int step = 0; step < count * 2; step++) {
+                int index = Math.min(step, count * 2 - 1 - step);
+                int action = step < count ? MotionEvent.ACTION_POINTER_DOWN : MotionEvent.ACTION_POINTER_UP;
                 if (index == 0) action = step == 0 ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_UP;
                 MotionEvent event = MotionEvent.obtain(start, SystemClock.uptimeMillis(),
                         action | (index << MotionEvent.ACTION_POINTER_INDEX_SHIFT), index + 1,
@@ -362,8 +377,8 @@ public final class ThorDisplay extends Activity implements SurfaceHolder.Callbac
         host.nativeMovePointerAbsolute(e.getX() * 1280 / view.getWidth(),
                 e.getY() * 720 / view.getHeight(), time);
         switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: host.nativeSetPointerButton(0x110, true, time); break;
-            case MotionEvent.ACTION_UP: host.nativeSetPointerButton(0x110, false, time); break;
+            case MotionEvent.ACTION_DOWN: host.nativeSetPointerButton(LEFT, true, time); break;
+            case MotionEvent.ACTION_UP: host.nativeSetPointerButton(LEFT, false, time); break;
             case MotionEvent.ACTION_CANCEL: host.nativeResetPointer(time); break;
             case MotionEvent.ACTION_SCROLL:
                 host.nativeScrollPointer(e.getAxisValue(MotionEvent.AXIS_HSCROLL) * 12,
