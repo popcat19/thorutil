@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.trackpad
 
+import dev.popcat19.thorutil.Export
+import dev.popcat19.thorutil.Prefs
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -120,6 +122,25 @@ class TrackpadGestureTest {
         assertNull(scroll.move(116f, 116f))
         assertEquals(TrackpadScroll.Wheel(-1f, 1f), scroll.move(132f, 132f))
         assertEquals(TrackpadScroll.Wheel(2f, -2f), scroll.move(68f, 68f))
+    }
+
+    @Test
+    fun naturalScrollReversesWholeAndFractionalVerticalSteps() {
+        for (delta in listOf(-32f, -1f, -0.125f, 0.125f, 1f, 32f)) {
+            assertEquals(-delta, trackpadVerticalScroll(delta, natural = true))
+            assertEquals(delta, trackpadVerticalScroll(delta, natural = false))
+        }
+        assertEquals(0f, trackpadVerticalScroll(0f, natural = true))
+    }
+
+    @Test
+    fun naturalScrollImportsOnlyAsATrackpadToggle() {
+        val section = setOf(Export.Section.TRACKPAD)
+        val key = Prefs.TRACKPAD_NATURAL_SCROLL
+        for (value in listOf(true, false)) {
+            assertEquals(section, Export.stage(sequenceOf(key to value), section).affectedSections)
+        }
+        assertTrue(runCatching { Export.stage(sequenceOf(key to "false"), section) }.exceptionOrNull() is IllegalArgumentException)
     }
 
     @Test

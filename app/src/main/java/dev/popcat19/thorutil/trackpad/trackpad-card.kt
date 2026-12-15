@@ -40,6 +40,7 @@ import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdSegmentedRow
 import kotlin.math.roundToInt
 
+// Purpose: Configure and start relative Trackpad or Absolute aim from Controls.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
@@ -53,6 +54,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     var mouseSticks by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseSticks(ctx)) }
     var hid by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadHid(ctx)) }
     var topPad by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadTopPad(ctx)) }
+    var naturalScroll by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadNaturalScroll(ctx)) }
     var startTopTouch by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadStartTopTouch(ctx)) }
     var opacity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadAltOpacity(ctx)) }
     var sensitivity by remember(ctx, epoch) { mutableIntStateOf(Prefs.trackpadSensitivity(ctx)) }
@@ -128,6 +130,14 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
         ) {
             topPad = it
             Prefs.setTrackpadTopPad(ctx, it)
+        }
+        SwitchRow(
+            title = "Natural scroll",
+            subtitle = "Reverse vertical two-finger scrolling on both trackpads. Horizontal panning and right-stick scrolling stay unchanged.",
+            checked = naturalScroll,
+        ) {
+            naturalScroll = it
+            Prefs.setTrackpadNaturalScroll(ctx, it)
         }
         SwitchRow(
             title = "Start toggles top touch",

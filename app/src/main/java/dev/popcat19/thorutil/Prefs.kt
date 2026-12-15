@@ -63,6 +63,7 @@ object Prefs {
     internal const val TRACKPAD_MOUSE_STICKS = "trackpad_mouse_sticks"
     internal const val TRACKPAD_HID = "trackpad_hid"
     internal const val TRACKPAD_TOP_PAD = "trackpad_top_pad"
+    internal const val TRACKPAD_NATURAL_SCROLL = "trackpad_natural_scroll"
     internal const val TRACKPAD_START_TOP_TOUCH = "trackpad_start_top_touch"
     internal const val TRACKPAD_AIM_GYRO = "trackpad_aim_gyro"
     internal const val TRACKPAD_AIM_LEFT_HANDED = "trackpad_aim_left_handed"
@@ -282,6 +283,9 @@ object Prefs {
     internal fun setTrackpadHid(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_HID, value).apply()
     internal fun trackpadTopPad(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_TOP_PAD, false)
     internal fun setTrackpadTopPad(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_TOP_PAD, value).apply()
+    internal fun trackpadNaturalScroll(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_NATURAL_SCROLL, true)
+    internal fun setTrackpadNaturalScroll(ctx: Context, value: Boolean) =
+        sp(ctx).edit().putBoolean(TRACKPAD_NATURAL_SCROLL, value).apply()
     internal fun trackpadStartTopTouch(ctx: Context) = sp(ctx).getBoolean(TRACKPAD_START_TOP_TOUCH, false)
     internal fun setTrackpadStartTopTouch(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(TRACKPAD_START_TOP_TOUCH, value).apply()
 

@@ -50,11 +50,12 @@ In **Controls → Trackpad**, enable **HID keyboard** and start Trackpad. Both s
 - **IME** brings the lower keyboard task to the foreground or hides its keyboard. No text field is required in the upper app. Use the space above the keyboard as a trackpad.
 - Hold **Ctrl**, **Shift**, **Alt** or **Space** while clicking or dragging. Hold **Left** or **Right** while moving a second finger. Try Shift+click to extend a selection and Space+drag to pan a Penpot canvas.
 - Enable **Top trackpad** before starting to use the entire upper touchscreen for relative gestures. This replaces direct touch during the session. It also works without HID keyboard.
+- **Natural scroll** is on by default for both Android trackpads. Turn it off to restore the previous vertical two-finger direction. Horizontal panning and right-stick scrolling stay unchanged.
 - Tap **Exit** or tap a trackpad with four fingers to restore direct touch. Turning off the screen ends the session.
 
 With ThorUtil accessibility enabled, **Start trackpad** uses a flat cursor on both trackpads. Trackpad sensitivity sets the movement scale. Mouse Emu controls the idle timeout, face button passthrough and stick tuning. **Start standard pointer** uses Android’s system pointer.
 
-The session creates a local Android virtual keyboard routed to the upper display. Text commits support US printable ASCII, Tab, Enter and Backspace. Commits containing unsupported characters are skipped in full. Browser handling of shortcuts and mouse gestures varies. Both options default to off and leave Absolute aim unchanged.
+The session creates a local Android virtual keyboard routed to the upper display. Text commits support US printable ASCII, Tab, Enter and Backspace. Commits containing unsupported characters are skipped in full. Browser handling of shortcuts and mouse gestures varies. HID keyboard and Top trackpad default to off and leave Absolute aim unchanged.
 
 ## Thor Hyprland
 

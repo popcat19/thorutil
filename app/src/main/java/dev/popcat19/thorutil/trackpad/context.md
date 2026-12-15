@@ -13,6 +13,7 @@
 - `trackpad-gesture.kt` Purpose: Interpret finger movement, taps, and two-finger wheel motion.
 - `trackpad-mirror.kt` Purpose: Run the consent flow and capture the top display for Absolute aim.
 - `trackpad-session.kt` Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
+  - Natural scroll reverses vertical touch input before it joins the right-stick scroll path.
 - `trackpad-surface.kt` Purpose: Attach the lower touch surface and reserve keyboard focus for the HID deck.
 - `KeyboardRoute.java` Purpose: Bind the session keyboard to the upper display while the IME owns lower focus.
 - `hid-activity.kt` Purpose: Give the HID editor a real lower-display task that can acquire Android IME focus.

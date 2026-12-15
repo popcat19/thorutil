@@ -325,7 +325,10 @@ internal object TrackpadSession {
                 var aimView: AbsoluteAimView? = null
                 fun relative(wc: Context, source: Int) = TrackpadTouchView(
                     wc, move = ::sendMove, click = ::sendClick,
-                    wholeScrollSteps = flatCursor == null, scroll = ::sendScroll,
+                    wholeScrollSteps = flatCursor == null,
+                    scroll = { horizontal, vertical ->
+                        sendScroll(horizontal, trackpadVerticalScroll(vertical, Prefs.trackpadNaturalScroll(wc)))
+                    },
                     hold = { pressed -> mouseHolds.update(false, source, pressed) },
                     hint = wc.getString(R.string.trackpad_surface_hint),
                     sensitivity = { Prefs.trackpadSensitivity(wc) },

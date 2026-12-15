@@ -2,7 +2,11 @@ package dev.popcat19.thorutil.trackpad
 
 import kotlin.math.abs
 
+// Purpose: Interpret finger movement, taps, and two-finger wheel motion.
 internal fun trackpadPointerSlop(touchSlop: Float): Float = touchSlop * 0.25f
+
+internal fun trackpadVerticalScroll(delta: Float, natural: Boolean): Float =
+    if (natural && delta != 0f) -delta else delta
 
 internal class TrackpadGesture(
     private val slop: Float,
