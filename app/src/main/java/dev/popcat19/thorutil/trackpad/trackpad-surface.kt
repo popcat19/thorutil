@@ -135,6 +135,10 @@ internal class TrackpadSurface(private val ctx: Context, private val onExit: () 
         return true
     }
 
+    fun pointerReleased() {
+        (content as? HidDeck)?.pointerReleased()
+    }
+
     fun close() {
         if (registered) {
             ctx.unregisterReceiver(screenOff)

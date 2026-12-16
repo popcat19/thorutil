@@ -390,6 +390,7 @@ private fun SoftkeyEditor(epoch: Int) {
             saved = draft.trim()
             editing = false
         })
+        PmdButton("ThinkPad", onClick = { draft = HidSoftkeys.THINKPAD })
         PmdButton("Reset", onClick = { draft = HidSoftkeys.DEFAULT })
         PmdButton("Cancel", onClick = {
             draft = saved

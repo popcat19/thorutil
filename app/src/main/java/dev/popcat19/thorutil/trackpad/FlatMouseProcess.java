@@ -18,8 +18,11 @@ public final class FlatMouseProcess {
     static final int AIM_TOUCH_SLOT = 2;
     private static final int TOP_DISPLAY = 0;
     private static final int WAIT_FOR_RESULT = 1;
+    // Android 13 MotionEvent.FLAG_NO_FOCUS_CHANGE keeps the IME on the lower deck during clicks.
+    private static final int NO_FOCUS_CHANGE = 0x40;
     private static final int CLICK_BUTTONS = MotionEvent.BUTTON_PRIMARY | MotionEvent.BUTTON_SECONDARY | MotionEvent.BUTTON_TERTIARY;
 
+    private final int mouseFlags;
     private final Object manager;
     private final Method inject;
     private final Method setMotionDisplayId;
@@ -35,7 +38,8 @@ public final class FlatMouseProcess {
     private int modifiers;
     private long mouseDownTime;
 
-    private FlatMouseProcess() throws Exception {
+    private FlatMouseProcess(boolean hid) throws Exception {
+        mouseFlags = hid ? NO_FOCUS_CHANGE : 0;
         Class<?> inputManager = Class.forName("android.hardware.input.InputManager");
         manager = inputManager.getMethod("getInstance").invoke(null);
         inject = inputManager.getMethod("injectInputEvent", InputEvent.class, int.class);
@@ -51,7 +55,7 @@ public final class FlatMouseProcess {
     }
 
     static void run(int width, int height, BufferedWriter keys) throws Exception {
-        FlatMouseProcess mouse = new FlatMouseProcess();
+        FlatMouseProcess mouse = new FlatMouseProcess(keys != null);
         try (BufferedReader commands = new BufferedReader(new InputStreamReader(System.in))) {
             System.out.println("ready");
             for (String line; (line = commands.readLine()) != null; ) {
@@ -282,7 +286,8 @@ public final class FlatMouseProcess {
     private boolean send(int action, int buttons, int actionButton, long downTime) throws Exception {
         coords.pressure = (buttons & CLICK_BUTTONS) != 0 ? 1f : 0f;
         MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1,
-                properties, points, KeyEvent.normalizeMetaState(modifiers), buttons, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
+                properties, points, KeyEvent.normalizeMetaState(modifiers), buttons, 1f, 1f, 0, 0,
+                InputDevice.SOURCE_MOUSE, mouseFlags);
         try {
             setMotionDisplayId.invoke(event, TOP_DISPLAY);
             if (actionButton != 0) setActionButton.invoke(event, actionButton);

@@ -36,9 +36,22 @@ internal class HidDeck(
     private var connection: Connection? = null
     private var wantIme = true
     private var requestId = 0
+    private val restoreIme = Runnable {
+        if (!wantIme || !isAttachedToWindow || !hasWindowFocus()) return@Runnable
+        val ready = connection != null && isFocused && ime.isActive(this) && ime.isAcceptingText
+        val visible = rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+        if (!ready || !visible) HidActivity.foreground(context)
+    }
+
+    fun pointerReleased() {
+        if (!wantIme || !isAttachedToWindow) return
+        removeCallbacks(restoreIme)
+        postDelayed(restoreIme, 250L)
+    }
 
     init {
         orientation = VERTICAL
+        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
         isFocusableInTouchMode = true
         val edge = dp(PmdAtomTokens.spacingPair)
         val gap = dp(PmdAtomTokens.spacingCompact)
@@ -132,16 +145,17 @@ internal class HidDeck(
 
     fun resumeIme() {
         if (!wantIme) return
-        requestFocus()
+        requestFocusFromTouch()
         val id = ++requestId
         // The task can resume before Android switches the active IME client to Screen-2.
         for (delay in listOf(0L, 150L, 500L)) postDelayed({
             if (id != requestId || !isAttachedToWindow || !hasWindowFocus() || !hasFocus()) return@postDelayed
-            if (connection != null && ime.isActive(this) && rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+            if (delay > 0L && connection != null && ime.isActive(this) && ime.isAcceptingText &&
+                rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
                 requestId++
                 return@postDelayed
             }
-            if (connection == null || !ime.isActive(this)) ime.restartInput(this)
+            ime.restartInput(this)
             ime.showSoftInput(this, 0)
             windowInsetsController?.show(WindowInsets.Type.ime())
         }, delay)
@@ -149,6 +163,7 @@ internal class HidDeck(
 
     private fun hideIme() {
         wantIme = false
+        removeCallbacks(restoreIme)
         requestId++
         if (ime.isActive(this)) {
             ime.hideSoftInputFromWindow(windowToken, 0)

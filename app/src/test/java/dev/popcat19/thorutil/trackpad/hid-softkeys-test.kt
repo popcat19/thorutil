@@ -15,6 +15,15 @@ class HidSoftkeysTest {
         assertEquals(listOf(false, true), row.filterIsInstance<HidSoftkeys.Key.Mouse>().map { it.right })
     }
 
+    @Test fun thinkPadAlignsInvertedTAndKeepsNavigationAndEditingKeys() {
+        val rows = HidSoftkeys.parse(HidSoftkeys.THINKPAD)
+        val (upper, lower) = rows.map { row -> row.map { (it as HidSoftkeys.Key.Hold).code } }
+        assertEquals(upper.size + 2, lower.size)
+        assertEquals(listOf(1, 15, 102, 107, 103, 111), upper)
+        assertEquals(listOf(29, 42, 56, 105, 108, 106, 104, 109), lower)
+        assertEquals(upper.indexOf(103), lower.indexOf(108))
+    }
+
     @Test fun optionalNavigationRowKeepsArrowKeysDistinctFromMouseButtons() {
         val rows = HidSoftkeys.parse("  ctrl  M1 m2\r\nesc tab HOME LEFT up down right end  ")
         assertEquals(2, rows.size)

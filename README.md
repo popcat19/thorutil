@@ -61,12 +61,14 @@ The session creates a local Android virtual keyboard routed to the upper display
 
 With Trackpad stopped and **HID keyboard** enabled, open **Controls → Trackpad → Edit softkeys**. Separate keys with spaces and start a new line for an optional second row. **Save** applies the layout on the next start. **Reset** restores the default in the editor. IME and Exit always follow the first row.
 
-The first line below is the default. The second adds navigation keys without duplicating the typing keyboard.
+The default is `CTRL SHIFT ALT SPACE M1 M2`. Choose **ThinkPad** and **Save** for an inverted-T arrow cluster, editing keys and page navigation. IME and Exit fill the two remaining slots on the first row.
 
 ```text
-CTRL SHIFT ALT SPACE M1 M2
-ESC TAB HOME LEFT UP DOWN RIGHT END
+ESC  TAB   HOME END  UP   DEL
+CTRL SHIFT ALT  LEFT DOWN RIGHT PGUP PGDN
 ```
+
+For canvas shortcuts, start Trackpad with accessibility enabled and **HID keyboard** on. The flat pointer requests that Android keep the keyboard connected to the lower screen when clicking the upper app. **Start standard pointer** uses Android’s own focus behavior.
 
 Use up to six keys on the first line and eight on the second. `M1` and `M2` hold left and right mouse buttons. Other choices include `META`, `ENTER`, `BS` (Backspace), `DEL`, `INS`, `PGUP`, `PGDN`, `F1` through `F12`, individual letters, digits and US punctuation. Letter names are case-insensitive. Hold Shift for uppercase. Shifted symbols such as `!` send a single tap.
 

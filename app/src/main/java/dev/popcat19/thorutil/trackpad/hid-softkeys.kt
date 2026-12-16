@@ -5,6 +5,7 @@ import android.view.KeyEvent
 // Purpose: Validate editable HID softkey rows and resolve each token to one desktop key or mouse button.
 internal object HidSoftkeys {
     const val DEFAULT = "CTRL SHIFT ALT SPACE M1 M2"
+    const val THINKPAD = "ESC TAB HOME END UP DEL\nCTRL SHIFT ALT LEFT DOWN RIGHT PGUP PGDN"
     const val MAX_LENGTH = 256
     const val ROW_LIMIT = 2
     const val KEY_LIMIT = 8

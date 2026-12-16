@@ -276,6 +276,7 @@ internal object TrackpadSession {
                 fun holdMouse(button: TrackpadButton, pressed: Boolean) {
                     val command = flatCursor?.hold(button, pressed) ?: button.holdCommand(pressed)
                     if (commands.trySend(command).isFailure) stop()
+                    else if (!pressed) surface.pointerReleased()
                 }
                 val mouseHolds = AimKeyHolds { right, pressed ->
                     holdMouse(if (right) TrackpadButton.SECONDARY else TrackpadButton.PRIMARY, pressed)
@@ -283,6 +284,7 @@ internal object TrackpadSession {
                 fun sendClick(button: TrackpadButton) {
                     if (button == TrackpadButton.EXIT) stop()
                     else if (commands.trySend(flatCursor?.click(button) ?: button.command).isFailure) stop()
+                    else surface.pointerReleased()
                 }
                 fun sendMove(dx: Int, dy: Int) {
                     commands.trySend(flatCursor?.move(dx, dy) ?: "move $dx $dy")
