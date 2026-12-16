@@ -41,10 +41,10 @@ class TrackpadGestureTest {
     }
 
     @Test
-    fun quickTapAllowsJitterWithoutMoving() {
-        val gesture = TrackpadGesture(8f)
+    fun quickTapToleranceDoesNotDelayMovement() {
+        val gesture = TrackpadGesture(tapSlop = 8f)
         gesture.down(100f, 100f, 10L)
-        assertNull(gesture.move(102f, 99f))
+        assertEquals(TrackpadGesture.Move(2, -1), gesture.move(102f, 99f))
         assertTrue(gesture.up(103f, 99f, 150L))
         assertFalse(gesture.up(103f, 99f, 160L))
     }
@@ -68,14 +68,24 @@ class TrackpadGestureTest {
     }
 
     @Test
-    fun pointerNudgeMovesBelowScrollSlopAndDoesNotClick() {
-        val gesture = TrackpadGesture(trackpadPointerSlop(8f))
+    fun firstPixelMovesEvenDuringAHeldDrag() {
+        val gesture = TrackpadGesture(tapSlop = 2f)
+        val drag = TrackpadDrag(doubleTapMs = 300L, slop = 8f)
+        drag.arm(100f, 100f, 10L)
+        assertTrue(drag.down(100f, 100f, 60L))
+        gesture.down(100f, 100f, 60L)
+        assertEquals(TrackpadGesture.Move(1, 1), gesture.move(101f, 101f))
+        assertEquals(TrackpadGesture.Move(-1, -1), gesture.move(100f, 100f))
+        assertTrue(drag.cancel())
+    }
+
+    @Test
+    fun movingBeyondTapToleranceAndReturningDoesNotClick() {
+        val gesture = TrackpadGesture(tapSlop = 2f)
         gesture.down(100f, 100f, 10L)
-        assertNull(gesture.move(101f, 101f))
-        assertTrue(gesture.up(101f, 101f, 60L))
-        gesture.down(100f, 100f, 100L)
-        assertEquals(TrackpadGesture.Move(3, 0), gesture.move(103f, 100f))
-        assertFalse(gesture.up(103f, 100f, 150L))
+        gesture.move(103f, 100f)
+        gesture.move(100f, 100f)
+        assertFalse(gesture.up(100f, 100f, 150L))
     }
 
     @Test
@@ -153,13 +163,12 @@ class TrackpadGestureTest {
     }
 
     @Test
-    fun flatScrollIgnoresTapJitterUntilItCrossesTouchSlop() {
-        val scroll = TrackpadScroll(32f, wholeSteps = false, slop = 8f)
+    fun flatScrollRespondsToHalfPixelCentroidMovement() {
+        val scroll = TrackpadScroll(32f, wholeSteps = false)
         scroll.start(100f, 100f)
-        assertNull(scroll.move(102f, 104f))
-        assertNull(scroll.move(108f, 108f))
-        assertEquals(TrackpadScroll.Wheel(-0.375f, 0.5f), scroll.move(112f, 116f))
-        assertEquals(TrackpadScroll.Wheel(0f, 0.125f), scroll.move(112f, 120f))
+        assertNull(scroll.move(100f, 100f))
+        assertEquals(TrackpadScroll.Wheel(-0.015625f, 0.015625f), scroll.move(100.5f, 100.5f))
+        assertEquals(TrackpadScroll.Wheel(0.015625f, -0.015625f), scroll.move(100f, 100f))
     }
 
     @Test

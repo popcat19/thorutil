@@ -2,21 +2,19 @@ package dev.popcat19.thorutil.trackpad
 
 import kotlin.math.abs
 
-// Purpose: Interpret finger movement, taps, and two-finger wheel motion.
-internal fun trackpadPointerSlop(touchSlop: Float): Float = touchSlop * 0.25f
-
+// Purpose: Track relative movement and two-finger scrolling independently of tap tolerance.
 internal fun trackpadVerticalScroll(delta: Float, natural: Boolean): Float =
     if (natural && delta != 0f) -delta else delta
 
 internal class TrackpadGesture(
-    private val slop: Float,
+    private val tapSlop: Float,
     private val tapMs: Long = 220L,
     private val gain: () -> Float = { 1f },
 ) {
     data class Move(val x: Int, val y: Int)
 
     private var active = false
-    private var moved = false
+    private var exceededTapSlop = false
     private var downAt = 0L
     private var startX = 0f
     private var startY = 0f
@@ -27,7 +25,7 @@ internal class TrackpadGesture(
 
     fun down(x: Float, y: Float, time: Long) {
         active = true
-        moved = false
+        exceededTapSlop = false
         downAt = time
         startX = x
         startY = y
@@ -39,12 +37,11 @@ internal class TrackpadGesture(
 
     fun move(x: Float, y: Float): Move? {
         if (!active) return null
-        if (!moved && abs(x - startX) <= slop && abs(y - startY) <= slop) return null
+        if (abs(x - startX) > tapSlop || abs(y - startY) > tapSlop) exceededTapSlop = true
         val dx = x - lastX
         val dy = y - lastY
         lastX = x
         lastY = y
-        moved = true
         val sensitivity = gain()
         remainderX += dx * sensitivity
         remainderY += dy * sensitivity
@@ -56,8 +53,8 @@ internal class TrackpadGesture(
     }
 
     fun up(x: Float, y: Float, time: Long): Boolean {
-        val click = active && !moved && time - downAt in 0..tapMs &&
-            abs(x - startX) <= slop && abs(y - startY) <= slop
+        val click = active && !exceededTapSlop && time - downAt in 0..tapMs &&
+            abs(x - startX) <= tapSlop && abs(y - startY) <= tapSlop
         cancel()
         return click
     }
@@ -97,12 +94,10 @@ internal class TrackpadDrag(private val doubleTapMs: Long, private val slop: Flo
 internal class TrackpadScroll(
     private val pixelsPerStep: Float,
     private val wholeSteps: Boolean,
-    private val slop: Float = 0f,
 ) {
     data class Wheel(val horizontal: Float, val vertical: Float)
 
     private var tracking = false
-    private var moved = false
     private var lastX = 0f
     private var lastY = 0f
     private var remainderX = 0f
@@ -110,7 +105,6 @@ internal class TrackpadScroll(
 
     fun start(x: Float, y: Float) {
         tracking = true
-        moved = false
         lastX = x
         lastY = y
         remainderX = 0f
@@ -122,8 +116,6 @@ internal class TrackpadScroll(
         // Android adds HSCROLL and subtracts VSCROLL from the content offset.
         val dx = lastX - x
         val dy = y - lastY
-        if (!moved && abs(dx) <= slop && abs(dy) <= slop) return null
-        moved = true
         lastX = x
         lastY = y
         val horizontal: Float

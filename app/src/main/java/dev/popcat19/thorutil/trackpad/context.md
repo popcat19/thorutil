@@ -10,7 +10,7 @@
 - `flat-trackpad-cursor.kt` Purpose: Draw an unaccelerated pointer without taking focus or touch.
 - `FlatMouseProcess.java` Purpose: Send flat mouse, keyboard and aim events to the upper display.
 - `trackpad-card.kt` Purpose: Configure and start relative Trackpad or Absolute aim from Controls.
-- `trackpad-gesture.kt` Purpose: Interpret finger movement, taps, and two-finger wheel motion.
+- `trackpad-gesture.kt` Purpose: Track relative movement and two-finger scrolling independently of tap tolerance.
 - `trackpad-mirror.kt` Purpose: Run the consent flow and capture the top display for Absolute aim.
 - `trackpad-session.kt` Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
   - Natural scroll reverses vertical touch input before it joins the right-stick scroll path.

@@ -21,9 +21,9 @@ internal class TrackpadTouchView(
 ) : View(ctx) {
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
     private var gain = 1f
-    private val gesture = TrackpadGesture(trackpadPointerSlop(slop)) { gain }
+    private val gesture = TrackpadGesture(tapSlop = slop * 0.25f) { gain }
     private val taps = TrackpadTap(slop)
-    private val wheel = TrackpadScroll(dp(48).coerceAtLeast(1).toFloat(), wholeScrollSteps, slop)
+    private val wheel = TrackpadScroll(dp(48).coerceAtLeast(1).toFloat(), wholeScrollSteps)
     private val corner = dp(64)
     private var cornerDown = false
     private val drag = TrackpadDrag(ViewConfiguration.getDoubleTapTimeout().toLong(), slop)
