@@ -100,6 +100,30 @@ class TrackpadGestureTest {
     }
 
     @Test
+    fun restingOnEitherPadKeepsCursorVisibleUntilBothRelease() {
+        val holds = CursorHolds()
+        assertTrue(holds.idleAllowed)
+        holds.contact(AimKeyHolds.TAP, true)
+        assertFalse(holds.idleAllowed)
+        holds.contact(AimKeyHolds.UPPER, true)
+        holds.contact(AimKeyHolds.TAP, false)
+        assertFalse(holds.idleAllowed)
+        holds.contact(AimKeyHolds.UPPER, false)
+        assertTrue(holds.idleAllowed)
+    }
+
+    @Test
+    fun liftingAPadDoesNotRestartIdleTimeoutWhileButtonIsHeld() {
+        val holds = CursorHolds()
+        holds.button(TrackpadButton.PRIMARY, true)
+        holds.contact(AimKeyHolds.UPPER, true)
+        holds.contact(AimKeyHolds.UPPER, false)
+        assertFalse(holds.idleAllowed)
+        holds.button(TrackpadButton.PRIMARY, false)
+        assertTrue(holds.idleAllowed)
+    }
+
+    @Test
     fun flatCursorClampsToDisplayAndImmediatelyMovesAwayFromEdges() {
         val cursor = FlatCursorPosition(1920, 1080)
         assertEquals(960, cursor.x)

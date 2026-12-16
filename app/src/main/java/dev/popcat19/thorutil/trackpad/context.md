@@ -7,13 +7,14 @@
 - `aim-keys.kt` Purpose: Select tap and controller button outputs and track overlapping key holds.
 - `aim-tap-contacts.kt` Purpose: Share two tap slots between fingers and controller buttons.
 - `flat-cursor-position.kt` Purpose: Store and clamp relative and absolute pointer positions.
-- `flat-trackpad-cursor.kt` Purpose: Draw an unaccelerated pointer without taking focus or touch.
+- `flat-trackpad-cursor.kt` Purpose: Draw the flat cursor and keep it visible during pad contacts and button holds.
 - `FlatMouseProcess.java` Purpose: Send flat mouse, keyboard and aim events to the upper display.
 - `trackpad-card.kt` Purpose: Configure and start relative Trackpad or Absolute aim from Controls.
 - `trackpad-gesture.kt` Purpose: Track relative movement and two-finger scrolling independently of tap tolerance.
 - `trackpad-mirror.kt` Purpose: Run the consent flow and capture the top display for Absolute aim.
 - `trackpad-session.kt` Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
   - Natural scroll reverses vertical touch input before it joins the right-stick scroll path.
+  - Each pad reports its first contact and final release independently to the flat cursor.
 - `trackpad-surface.kt` Purpose: Attach the lower touch surface and reserve keyboard focus for the HID deck.
 - `KeyboardRoute.java` Purpose: Bind the session keyboard to the upper display while the IME owns lower focus.
 - `hid-activity.kt` Purpose: Give the HID editor a real lower-display task that can acquire Android IME focus.
@@ -23,4 +24,4 @@
   - Compact and ThinkPad layouts share the editor and the two reserved action slots.
 - `top-trackpad.kt` Purpose: Route upper-panel contacts through the shared gesture view without covering the app.
 - `trackpad-tap.kt` Purpose: Resolve touch gestures and controller buttons to Trackpad pointer actions.
-- `trackpad-touch-view.kt` Purpose: Turn bottom-screen touch into relative movement, scrolling, and clicks.
+- `trackpad-touch-view.kt` Purpose: Route contacts, relative movement, scrolling, and clicks from either pad.

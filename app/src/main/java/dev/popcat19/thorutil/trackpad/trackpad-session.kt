@@ -334,7 +334,9 @@ internal object TrackpadSession {
                     hold = { pressed -> mouseHolds.update(false, source, pressed) },
                     hint = wc.getString(R.string.trackpad_surface_hint),
                     sensitivity = { Prefs.trackpadSensitivity(wc) },
-                )
+                ).apply {
+                    if (flatCursor != null) onContact = { down -> flatCursor.contact(source, down) }
+                }
                 val shown = surface.show(palette, absolute, hid) { wc ->
                     if (playfield != null) {
                         checkNotNull(flatCursor).aimSurface(

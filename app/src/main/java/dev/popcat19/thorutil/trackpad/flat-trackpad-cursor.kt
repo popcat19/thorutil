@@ -13,7 +13,21 @@ import android.view.View
 import android.view.WindowManager
 import dev.popcat19.thorutil.feedback.Feedback
 
-// Purpose: Draw an unaccelerated pointer without taking focus or touch.
+// Purpose: Draw the flat cursor and keep it visible during pad contacts and button holds.
+internal class CursorHolds {
+    private val pads = mutableSetOf<Int>()
+    private val buttons = mutableSetOf<TrackpadButton>()
+    val idleAllowed get() = pads.isEmpty() && buttons.isEmpty()
+
+    fun contact(source: Int, down: Boolean) {
+        if (down) pads.add(source) else pads.remove(source)
+    }
+
+    fun button(button: TrackpadButton, down: Boolean) {
+        if (down) buttons.add(button) else buttons.remove(button)
+    }
+}
+
 internal class FlatTrackpadCursor(
     private val display: Display,
     remembered: FlatCursorPosition.Snapshot?,
@@ -33,13 +47,18 @@ internal class FlatTrackpadCursor(
     private val view = CursorView(context, position)
     private var shown = false
     private val hide = Runnable { view.visibility = View.INVISIBLE }
-    private val held = mutableSetOf<TrackpadButton>()
+    private val holds = CursorHolds()
+
+    fun contact(source: Int, down: Boolean) {
+        holds.contact(source, down)
+        activity()
+    }
 
     private fun activity() {
         if (idleMs <= 0L || !shown) return
         view.removeCallbacks(hide)
         view.visibility = View.VISIBLE
-        if (held.isEmpty()) view.postDelayed(hide, idleMs)
+        if (holds.idleAllowed) view.postDelayed(hide, idleMs)
     }
 
     fun processCommand(apk: String, keyboardBinary: String? = null): String {
@@ -121,7 +140,7 @@ internal class FlatTrackpadCursor(
     }
 
     fun hold(button: TrackpadButton, pressed: Boolean): String {
-        if (pressed) held.add(button) else held.remove(button)
+        holds.button(button, pressed)
         activity()
         return "${button.holdCommand(pressed)} ${position.x} ${position.y}"
     }

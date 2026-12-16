@@ -53,7 +53,7 @@ In **Controls → Trackpad**, enable **HID keyboard** and start Trackpad. Both s
 - **Natural scroll** is on by default for both Android trackpads. Turn it off to restore the previous vertical two-finger direction. Horizontal panning and right-stick scrolling stay unchanged.
 - Tap **Exit** or tap a trackpad with four fingers to restore direct touch. Turning off the screen ends the session.
 
-With ThorUtil accessibility enabled, **Start trackpad** uses a flat cursor on both trackpads. Trackpad sensitivity sets the movement scale. Mouse Emu controls the idle timeout, face button passthrough and stick tuning. **Start standard pointer** uses Android’s system pointer.
+With ThorUtil accessibility enabled, **Start trackpad** uses a flat cursor on both trackpads. Touching either pad shows the cursor immediately. Its idle timeout starts after the last finger and mouse button lift. Trackpad sensitivity sets the movement scale. Mouse Emu controls the idle timeout, face button passthrough and stick tuning. **Start standard pointer** uses Android’s system pointer.
 
 The session creates a local Android virtual keyboard routed to the upper display. Text commits support US printable ASCII, Tab, Enter and Backspace. Commits containing unsupported characters are skipped in full. Browser handling of shortcuts and mouse gestures varies. HID keyboard and Top trackpad default to off and leave Absolute aim unchanged.
 

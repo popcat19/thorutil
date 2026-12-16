@@ -7,7 +7,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 
-// Purpose: Turn bottom-screen touch into relative movement, scrolling, and clicks.
+// Purpose: Route contacts, relative movement, scrolling, and clicks from either pad.
 @SuppressLint("ViewConstructor")
 internal class TrackpadTouchView(
     ctx: Context,
@@ -19,6 +19,7 @@ internal class TrackpadTouchView(
     hint: CharSequence,
     private val sensitivity: () -> Int,
 ) : View(ctx) {
+    var onContact: ((Boolean) -> Unit)? = null
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
     private var gain = 1f
     private val gesture = TrackpadGesture(tapSlop = slop * 0.25f) { gain }
@@ -40,6 +41,8 @@ internal class TrackpadTouchView(
         taps.trackMotion(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (isAttachedToWindow) requestUnbufferedDispatch(event)
+                onContact?.invoke(true)
                 gain = sensitivity() / 100f
                 cornerDown = inCorner(event.x, event.y)
                 if (drag.down(event.x, event.y, event.eventTime)) hold(true)
@@ -76,8 +79,10 @@ internal class TrackpadTouchView(
                     }
                 }
                 taps.finish(event.eventTime)?.let(click)
+                onContact?.invoke(false)
             }
             MotionEvent.ACTION_CANCEL -> {
+                onContact?.invoke(false)
                 releaseDrag()
                 wheel.cancel()
                 gesture.cancel()
