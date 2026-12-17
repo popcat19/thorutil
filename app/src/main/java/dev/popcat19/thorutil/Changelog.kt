@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.features.assembly
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,8 +9,6 @@ import android.content.Context
 import android.content.Intent
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
-import dev.popcat19.thorutil.launcher.LauncherSwitch
-import dev.popcat19.thorutil.recents.RecentsOverlay
 import org.json.JSONObject
 
 // Declarative preference changelog. Every new behavior pref ships as mkDefault (preserving
@@ -292,10 +291,10 @@ object Changelog {
             if (Prefs.recentsOverlay(app)) {
                 if (Feedback.a11y == null && !Rotation.canOverlay(app)) Rotation.grantOverlay(app)
             } else {
-                RecentsOverlay.dismiss()
+                assembly.recents.dismiss()
             }
             if (!Prefs.aynScreenLock(app)) AynActions.unlock(app, notify = false)
-            LauncherSwitch.sync(app)
+            assembly.home.sync(app)
             KeeperService.sync(app)
         }
     }

@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.trackpad
 
+import dev.popcat19.thorutil.features.assembly
+import dev.popcat19.thorutil.features.PointerPort
 import android.app.KeyguardManager
 import android.content.Context
 import android.hardware.display.DisplayManager
@@ -21,7 +23,6 @@ import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdPalette
-import dev.popcat19.thorutil.recents.RecentsOverlay
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -39,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
+// Purpose: Provide pointer input and own overlay, mirror and helper lifecycles.
 internal fun trackpadControllerArgs(fullControls: Boolean, keyboard: Boolean, aimArrows: Boolean,
     rotation: Int, sharedMouseActive: Boolean): String? = when {
     fullControls -> if (keyboard) "-J $rotation -q" else "-J $rotation"
@@ -47,7 +48,7 @@ internal fun trackpadControllerArgs(fullControls: Boolean, keyboard: Boolean, ai
     else -> null
 }
 
-internal object TrackpadSession {
+internal object TrackpadSession : PointerPort {
     private const val TAG = "ThorUtil/Trackpad"
     private val LIVE_AIM_PREFS = setOf(
         Prefs.TRACKPAD_AIM_GEOMETRY,
@@ -71,19 +72,19 @@ internal object TrackpadSession {
     private var captureStart = 0L
     private var lastAimDown: Long? = null
     @Volatile private var capturedTouches: LongRange? = null
-    @Volatile var routesToTop = false
+    @Volatile override var routesToTop = false
         private set
 
-    var active by mutableStateOf(false)
+    override var active by mutableStateOf(false)
         private set
     var starting by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
         private set
 
-    fun ignoresBottomTouch(timestamp: Long): Boolean = capturedTouches?.contains(timestamp) == true
+    override fun ignoresBottomTouch(timestamp: Long): Boolean = capturedTouches?.contains(timestamp) == true
 
-    fun toggleFromShortcut(context: Context, absolute: Boolean = false) {
+    override fun toggleFromShortcut(context: Context, absolute: Boolean) {
         val ctx = context.applicationContext
         scope.launch {
             if (starting || switchingMode) return@launch
@@ -120,7 +121,7 @@ internal object TrackpadSession {
         Feedback.message(context.applicationContext, reason, AynActions.TOP)
     }
 
-    fun gamepadKey(code: Int, pressed: Boolean, sharedKeys: Boolean = false): Boolean {
+    override fun gamepadKey(code: Int, pressed: Boolean, sharedKeys: Boolean): Boolean {
         if (hidKeys?.dpad(code, pressed) == true) return true
         return !sharedKeys && gamepadInput?.invoke(code, pressed) == true
     }
@@ -414,7 +415,7 @@ internal object TrackpadSession {
                     }
                 }
                 flatCursor?.show()
-                if (fromShortcut) RecentsOverlay.dismissOnDisplay(AynActions.BOTTOM)
+                if (fromShortcut) assembly.recents.dismissOnDisplay(AynActions.BOTTOM)
                 hidKeys = keys
                 gamepadInput = input@{ code, pressed ->
                     if (absolute && code == KeyEvent.KEYCODE_BUTTON_SELECT) {

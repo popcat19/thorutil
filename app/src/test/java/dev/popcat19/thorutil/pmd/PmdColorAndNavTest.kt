@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.pmd
 
+import dev.popcat19.thorutil.features.SettingsRegistry
+import dev.popcat19.thorutil.features.builtInSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -8,6 +10,8 @@ import org.junit.Test
 import kotlin.math.abs
 
 class PmdColorAndNavTest {
+    private val settingsRegistry = SettingsRegistry(builtInSettings)
+
     @Test
     fun oklchDarkAndLightFoundationsProduceDistinctOrderedLuminance() {
         val dark = PmdColor.generate(hue = 20, dark = true)
@@ -44,7 +48,7 @@ class PmdColorAndNavTest {
 
     @Test
     fun settingsNavTraversesCardsWithWrapAndRepeatClamp() {
-        val all = SettingsCardId.entries.toSet()
+        val all = settingsRegistry.cards.toSet()
         // Down within System pane
         assertEquals(SettingsCardId.THEME, SettingsNav.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.DOWN, all))
         assertEquals(SettingsCardId.CHANGELOG, SettingsNav.stepCard(SettingsCardId.THEME, SettingsNavDir.DOWN, all))
@@ -63,7 +67,7 @@ class PmdColorAndNavTest {
 
     @Test
     fun settingsNavPaneStepWrapsAcrossAllSixPanes() {
-        val all = SettingsCardId.entries.toSet()
+        val all = settingsRegistry.cards.toSet()
         // L1 from System wraps to Tools
         assertEquals(SettingsCardId.AUTOLAUNCH, SettingsNav.stepPane(SettingsCardId.PRIVILEGE, -1, all))
         // R1 from Tools wraps to System
@@ -74,7 +78,7 @@ class PmdColorAndNavTest {
 
     @Test
     fun settingsNavVisibleCardsGatesWipHomeAndRecentsBehindExperimentalShell() {
-        val stable = SettingsNav.visibleCards(experimentalShell = false)
+        val stable = settingsRegistry.visible(experimental = false)
         assertEquals(
             listOf(SettingsCardId.FEEDBACK, SettingsCardId.EXPERIMENTAL),
             SettingsNav.cardsInPane(SettingsPane.SHELL, stable),
@@ -82,7 +86,7 @@ class PmdColorAndNavTest {
         assertEquals(SettingsCardId.EXPERIMENTAL, SettingsNav.stepCard(SettingsCardId.FEEDBACK, SettingsNavDir.DOWN, stable))
         assertEquals(SettingsCardId.FEEDBACK, SettingsNav.stepCard(SettingsCardId.EXPERIMENTAL, SettingsNavDir.DOWN, stable))
 
-        val wip = SettingsNav.visibleCards(experimentalShell = true)
+        val wip = settingsRegistry.visible(experimental = true)
         assertEquals(
             listOf(SettingsCardId.FEEDBACK, SettingsCardId.EXPERIMENTAL, SettingsCardId.RECENTS, SettingsCardId.LAUNCHER),
             SettingsNav.cardsInPane(SettingsPane.SHELL, wip),

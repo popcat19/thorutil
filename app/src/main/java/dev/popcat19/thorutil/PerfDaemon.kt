@@ -15,7 +15,7 @@ object PerfDaemon {
     private const val TAG = "ThorUtil/Perf"
     const val MODE_KEY = "performance_mode"
 
-    private val proc = NativeDaemon(
+    internal val proc = NativeDaemon(
         libName = "libthorperf.so",
         statePath = STATE,
         logPath = LOG,

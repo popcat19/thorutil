@@ -12,7 +12,7 @@
 - `trackpad-card.kt` Purpose: Configure and start relative Trackpad or Absolute aim from Controls.
 - `trackpad-gesture.kt` Purpose: Track relative movement and two-finger scrolling independently of tap tolerance.
 - `trackpad-mirror.kt` Purpose: Run the consent flow and capture the top display for Absolute aim.
-- `trackpad-session.kt` Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
+- `trackpad-session.kt` Purpose: Provide pointer input and own overlay, mirror and helper lifecycles.
   - HID sessions and opted-in Absolute aim route D-pad buttons to the upper keyboard.
   - D-pad-only capture keeps stick axes available to the game.
   - Natural scroll reverses vertical touch input before it joins the right-stick scroll path.

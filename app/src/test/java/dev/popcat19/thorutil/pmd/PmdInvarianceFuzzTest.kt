@@ -5,6 +5,7 @@ import dev.popcat19.thorutil.audio.AppVolumeEntry
 import dev.popcat19.thorutil.launcher.BentoCard
 import dev.popcat19.thorutil.launcher.LauncherNav
 import dev.popcat19.thorutil.launcher.NavDir
+import dev.popcat19.thorutil.features.settingsRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -228,7 +229,7 @@ class PmdInvarianceFuzzTest {
         for (card in allHome) {
             assertTrue("home card title non-blank", card.title.isNotBlank())
         }
-        for (card in SettingsCardId.entries) {
+        for (card in settingsRegistry.cards) {
             assertTrue("settings card title non-blank", card.title.isNotBlank())
         }
         repeat(300) {
@@ -245,7 +246,7 @@ class PmdInvarianceFuzzTest {
             }
         }
         repeat(200) {
-            val visible = SettingsNav.visibleCards(rng.nextBoolean())
+            val visible = settingsRegistry.visible(rng.nextBoolean())
             var cur = SettingsNav.initialCard(visible)
             assertTrue(cur in visible)
             repeat(15) {

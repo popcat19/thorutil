@@ -20,14 +20,14 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
-import dev.popcat19.thorutil.amoled.ProfileController
-import dev.popcat19.thorutil.amoled.ProfileStore
+import dev.popcat19.thorutil.features.FeatureEvent
+import dev.popcat19.thorutil.features.assembly
+import dev.popcat19.thorutil.features.probeDaemons
 import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
 import dev.popcat19.thorutil.ram_mode.RamMode
-import dev.popcat19.thorutil.recents.RecentsOverlay
 
 // Long-lived helper. Pin: BetterDSA and the stock dual-screen assistant reset ime_fixed
 // around screen off/on and at boot, so re-apply it (and rebind stale WMS IME targets).
@@ -79,7 +79,7 @@ class KeeperService : Service() {
         if (hadPrev && Prefs.imeRebindFix(this)) {
             scheduleImeRebind(600, 1500)
         }
-        if (hadPrev) RecentsOverlay.onDisplayChanged()
+        if (hadPrev) assembly.recents.onDisplayChanged()
         PipFix.nudge(300)
     }
 
@@ -119,49 +119,14 @@ class KeeperService : Service() {
             }
             val nativeDir = applicationInfo.nativeLibraryDir
             val dirChanged = Prefs.lastNativeDir(this@KeeperService) != nativeDir
-            val wantNative = Prefs.daemonOnBoot(this@KeeperService) || Prefs.fanManaged(this@KeeperService) ||
-                Prefs.perfAdaptive(this@KeeperService)
-            val upgraded = wantNative && dirChanged && Priv.backend() != Priv.Backend.NONE
-            if (upgraded) {
-                Prefs.setLastNativeDir(this@KeeperService, nativeDir)
-                if (Prefs.daemonOnBoot(this@KeeperService) && !Daemon.stopped) {
-                    Log.i(TAG, "upgrade: restart mouse -> ${Daemon.restart(this@KeeperService)}")
-                }
-                if (Prefs.fanManaged(this@KeeperService) && !FanDaemon.stopped) {
-                    Log.i(TAG, "upgrade: restart fan -> ${FanDaemon.restart(this@KeeperService)}")
-                }
-                if (Prefs.perfAdaptive(this@KeeperService) && !PerfDaemon.stopped) {
-                    Log.i(TAG, "upgrade: restart perf -> ${PerfDaemon.restart(this@KeeperService)}")
-                }
-            } else {
-                val wantMouse = Prefs.daemonOnBoot(this@KeeperService) && !Daemon.stopped
-                val wantFan = Prefs.fanManaged(this@KeeperService) && !FanDaemon.stopped
-                val wantPerf = Prefs.perfAdaptive(this@KeeperService) && !PerfDaemon.stopped
-                if (wantMouse || wantFan || wantPerf) {
-                    // Single shell call checks all 3 daemons so root-fallback avoids spamming su.
-                    val check = Priv.sh(
-                        "m=\$(cut -d' ' -f2 ${Daemon.STATE} 2>/dev/null); [ -n \"\$m\" ] && [ -d \"/proc/\$m\" ] && echo M; " +
-                            "f=\$(cut -d' ' -f1 ${FanDaemon.STATE} 2>/dev/null); [ -n \"\$f\" ] && [ -d \"/proc/\$f\" ] && echo F; " +
-                            "p=\$(cut -d' ' -f1 ${PerfDaemon.STATE} 2>/dev/null); [ -n \"\$p\" ] && [ -d \"/proc/\$p\" ] && echo P; true"
-                    ).out.lines().map { it.trim() }.toSet()
-                    if (wantMouse && "M" !in check) {
-                        Log.i(TAG, "daemon watchdog: start -> ${Daemon.start(this@KeeperService)}")
-                    }
-                    if (wantFan && "F" !in check) {
-                        Log.i(TAG, "fan watchdog: start -> ${FanDaemon.start(this@KeeperService)}")
-                    }
-                    if (wantPerf && "P" !in check) {
-                        Log.i(TAG, "perf watchdog: start -> ${PerfDaemon.start(this@KeeperService)}")
-                    }
-                }
+            val upgraded = dirChanged && assembly.daemons.requested(this@KeeperService) && Priv.backend() != Priv.Backend.NONE
+            if (upgraded) Prefs.setLastNativeDir(this@KeeperService, nativeDir)
+            assembly.daemons.watch(this@KeeperService, upgraded, ::probeDaemons) { id, ok ->
+                Log.i(TAG, "watchdog: $id upgraded=$upgraded -> $ok")
             }
-            if (++watchTick % 2 == 0 && AutoLaunch.hasKeepAlive(this@KeeperService)) {
-                val interactive = getSystemService(PowerManager::class.java).isInteractive
-                AutoLaunch.watchdogTick(this@KeeperService, interactive)
-            }
-            if (Prefs.appVolumeEnabled(this@KeeperService) || Prefs.multiSound(this@KeeperService)) {
-                AppVolumeController.sync(this@KeeperService)
-            }
+            assembly.lifecycle.send(this@KeeperService, FeatureEvent.Tick(++watchTick) {
+                getSystemService(PowerManager::class.java).isInteractive
+            })
             handler.postDelayed(this, 30_000)
         }
     }
@@ -179,23 +144,18 @@ class KeeperService : Service() {
         override fun onReceive(c: Context, i: Intent) {
             val action = i.action ?: ""
             if (action == Intent.ACTION_SHUTDOWN) {
-                ProfileController.screen(false)
-                handler.post {
-                    FanDaemon.onShutdown(this@KeeperService)
-                    PerfDaemon.onShutdown(this@KeeperService)
-                }
+                assembly.lifecycle.send(this@KeeperService, FeatureEvent.Shutdown)
+                handler.post { assembly.daemons.shutdown(this@KeeperService) }
                 return
             }
             val off = action == Intent.ACTION_SCREEN_OFF
-            ProfileController.screen(!off)
-            if (!off) RamMode.wake(this@KeeperService)
+            assembly.lifecycle.send(this@KeeperService, FeatureEvent.Screen(!off))
             val keyguardLocked = isKeyguardLockedForAction(action)
             Rotation.apply(this@KeeperService, Prefs.rotation(this@KeeperService), keyguardLocked)
             handler.post { syncLock(action, keyguardLocked) }
-            if (Prefs.fanManaged(this@KeeperService)) handler.post { FanDaemon.setScreenOff(off) }
-            if (Prefs.perfAdaptive(this@KeeperService)) handler.post { PerfDaemon.setScreenOff(off) }
+            assembly.daemons.screen(this@KeeperService, off) { handler.post(it) }
             if (off) hint?.stop() else syncHint()
-            if (off) RecentsOverlay.dismiss()
+            if (off) assembly.recents.dismiss()
             PipFix.sync(this@KeeperService, handler, !off)
             // The assistants write their reset shortly after these broadcasts; deduplicate bursts.
             scheduleScreenEnforce()
@@ -262,8 +222,7 @@ class KeeperService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        ProfileController.sync(this, getSystemService(PowerManager::class.java).isInteractive)
-        if (RamMode.needed(this)) RamMode.sync(this)
+        assembly.lifecycle.send(this, FeatureEvent.Start(getSystemService(PowerManager::class.java).isInteractive))
         val keyguardLocked = isKeyguardLockedForAction("start")
         syncRotation(forceMouseSync = true)
         handler.post { enforce("start"); syncLock("start", keyguardLocked); AynActions.ensureBottomHomeIfQuickstep(this) }
@@ -289,12 +248,11 @@ class KeeperService : Service() {
                 handler.postDelayed({
                     enforce("boot")
                     AynActions.ensureBottomHomeIfQuickstep(this)
-                    AppVolumeController.sync(this)
+                    assembly.lifecycle.send(this, FeatureEvent.Retry)
                 }, delay)
             }
             val interactive = getSystemService(PowerManager::class.java).isInteractive
-            if (Prefs.fanManaged(this)) handler.post { FanDaemon.setScreenOff(!interactive) }
-            if (Prefs.perfAdaptive(this)) handler.post { PerfDaemon.setScreenOff(!interactive) }
+            assembly.daemons.screen(this, !interactive) { handler.post(it) }
             handler.removeCallbacks(daemonWatch)
             handler.post(daemonWatch)
         }
@@ -364,7 +322,7 @@ class KeeperService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        ProfileController.close()
+        assembly.lifecycle.send(this, FeatureEvent.Stop)
         dsp?.close()
         dsp = null
         PipFix.stop()
@@ -388,14 +346,7 @@ class KeeperService : Service() {
         private fun mouseSupportNeeded(ctx: Context) = Prefs.daemonOnBoot(ctx) || Daemon.manuallyStarted ||
             Prefs.lockSuspend(ctx) || Prefs.legacyDefaults(ctx)
 
-        private fun needed(ctx: Context) = Prefs.pinManaged(ctx) || Prefs.imeRebindFix(ctx) ||
-            Prefs.lockSuspend(ctx) || Daemon.manuallyStarted || Prefs.rotation(ctx) != RotationMode.AUTO ||
-            Prefs.rotationHint(ctx) || Prefs.rotationLockscreenLandscape(ctx) ||
-            Prefs.pipFixMode(ctx) != PipFixMode.OFF ||
-            Prefs.volumeLink(ctx) || Prefs.appVolumeEnabled(ctx) || Prefs.multiSound(ctx) ||
-            Prefs.daemonOnBoot(ctx) || ProfileStore.requested(ctx) ||
-            Prefs.fanManaged(ctx) || Prefs.perfAdaptive(ctx) || Prefs.launcherHome(ctx) ||
-            AutoLaunch.hasKeepAlive(ctx) || dev.popcat19.thorutil.audio.dsp.DspStore.requested(ctx) || RamMode.needed(ctx)
+        private fun needed(ctx: Context) = assembly.lifecycle.needed(ctx) || assembly.daemons.requested(ctx)
 
         fun sync(ctx: Context) {
             val i = Intent(ctx, KeeperService::class.java)

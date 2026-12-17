@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.ayn
 
+import dev.popcat19.thorutil.features.assembly
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,9 +14,7 @@ import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.brightness.BrightnessLink
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
-import dev.popcat19.thorutil.recents.RecentsOverlay
 import dev.popcat19.thorutil.recents.RecentsTasks
-import dev.popcat19.thorutil.trackpad.TrackpadSession
 
 // Shell-side actions. screen_focus_lock steers gamepad keys only (Odin Settings maps it
 // to persist.sys.input.dispaly for inputflinger). Touch never moves pad focus, but the
@@ -119,15 +118,15 @@ object AynActions {
     }
 
     private fun dismissRecentsForAction(ctx: Context) {
-        if (RecentsOverlay.isOpen()) {
-            RecentsOverlay.dismiss(releaseInput = false)
+        if (assembly.recents.isOpen()) {
+            assembly.recents.dismiss(releaseInput = false)
             releaseFocusLockOverride(ctx)
             Daemon.setSuspended(Daemon.SuspendReason.RECENTS, false)
         }
     }
 
     fun toggleScreenLock(ctx: Context) = synchronized(screenLockMutex) {
-        if (RecentsOverlay.isOpen()) RecentsOverlay.dismiss(releaseInput = false)
+        if (assembly.recents.isOpen()) assembly.recents.dismiss(releaseInput = false)
         releaseFocusLockOverrideLocked(ctx)
         if (lockedDisplay != null) {
             unlockLocked(ctx, notify = true)
@@ -151,7 +150,7 @@ object AynActions {
     }
 
     fun unlock(ctx: Context, notify: Boolean = false) = synchronized(screenLockMutex) {
-        if (RecentsOverlay.isOpen()) RecentsOverlay.dismiss(releaseInput = false)
+        if (assembly.recents.isOpen()) assembly.recents.dismiss(releaseInput = false)
         releaseFocusLockOverrideLocked(ctx)
         unlockLocked(ctx, notify)
     }
@@ -188,7 +187,7 @@ object AynActions {
             Feedback.show(ctx, FeedbackType.SCREEN_LOCK, "${titleName(display)} locked", false, display)
             return
         }
-        RecentsOverlay.toggle(ctx, display)
+        assembly.recents.toggle(ctx, display)
     }
 
     // Null display = lone Back, routed to the touched-or-focused screen.
@@ -199,7 +198,7 @@ object AynActions {
             return
         }
         val d = display ?: lockedDisplay?.let(::other) ?: targetDisplay(ctx)
-        if (dev.popcat19.thorutil.launcher.LauncherActivity.consumeBack(d)) {
+        if (assembly.home.consumeBack(d)) {
             Log.i(TAG, "back consumed by launcher ime on $d")
             return
         }
@@ -255,8 +254,8 @@ object AynActions {
             }
             AynAction.RECENTS_TOGGLE -> {
                 if (Prefs.recentsOverlay(ctx)) {
-                    val wasOpen = RecentsOverlay.isOpen()
-                    RecentsOverlay.toggle(ctx)
+                    val wasOpen = assembly.recents.isOpen()
+                    assembly.recents.toggle(ctx)
                     if (wasOpen && Feedback.hapticOn(ctx, FeedbackType.RECENTS)) {
                         Feedback.buzz(ctx, Feedback.hapticFor(ctx, false))
                     }
@@ -268,14 +267,14 @@ object AynActions {
                         if (!resume(TOP)) Priv.sh("input keyevent BACK")
                         Feedback.show(ctx, FeedbackType.RECENTS, "Recents hidden", true, TOP)
                     } else {
-                        if (TrackpadSession.routesToTop) Priv.sh("input -d $TOP keyevent APP_SWITCH")
+                        if (assembly.pointer.routesToTop) Priv.sh("input -d $TOP keyevent APP_SWITCH")
                         else Priv.sh("input keyevent APP_SWITCH")
                         Feedback.show(ctx, FeedbackType.RECENTS, "Recents", true, TOP)
                     }
                 }
             }
             AynAction.SCREEN_LOCK -> toggleScreenLock(ctx)
-            AynAction.ABSOLUTE_AIM -> TrackpadSession.toggleFromShortcut(ctx, absolute = true)
+            AynAction.ABSOLUTE_AIM -> assembly.pointer.toggleFromShortcut(ctx, absolute = true)
             AynAction.MOUSE -> {
                 dismissRecentsForAction(ctx)
                 Daemon.toggleMouseEmulation(ctx)
@@ -400,12 +399,12 @@ object AynActions {
 
     // Last touched screen if touched after the last focus action, else pad focus.
     fun targetDisplay(ctx: Context): Int {
-        if (TrackpadSession.routesToTop) return TOP
+        if (assembly.pointer.routesToTop) return TOP
         val p = Priv.sh("cat $TOUCH 2>/dev/null").out.trim().split(' ')
         val at = p.getOrNull(1)?.toLongOrNull() ?: 0L
         val d = p.getOrNull(0)?.toIntOrNull()
-        if (TrackpadSession.routesToTop) return TOP
-        if (d == BOTTOM && TrackpadSession.ignoresBottomTouch(at)) return TOP
+        if (assembly.pointer.routesToTop) return TOP
+        if (d == BOTTOM && assembly.pointer.ignoresBottomTouch(at)) return TOP
         if (d != null && at > focusAt) return if (d == BOTTOM) BOTTOM else TOP
         return padDisplay(ctx)
     }

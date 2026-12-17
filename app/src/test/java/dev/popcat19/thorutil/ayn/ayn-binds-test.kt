@@ -1,9 +1,11 @@
 package dev.popcat19.thorutil.ayn
 
+import dev.popcat19.thorutil.features.BackSession
+import dev.popcat19.thorutil.features.InputKey
+import dev.popcat19.thorutil.features.RecentsKeyPresses
 import android.view.KeyEvent
 import dev.popcat19.thorutil.Export
 import dev.popcat19.thorutil.Prefs
-import dev.popcat19.thorutil.recents.RecentsOverlay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -26,7 +28,7 @@ class AynBindsTest {
     @Test
     fun recentsFollowUpsKeepTheDeviceAndSessionOfTheInitialPress() {
         val presses = RecentsKeyPresses { _, _ -> }
-        val key = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_DPAD_DOWN, 108)
+        val key = InputKey(1, KeyEvent.KEYCODE_DPAD_DOWN, 108)
         val otherDevice = key.copy(deviceId = 2)
         val otherPhysicalKey = key.copy(scanCode = 0)
 
@@ -47,16 +49,16 @@ class AynBindsTest {
     @Test
     fun freshBackVolumeDownRevokesTheOrdinaryRecentsPressBeforeCapture() {
         val seq = 7L
-        val back = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_BACK, 158)
+        val back = InputKey(1, KeyEvent.KEYCODE_BACK, 158)
         val keys = listOf(
-            RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_DPAD_DOWN, 108),
-            RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_VOLUME_DOWN, 114),
+            InputKey(1, KeyEvent.KEYCODE_DPAD_DOWN, 108),
+            InputKey(1, KeyEvent.KEYCODE_VOLUME_DOWN, 114),
         )
         for (key in keys) {
-            val replaced = mutableListOf<Pair<RecentsKeyPresses.Key, Long>>()
+            val replaced = mutableListOf<Pair<InputKey, Long>>()
             val presses = RecentsKeyPresses { oldKey, oldSeq -> replaced.add(oldKey to oldSeq) }
             val backPress = PadBackPress()
-            assertTrue(backPress.start(back, RecentsOverlay.BackSession(seq, attached = false)))
+            assertTrue(backPress.start(back, BackSession(seq, attached = false)))
             assertFalse(backPress.expire(false) { it.isCurrent(shown = seq, pending = null) })
             presses.record(key, seq)
 
@@ -77,15 +79,15 @@ class AynBindsTest {
     @Test
     fun backVolumeCaptureSignalsRepeatCancellationForScrimOwnedPress() {
         val seq = 7L
-        val canceled = mutableListOf<Pair<RecentsKeyPresses.Key, Long>>()
-        val cancelRepeat: (RecentsKeyPresses.Key, Long) -> Unit = { key, session ->
+        val canceled = mutableListOf<Pair<InputKey, Long>>()
+        val cancelRepeat: (InputKey, Long) -> Unit = { key, session ->
             canceled.add(key to session)
         }
         val servicePresses = RecentsKeyPresses(cancelRepeat)
         val scrimPresses = RecentsKeyPresses(cancelRepeat)
         val keys = listOf(
-            RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_DPAD_DOWN, 108),
-            RecentsKeyPresses.Key(2, KeyEvent.KEYCODE_VOLUME_UP, 115),
+            InputKey(1, KeyEvent.KEYCODE_DPAD_DOWN, 108),
+            InputKey(2, KeyEvent.KEYCODE_VOLUME_UP, 115),
         )
         for (key in keys) {
             scrimPresses.record(key, seq)
@@ -104,11 +106,11 @@ class AynBindsTest {
     @Test
     fun padBackReleaseUsesThePhysicalPressAndInitialRecentsRoute() {
         val press = PadBackPress()
-        val first = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_BACK, 158)
+        val first = InputKey(1, KeyEvent.KEYCODE_BACK, 158)
         val second = first.copy(deviceId = 2)
-        val opening = RecentsOverlay.BackSession(7L, attached = false)
+        val opening = BackSession(7L, attached = false)
         assertTrue(press.start(first, opening))
-        assertFalse(press.start(second, RecentsOverlay.BackSession(8L, attached = true)))
+        assertFalse(press.start(second, BackSession(8L, attached = true)))
         assertEquals(first, press.key)
         assertEquals(opening, press.overlay)
         assertEquals(7L, press.pendingRequest)
@@ -121,13 +123,13 @@ class AynBindsTest {
         assertEquals(null, press.overlay)
         assertEquals(null, press.pendingRequest)
         press.clear()
-        assertTrue(press.start(first, RecentsOverlay.BackSession(8L, attached = true)))
+        assertTrue(press.start(first, BackSession(8L, attached = true)))
         assertEquals(null, press.pendingRequest)
     }
 
     @Test
     fun pendingBackRouteSurvivesAttachmentButNeverTransfersToItsReplacement() {
-        val pending = RecentsOverlay.BackSession(7L, attached = false)
+        val pending = BackSession(7L, attached = false)
         assertTrue(pending.isCurrent(shown = 0L, pending = 7L))
         assertTrue(pending.isCurrent(shown = 7L, pending = 8L))
         assertFalse(pending.isCurrent(shown = 8L, pending = 9L))
@@ -137,11 +139,11 @@ class AynBindsTest {
     @Test
     fun pendingBackConsumesVolumeAfterAttachmentThroughTheMatchingRelease() {
         val press = PadBackPress()
-        val back = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_BACK, 158)
-        val volume = RecentsKeyPresses.Key(2, KeyEvent.KEYCODE_VOLUME_DOWN, 114)
-        val request = RecentsOverlay.BackSession(7L, attached = false)
+        val back = InputKey(1, KeyEvent.KEYCODE_BACK, 158)
+        val volume = InputKey(2, KeyEvent.KEYCODE_VOLUME_DOWN, 114)
+        val request = BackSession(7L, attached = false)
         var backVolumeEnabled = true
-        fun volumeEvent(key: RecentsKeyPresses.Key, action: Int, freshDown: Boolean = false) =
+        fun volumeEvent(key: InputKey, action: Int, freshDown: Boolean = false) =
             press.consumeVolume(key, action, freshDown, allowChord = true) { backVolumeEnabled }
 
         assertTrue(press.start(back, request))
@@ -168,11 +170,11 @@ class AynBindsTest {
     @Test
     fun pendingBackDoesNotClaimHardwareVolumeWhileBackVolumeIsDisabled() {
         val press = PadBackPress()
-        val back = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_BACK, 158)
-        assertTrue(press.start(back, RecentsOverlay.BackSession(7L, attached = false)))
+        val back = InputKey(1, KeyEvent.KEYCODE_BACK, 158)
+        assertTrue(press.start(back, BackSession(7L, attached = false)))
         val volumeKeys = listOf(
-            RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_VOLUME_DOWN, 114),
-            RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_VOLUME_UP, 115),
+            InputKey(1, KeyEvent.KEYCODE_VOLUME_DOWN, 114),
+            InputKey(1, KeyEvent.KEYCODE_VOLUME_UP, 115),
         )
         for (key in volumeKeys) {
             assertFalse(press.consumeVolume(key, KeyEvent.ACTION_DOWN, freshDown = true, allowChord = true) { false })
@@ -186,9 +188,9 @@ class AynBindsTest {
     @Test
     fun pendingBackPreservesDpadNavigationUnlessBackVolumeIsEnabled() {
         val press = PadBackPress()
-        val back = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_BACK, 158)
-        val dpad = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_DPAD_UP, 103)
-        assertTrue(press.start(back, RecentsOverlay.BackSession(7L, attached = false)))
+        val back = InputKey(1, KeyEvent.KEYCODE_BACK, 158)
+        val dpad = InputKey(1, KeyEvent.KEYCODE_DPAD_UP, 103)
+        assertTrue(press.start(back, BackSession(7L, attached = false)))
         assertFalse(press.consumeVolume(dpad, KeyEvent.ACTION_DOWN, freshDown = true, allowChord = true) { false })
         assertFalse(press.consumeVolume(dpad, KeyEvent.ACTION_DOWN, freshDown = true, allowChord = false) { true })
         assertTrue(press.consumeVolume(dpad, KeyEvent.ACTION_DOWN, freshDown = true, allowChord = true) { true })
@@ -199,19 +201,19 @@ class AynBindsTest {
     @Test
     fun expiredPendingBackReleasesItsOwnerAndKeepsItsOriginalRequestForUp() {
         val press = PadBackPress()
-        val back = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_BACK, 158)
+        val back = InputKey(1, KeyEvent.KEYCODE_BACK, 158)
         val second = back.copy(deviceId = 2)
-        val volume = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_VOLUME_DOWN, 114)
+        val volume = InputKey(1, KeyEvent.KEYCODE_VOLUME_DOWN, 114)
         val otherVolume = volume.copy(keyCode = KeyEvent.KEYCODE_VOLUME_UP, scanCode = 115)
-        fun volumeEvent(key: RecentsKeyPresses.Key, action: Int, freshDown: Boolean = false) =
+        fun volumeEvent(key: InputKey, action: Int, freshDown: Boolean = false) =
             press.consumeVolume(key, action, freshDown, allowChord = true) { true }
 
-        assertTrue(press.start(back, RecentsOverlay.BackSession(7L, attached = false)))
+        assertTrue(press.start(back, BackSession(7L, attached = false)))
         assertTrue(volumeEvent(volume, KeyEvent.ACTION_DOWN, freshDown = true))
         assertTrue(press.expire(true) { it.isCurrent(shown = 7L, pending = null) })
         press.clear()
         assertFalse(volumeEvent(otherVolume, KeyEvent.ACTION_DOWN, freshDown = true))
-        assertTrue(press.start(second, RecentsOverlay.BackSession(7L, attached = true)))
+        assertTrue(press.start(second, BackSession(7L, attached = true)))
         assertEquals(7L, press.takeExpiredRequest(back))
         assertEquals(null, press.takeExpiredRequest(back))
         assertEquals(second, press.key)
@@ -221,8 +223,8 @@ class AynBindsTest {
     @Test
     fun freshDownSupersedesExpiredBackAndLostReleaseRecordsArePruned() {
         val press = PadBackPress()
-        val back = RecentsKeyPresses.Key(1, KeyEvent.KEYCODE_BACK, 158)
-        val request = RecentsOverlay.BackSession(7L, attached = false)
+        val back = InputKey(1, KeyEvent.KEYCODE_BACK, 158)
+        val request = BackSession(7L, attached = false)
         fun expirePendingBack() {
             assertTrue(press.start(back, request))
             assertTrue(press.expire(true) { it.isCurrent(shown = 7L, pending = null) })
@@ -230,7 +232,7 @@ class AynBindsTest {
         }
 
         expirePendingBack()
-        assertTrue(press.start(back, RecentsOverlay.BackSession(7L, attached = true)))
+        assertTrue(press.start(back, BackSession(7L, attached = true)))
         assertEquals(null, press.takeExpiredRequest(back))
         assertEquals(back, press.key)
         press.clear()

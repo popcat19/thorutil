@@ -1,0 +1,33 @@
+// Purpose: Compile opt-in source extensions with direct references that survive R8.
+// A source root is trusted application code, never a runtime installation path.
+final def roots = providers.gradleProperty('thorFeatures').orElse('').get().tokenize(File.pathSeparator)
+    .collect { rootProject.file(it).canonicalFile }
+final def manifests = roots.collect { new File(it, 'feature.txt') }
+roots.each { root ->
+    if (!new File(root, 'src').isDirectory()) throw new GradleException("Missing feature sources: $root/src")
+    android.sourceSets.main.java.srcDir(new File(root, 'src'))
+}
+final def out = layout.buildDirectory.dir('generated/feature_index')
+final def generate = tasks.register('generateFeatureIndex') {
+    inputs.files(manifests)
+    inputs.property('roots', roots.collect { it.path })
+    outputs.dir(out)
+    doLast {
+        def names = manifests.collect { file ->
+            def name = file.getText('UTF-8').trim()
+            if (!(name ==~ /[a-zA-Z_][a-zA-Z_0-9]*([.][a-zA-Z_][a-zA-Z_0-9]*)+/)) {
+                throw new GradleException("Expected one qualified feature property in $file")
+            }
+            name
+        }
+        if (names.toSet().size() != names.size()) throw new GradleException('Duplicate feature provider')
+        def file = out.get().file('external-features.kt').asFile
+        file.parentFile.mkdirs()
+        file.setText("""package dev.popcat19.thorutil.features
+
+internal val externalFeatures: List<ThorFeature> = listOf(${names.join(', ')})
+""", 'UTF-8')
+    }
+}
+android.sourceSets.main.java.srcDir(out)
+tasks.named('preBuild').configure { dependsOn(generate) }

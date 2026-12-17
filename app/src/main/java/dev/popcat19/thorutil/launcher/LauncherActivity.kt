@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil.launcher
 
-// Purpose: Renders Home panels, themed search and Home navigation.
+import dev.popcat19.thorutil.features.assembly
+// Purpose: Render Home panels and route overlay requests through the Recents port.
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
@@ -69,7 +70,6 @@ import dev.popcat19.thorutil.pmd.resolvePmdButtonArgb
 import dev.popcat19.thorutil.pmd.resolvePmdInputArgb
 import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.PromptRowBar
-import dev.popcat19.thorutil.recents.RecentsOverlay
 import dev.popcat19.thorutil.recents.RecentsSearch
 import dev.popcat19.thorutil.recents.RecentsTask
 import dev.popcat19.thorutil.recents.RecentsTasks
@@ -2329,7 +2329,7 @@ open class LauncherActivity : Activity() {
         val items = ArrayList<PmdMenuItem>()
         items.add(PmdMenuItem("Open ThorUtil Settings") { openThorUtilSettings() })
         items.add(PmdMenuItem("Refresh apps & tasks") { refreshAppsAndTasks() })
-        items.add(PmdMenuItem("Open Recents overlay") { RecentsOverlay.open(this) })
+        items.add(PmdMenuItem("Open Recents overlay") { assembly.recents.open(this) })
         if (!mediaOk) {
             items.add(PmdMenuItem("Enable media access") { LauncherMedia.openListenerSettings(this) })
         } else if (mediaCard.visibility == View.VISIBLE) {
@@ -2393,7 +2393,7 @@ open class LauncherActivity : Activity() {
                 if (!mediaOk) LauncherMedia.openListenerSettings(this)
                 else toggleGlobalMediaPlayPause()
             }
-            BentoCard.RUNNING -> RecentsOverlay.open(this)
+            BentoCard.RUNNING -> assembly.recents.open(this)
             else -> Unit
         }
     }

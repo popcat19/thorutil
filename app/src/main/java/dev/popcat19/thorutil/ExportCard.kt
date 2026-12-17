@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.features.assembly
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,8 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.audio.AppVolumeStore
 import dev.popcat19.thorutil.ayn.AynActions
-import dev.popcat19.thorutil.launcher.LauncherActivity
-import dev.popcat19.thorutil.launcher.LauncherSwitch
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
@@ -39,7 +38,6 @@ import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.PromptGlyph
-import dev.popcat19.thorutil.recents.RecentsOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -116,9 +114,9 @@ fun ExportCard(
                         }
                     }
                     if (Export.Section.AYN in selected && !Prefs.aynScreenLock(ctx)) AynActions.unlock(ctx, notify = false)
-                    if (Export.Section.RECENTS in selected && !Prefs.recentsOverlay(ctx)) RecentsOverlay.dismiss()
-                    if (Export.Section.LAUNCHER in selected) LauncherSwitch.sync(ctx)
-                    if (Export.Section.THEME in selected) LauncherActivity.refreshThemeIfLive()
+                    if (Export.Section.RECENTS in selected && !Prefs.recentsOverlay(ctx)) assembly.recents.dismiss()
+                    if (Export.Section.LAUNCHER in selected) assembly.home.sync(ctx)
+                    if (Export.Section.THEME in selected) assembly.home.refreshThemeIfLive()
                     n
                 }
             }

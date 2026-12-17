@@ -33,7 +33,7 @@ object FanDaemon {
     // Setting fan_speed = -1 skips that write while keeping Smart/Quiet/Sport untouched.
     private const val SPEED_NOOP = -1
 
-    private val proc = NativeDaemon(
+    internal val proc = NativeDaemon(
         libName = "libthorfan.so",
         statePath = STATE,
         logPath = LOG,

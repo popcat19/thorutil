@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
+import dev.popcat19.thorutil.features.FeatureEvent
+import dev.popcat19.thorutil.features.assembly
 
 // Daemon start is handled by ThorApp once Shizuku is up. This receiver covers:
 // 1. Boot with root but no Shizuku: start daemons via su.
@@ -15,33 +17,32 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         KeeperService.sync(context)
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            Changelog.notifyIfPending(context)
+            assembly.lifecycle.send(context, FeatureEvent.PackageReplaced)
             return
         }
-        val hasAuto = AutoLaunch.list(context).isNotEmpty()
+        val hasBoot = assembly.lifecycle.boot(context)
         if (intent.action == Intent.ACTION_BOOT_COMPLETED &&
-            (Prefs.daemonOnBoot(context) || Prefs.fanManaged(context) || Prefs.perfAdaptive(context) || hasAuto)
+            (assembly.daemons.requested(context) || hasBoot)
         ) {
             val pending = goAsync()
             Thread {
-                val shizuku = shizukuInstalled(context) && waitForShizuku()
-                val needMouse = Prefs.daemonOnBoot(context) && !Daemon.state().running
-                val needFan = Prefs.fanManaged(context) && !FanDaemon.state().running
-                val needPerf = Prefs.perfAdaptive(context) && !PerfDaemon.state().running
-                if (!shizuku && (needMouse || needFan || needPerf)) {
-                    if (Priv.rootReady()) {
-                        if (needMouse) Daemon.start(context)
-                        if (needFan) FanDaemon.start(context)
-                        if (needPerf) PerfDaemon.start(context)
-                    } else if (shizukuInstalled(context)) {
-                        Log.i(TAG, "no shizuku binder after boot, restarting process")
-                        android.os.Process.killProcess(android.os.Process.myPid())
+                try {
+                    val shizuku = shizukuInstalled(context) && waitForShizuku()
+                    if (!shizuku) {
+                        val missing = assembly.daemons.missing(context, boot = true)
+                        if (missing.isNotEmpty()) {
+                            if (Priv.rootReady()) {
+                                missing.forEach { it.start(context) }
+                            } else if (shizukuInstalled(context)) {
+                                Log.i(TAG, "no shizuku binder after boot, restarting process")
+                                android.os.Process.killProcess(android.os.Process.myPid())
+                            }
+                        }
                     }
+                    if (hasBoot && (shizuku || Priv.rootReady())) assembly.lifecycle.send(context, FeatureEvent.Boot)
+                } finally {
+                    pending.finish()
                 }
-                if (hasAuto && (shizuku || Priv.rootReady())) {
-                    AutoLaunch.runBootLaunch(context)
-                }
-                pending.finish()
             }.start()
         }
     }

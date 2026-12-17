@@ -2,6 +2,8 @@ package dev.popcat19.thorutil.pmd
 
 import kotlin.math.abs
 
+// Purpose: Define settings identities and traverse arbitrary card and pane sets.
+
 enum class SettingsNavLevel {
     CARDS,
     INSIDE,
@@ -20,61 +22,61 @@ enum class SettingsPaneWidth {
     NARROW,
 }
 
-enum class SettingsPane(val col: Int, val title: String, val widthTier: SettingsPaneWidth) {
-    SYSTEM(0, "System", SettingsPaneWidth.MEDIUM),
-    DISPLAY(1, "Display", SettingsPaneWidth.WIDE),
-    CONTROLS(2, "Controls", SettingsPaneWidth.WIDE),
-    THERMAL(3, "Thermal", SettingsPaneWidth.MEDIUM),
-    SHELL(4, "Shell", SettingsPaneWidth.NARROW),
-    TOOLS(5, "Tools", SettingsPaneWidth.NARROW),
+data class SettingsPane(val name: String, val col: Int, val title: String, val widthTier: SettingsPaneWidth) {
+    init { require(name.isNotBlank() && title.isNotBlank() && col >= 0) }
+
+    companion object {
+        val SYSTEM = SettingsPane("SYSTEM", 0, "System", SettingsPaneWidth.MEDIUM)
+        val DISPLAY = SettingsPane("DISPLAY", 1, "Display", SettingsPaneWidth.WIDE)
+        val CONTROLS = SettingsPane("CONTROLS", 2, "Controls", SettingsPaneWidth.WIDE)
+        val THERMAL = SettingsPane("THERMAL", 3, "Thermal", SettingsPaneWidth.MEDIUM)
+        val SHELL = SettingsPane("SHELL", 4, "Shell", SettingsPaneWidth.NARROW)
+        val TOOLS = SettingsPane("TOOLS", 5, "Tools", SettingsPaneWidth.NARROW)
+    }
 }
 
-enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: String) {
-    PRIVILEGE(SettingsPane.SYSTEM, 0, "Privilege"),
-    THEME(SettingsPane.SYSTEM, 1, "PMD Theme"),
-    CHANGELOG(SettingsPane.SYSTEM, 2, "Changelog"),
-    PROFILE(SettingsPane.SYSTEM, 3, "Setup profile"),
+data class SettingsCardId(
+    val name: String,
+    val pane: SettingsPane,
+    val row: Int,
+    val title: String,
+    val experimental: Boolean = false,
+) {
+    init { require(name.isNotBlank() && title.isNotBlank() && row >= 0) }
 
-    PIN(SettingsPane.DISPLAY, 0, "IME Pin"),
-    ROTATION(SettingsPane.DISPLAY, 1, "Rotation"),
-    PIP(SettingsPane.DISPLAY, 2, "Bottom PiP"),
-    DENSITY(SettingsPane.DISPLAY, 3, "Density"),
-    VOLUME(SettingsPane.DISPLAY, 4, "Volume"),
-    GESTURE_PILL(SettingsPane.DISPLAY, 5, "Gesture pill"),
-    DSP(SettingsPane.DISPLAY, 6, "DSP"),
-    AMOLED(SettingsPane.DISPLAY, 7, "AMOLED calibration"),
-
-    AYN(SettingsPane.CONTROLS, 0, "AYN Combos"),
-    MOUSE(SettingsPane.CONTROLS, 1, "Mouse & Trackpad"),
-    MOUSE_MAP(SettingsPane.CONTROLS, 2, "Mouse Map"),
-    STICK_RGB(SettingsPane.CONTROLS, 3, "Stick RGB"),
-
-    FAN(SettingsPane.THERMAL, 0, "Fan Curve"),
-    PERF(SettingsPane.THERMAL, 1, "Perf Profile"),
-
-    FEEDBACK(SettingsPane.SHELL, 0, "Feedback"),
-    EXPERIMENTAL(SettingsPane.SHELL, 1, "Experimental"),
-    RECENTS(SettingsPane.SHELL, 2, "Recents"),
-    LAUNCHER(SettingsPane.SHELL, 3, "Home Screen"),
-
-    AUTOLAUNCH(SettingsPane.TOOLS, 0, "Boot & BG"),
-    EXPORT(SettingsPane.TOOLS, 1, "Config"),
-    DIAG(SettingsPane.TOOLS, 2, "Diagnostics"),
-    RAM_MODE(SettingsPane.TOOLS, 3, "RAM Mode"),
+    companion object {
+        val PRIVILEGE = SettingsCardId("PRIVILEGE", SettingsPane.SYSTEM, 0, "Privilege")
+        val THEME = SettingsCardId("THEME", SettingsPane.SYSTEM, 1, "PMD Theme")
+        val CHANGELOG = SettingsCardId("CHANGELOG", SettingsPane.SYSTEM, 2, "Changelog")
+        val PROFILE = SettingsCardId("PROFILE", SettingsPane.SYSTEM, 3, "Setup profile")
+        val PIN = SettingsCardId("PIN", SettingsPane.DISPLAY, 0, "IME Pin")
+        val ROTATION = SettingsCardId("ROTATION", SettingsPane.DISPLAY, 1, "Rotation")
+        val PIP = SettingsCardId("PIP", SettingsPane.DISPLAY, 2, "Bottom PiP")
+        val DENSITY = SettingsCardId("DENSITY", SettingsPane.DISPLAY, 3, "Density")
+        val VOLUME = SettingsCardId("VOLUME", SettingsPane.DISPLAY, 4, "Volume")
+        val GESTURE_PILL = SettingsCardId("GESTURE_PILL", SettingsPane.DISPLAY, 5, "Gesture pill")
+        val DSP = SettingsCardId("DSP", SettingsPane.DISPLAY, 6, "DSP")
+        val AMOLED = SettingsCardId("AMOLED", SettingsPane.DISPLAY, 7, "AMOLED calibration")
+        val AYN = SettingsCardId("AYN", SettingsPane.CONTROLS, 0, "AYN Combos")
+        val MOUSE = SettingsCardId("MOUSE", SettingsPane.CONTROLS, 1, "Mouse & Trackpad")
+        val MOUSE_MAP = SettingsCardId("MOUSE_MAP", SettingsPane.CONTROLS, 2, "Mouse Map")
+        val STICK_RGB = SettingsCardId("STICK_RGB", SettingsPane.CONTROLS, 3, "Stick RGB")
+        val FAN = SettingsCardId("FAN", SettingsPane.THERMAL, 0, "Fan Curve")
+        val PERF = SettingsCardId("PERF", SettingsPane.THERMAL, 1, "Perf Profile")
+        val FEEDBACK = SettingsCardId("FEEDBACK", SettingsPane.SHELL, 0, "Feedback")
+        val EXPERIMENTAL = SettingsCardId("EXPERIMENTAL", SettingsPane.SHELL, 1, "Experimental")
+        val RECENTS = SettingsCardId("RECENTS", SettingsPane.SHELL, 2, "Recents", experimental = true)
+        val LAUNCHER = SettingsCardId("LAUNCHER", SettingsPane.SHELL, 3, "Home Screen", experimental = true)
+        val AUTOLAUNCH = SettingsCardId("AUTOLAUNCH", SettingsPane.TOOLS, 0, "Boot & BG")
+        val EXPORT = SettingsCardId("EXPORT", SettingsPane.TOOLS, 1, "Config")
+        val DIAG = SettingsCardId("DIAG", SettingsPane.TOOLS, 2, "Diagnostics")
+        val RAM_MODE = SettingsCardId("RAM_MODE", SettingsPane.TOOLS, 3, "RAM Mode")
+    }
 }
 
 // Pure stratified parent-card traversal for the horizontal Niri bento settings strip.
 // Fresh directional taps wrap cleanly; held key/stick repeat passes wrap=false so it stops at edges.
 object SettingsNav {
-    fun visibleCards(experimentalShell: Boolean): Set<SettingsCardId> =
-        if (experimentalShell) {
-            SettingsCardId.entries.toCollection(LinkedHashSet())
-        } else {
-            SettingsCardId.entries.filterTo(LinkedHashSet()) {
-                it != SettingsCardId.RECENTS && it != SettingsCardId.LAUNCHER
-            }
-        }
-
     fun resolvePaneWidth(pane: SettingsPane, maxWidthDp: Float): Float = when {
         maxWidthDp < 600f -> (maxWidthDp - 16f).coerceAtLeast(280f)
         maxWidthDp < 960f -> when (pane.widthTier) {
@@ -89,15 +91,15 @@ object SettingsNav {
     }
 
     fun cardsInPane(pane: SettingsPane, available: Set<SettingsCardId>): List<SettingsCardId> =
-        SettingsCardId.entries
-            .filter { it.pane == pane && it in available }
+        available
+            .filter { it.pane == pane }
             .sortedBy { it.row }
 
     fun availablePanes(available: Set<SettingsCardId>): List<SettingsPane> =
-        SettingsPane.entries.filter { p -> available.any { it.pane == p } }
+        available.map { it.pane }.distinct().sortedBy { it.col }
 
     fun initialCard(available: Set<SettingsCardId>): SettingsCardId =
-        SettingsCardId.entries.firstOrNull { it in available } ?: SettingsCardId.PRIVILEGE
+        available.minWith(compareBy({ it.pane.col }, { it.row }))
 
     fun stepCard(
         current: SettingsCardId,

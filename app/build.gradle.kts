@@ -171,3 +171,5 @@ kotlin.sourceSets.getByName("main").kotlin.srcDir(generateMouseBindings)
 tasks.named("preBuild") { dependsOn(buildDaemon, buildFan, buildPerf, buildGamma, generateMouseBindings) }
 
 apply(from = rootProject.file("gradle/pmd-controls.gradle"))
+kotlin.sourceSets.getByName("main").kotlin.srcDir("src/features")
+apply(from = rootProject.file("gradle/features.gradle"))

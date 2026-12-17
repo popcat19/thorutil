@@ -13,7 +13,7 @@ object Daemon {
     private const val ROTATION = "/data/local/tmp/thorutil-rotation"
     private const val TOUCH = "/data/local/tmp/thorutil-touch"
 
-    private val proc = NativeDaemon(
+    internal val proc = NativeDaemon(
         libName = "libthormouse.so",
         statePath = STATE,
         logPath = LOG,
