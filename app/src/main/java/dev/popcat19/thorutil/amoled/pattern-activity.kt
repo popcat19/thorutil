@@ -37,7 +37,6 @@ class PatternActivity : ComponentActivity() {
         super.onCreate(state)
         PatternState.task = WeakReference(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.insetsController?.hide(WindowInsets.Type.systemBars())
         setContent {
             val settings = PatternState.settings
             LaunchedEffect(settings.brightness) {
@@ -53,6 +52,11 @@ class PatternActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.insetsController?.hide(WindowInsets.Type.systemBars())
     }
 
     override fun onStart() {

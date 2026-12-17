@@ -70,13 +70,17 @@ class CalibrationActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.insetsController?.hide(WindowInsets.Type.systemBars())
         setContent {
             BackHandler { finishAndRemoveTask() }
             PmdTheme(remember { PmdColor.resolve(this) }) {
                 Surface(Modifier.fillMaxSize()) { Controls() }
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.insetsController?.hide(WindowInsets.Type.systemBars())
     }
 
     override fun onStart() {
