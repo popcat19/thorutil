@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gamepad to OS mouse bridge for AYN Thor.
+// Purpose: Bridge the gamepad and native pointer on AYN Thor.
 // Reads the virtual Xbox pad from com.odin.mapping. While active it grabs the pad,
 // drives a uinput mouse, and re-emits unconsumed input on a passthrough clone.
 
@@ -506,13 +506,17 @@ static int arrow_key(int index) {
     return keys[index];
 }
 
-static void route_arrow(struct bridge *b, int index, unsigned int source, int pressed) {
+static int arrow_changed(struct bridge *b, int index, unsigned int source, int pressed) {
     unsigned int before = b->arrow_sources[index];
     if (pressed) b->arrow_sources[index] |= source;
     else b->arrow_sources[index] &= ~source;
     unsigned int after = b->arrow_sources[index];
-    if (b->keyboard >= 0 && ((before == 0) != (after == 0))) {
-        emit(b->keyboard, EV_KEY, arrow_key(index), after != 0);
+    return (before == 0) != (after == 0);
+}
+
+static void route_arrow(struct bridge *b, int index, unsigned int source, int pressed) {
+    if (arrow_changed(b, index, source, pressed) && b->keyboard >= 0) {
+        emit(b->keyboard, EV_KEY, arrow_key(index), pressed);
         emit(b->keyboard, EV_SYN, SYN_REPORT, 0);
     }
 }
@@ -733,19 +737,43 @@ static void tick(struct bridge *b, double dt) {
     emit(b->mouse, EV_SYN, SYN_REPORT, 0);
 }
 
+// The Thor reports the D-pad as joystick axes. Android's accessibility filter
+// needs the corresponding gamepad buttons to route them to the HID keyboard.
+static int trackpad_dpad(struct bridge *b, int type, int code, int value) {
+    if (!dpad_arrows) return 0;
+    if (type == EV_KEY) {
+        int index = dpad_index(code);
+        if (index < 0) return 0;
+        if (arrow_changed(b, index, 1u, value != 0)) emit(b->pass, EV_KEY, code, value != 0);
+        return 1;
+    }
+    if (type != EV_ABS || (code != ABS_HAT0X && code != ABS_HAT0Y)) return 0;
+    int axis = code - ABS_HAT0X;
+    int old = b->arrow_hat[axis];
+    if (old == value) return 1;
+    int negative = axis ? 0 : 3, positive = axis ? 2 : 1;
+    int from = old < 0 ? negative : positive, to = value < 0 ? negative : positive;
+    if (old && arrow_changed(b, from, 2u, 0)) emit(b->pass, EV_KEY, dpad_btns[from], 0);
+    if (value && arrow_changed(b, to, 2u, 1)) emit(b->pass, EV_KEY, dpad_btns[to], 1);
+    b->arrow_hat[axis] = value;
+    return 1;
+}
+
 static void sync_trackpad_pad(struct bridge *b) {
     unsigned long keys[NBITS(KEY_CNT)] = {0}, down[NBITS(KEY_CNT)] = {0};
     if (ioctl(b->pad, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 &&
         ioctl(b->pad, EVIOCGKEY(sizeof(down)), down) >= 0) {
         for (int key = 0; key < KEY_CNT; key++) {
-            if (TEST_BIT(key, keys)) emit(b->pass, EV_KEY, key, TEST_BIT(key, down));
+            if (!TEST_BIT(key, keys)) continue;
+            int pressed = TEST_BIT(key, down);
+            if (!trackpad_dpad(b, EV_KEY, key, pressed)) emit(b->pass, EV_KEY, key, pressed);
         }
     }
     for (int code = 0; code < ABS_CNT; code++) {
         struct input_absinfo axis;
         if (ioctl(b->pad, EVIOCGABS(code), &axis) < 0) continue;
         if (consumed_abs(code)) b->ax[code] = axis.value;
-        else emit(b->pass, EV_ABS, code, axis.value);
+        else if (!trackpad_dpad(b, EV_ABS, code, axis.value)) emit(b->pass, EV_ABS, code, axis.value);
     }
     emit(b->pass, EV_SYN, SYN_REPORT, 0);
 }
@@ -797,7 +825,8 @@ static int trackpad_sticks(int rotation) {
                             sync_trackpad_pad(&b);
                         }
                     } else if (ev->type == EV_ABS && consumed_abs(ev->code)) b.ax[ev->code] = ev->value;
-                    else emit(b.pass, ev->type, ev->code, ev->value);
+                    else if (!trackpad_dpad(&b, ev->type, ev->code, ev->value))
+                        emit(b.pass, ev->type, ev->code, ev->value);
                 }
             }
             lost = n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR);
@@ -806,6 +835,8 @@ static int trackpad_sticks(int rotation) {
             close(b.pad);
             b.pad = -1;
             destroy(&b.pass);
+            memset(b.arrow_sources, 0, sizeof(b.arrow_sources));
+            memset(b.arrow_hat, 0, sizeof(b.arrow_hat));
             memset(b.ax, 0, sizeof(b.ax));
         }
         long now = now_ms();
@@ -1043,7 +1074,7 @@ static void usage(const char *argv0) {
             "  -a  start in mouse mode\n"
             "  -b  pass A/B/X/Y to apps in mouse mode\n"
             "  -r  rotate D-pad to match display orientation in mouse mode\n"
-            "  -q  send D-pad as keyboard arrows in mouse mode\n"
+            "  -q  send D-pad arrows in mouse mode or normalize HAT to D-pad buttons with -J\n"
             "  -t  ignore touch focus and start mouse mode on top screen\n"
             "  -i  hide cursor after N idle seconds in mouse mode (0 = off)\n"
             "  -k  send one AYN key tap and exit\n"

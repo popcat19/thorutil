@@ -254,9 +254,10 @@ internal object TrackpadSession {
                 val proc = checkNotNull(process)
                 val stickRotation = top.rotation
                 if (fullControls) {
+                    val dpad = if (hid) " -q" else ""
                     val readySticks = withContext(Dispatchers.IO) {
                         val helper = ProcessBuilder(
-                            "su", "-c", "exec '${Daemon.binary(ctx)}' -J $stickRotation " +
+                            "su", "-c", "exec '${Daemon.binary(ctx)}' -J $stickRotation$dpad " +
                                 "-d ${Prefs.deadzone(ctx)} -p ${Prefs.pointerSpeed(ctx)} -s ${Prefs.scrollSpeed(ctx)}",
                         ).redirectErrorStream(true).start()
                         stickProcess = helper

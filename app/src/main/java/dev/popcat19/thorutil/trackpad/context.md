@@ -13,6 +13,7 @@
 - `trackpad-gesture.kt` Purpose: Track relative movement and two-finger scrolling independently of tap tolerance.
 - `trackpad-mirror.kt` Purpose: Run the consent flow and capture the top display for Absolute aim.
 - `trackpad-session.kt` Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
+  - HID sessions request D-pad buttons from the stick helper for upper-screen arrows.
   - Natural scroll reverses vertical touch input before it joins the right-stick scroll path.
   - Each pad reports its first contact and final release independently to the flat cursor.
 - `trackpad-surface.kt` Purpose: Attach the lower touch surface and reserve keyboard focus for the HID deck.
