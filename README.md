@@ -55,6 +55,8 @@ In **Controls → Trackpad**, enable **HID keyboard** and start Trackpad. Both s
 
 With ThorUtil accessibility enabled, **Start trackpad** uses a flat cursor on both trackpads. Touching either pad shows the cursor immediately. Its idle timeout starts after the last finger and mouse button lift. Trackpad sensitivity sets the movement scale. Mouse Emu controls the idle timeout, face button passthrough and stick tuning. **Start standard pointer** uses Android’s system pointer.
 
+A short, slow swipe can leave the pointer still for about 0.4 seconds on the upper pad or 0.32 seconds on the lower pad. Sensitivity scales movement once the panel reports it. See [first-motion measurements and firmware findings](docs/trackpad-first-motion.md).
+
 The session creates a local Android virtual keyboard routed to the upper display. Text commits support US printable ASCII, Tab, Enter and Backspace. Commits containing unsupported characters are skipped in full. Browser handling of shortcuts and mouse gestures varies. HID keyboard and Top trackpad default to off and leave Absolute aim unchanged.
 
 ### HID softkeys
