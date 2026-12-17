@@ -61,11 +61,11 @@ internal class FlatTrackpadCursor(
         if (holds.idleAllowed) view.postDelayed(hide, idleMs)
     }
 
-    fun processCommand(apk: String, keyboardBinary: String? = null): String {
+    fun processCommand(apk: String, keyboardBinary: String?, keepImeFocus: Boolean): String {
         val helper = if (keyboardBinary == null) FlatMouseProcess::class.java.name
             else "${KeyboardRoute::class.java.name} '$keyboardBinary'"
         return "env CLASSPATH='${apk.replace("'", "'\\''")}' /system/bin/app_process /system/bin " +
-            "$helper ${position.width} ${position.height}"
+            "$helper ${position.width} ${position.height}" + if (keyboardBinary != null && !keepImeFocus) " aim" else ""
     }
 
     fun show() {

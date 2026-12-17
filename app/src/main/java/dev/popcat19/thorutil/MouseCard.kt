@@ -145,7 +145,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         }
         SwitchRow(
             title = "Convert D-pad to keyboard arrows",
-            subtitle = "Send controller D-pad presses to the active app as HID arrow keys while Mouse Emu is on.",
+            subtitle = "Send HID arrows in Mouse Emu and all Absolute aim modes. Restart Absolute aim after changing this setting.",
             checked = Prefs.mouseDpadArrows(ctx),
         ) {
             Prefs.setMouseDpadArrows(ctx, it)

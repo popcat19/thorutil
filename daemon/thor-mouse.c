@@ -759,26 +759,29 @@ static int trackpad_dpad(struct bridge *b, int type, int code, int value) {
     return 1;
 }
 
-static void sync_trackpad_pad(struct bridge *b) {
+static void trackpad_event(struct bridge *b, int sticks, int type, int code, int value) {
+    if (sticks && type == EV_ABS && consumed_abs(code)) b->ax[code] = value;
+    else if (!trackpad_dpad(b, type, code, value)) emit(b->pass, type, code, value);
+}
+
+static void sync_trackpad_pad(struct bridge *b, int sticks) {
     unsigned long keys[NBITS(KEY_CNT)] = {0}, down[NBITS(KEY_CNT)] = {0};
     if (ioctl(b->pad, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 &&
         ioctl(b->pad, EVIOCGKEY(sizeof(down)), down) >= 0) {
         for (int key = 0; key < KEY_CNT; key++) {
             if (!TEST_BIT(key, keys)) continue;
-            int pressed = TEST_BIT(key, down);
-            if (!trackpad_dpad(b, EV_KEY, key, pressed)) emit(b->pass, EV_KEY, key, pressed);
+            trackpad_event(b, sticks, EV_KEY, key, TEST_BIT(key, down));
         }
     }
     for (int code = 0; code < ABS_CNT; code++) {
         struct input_absinfo axis;
         if (ioctl(b->pad, EVIOCGABS(code), &axis) < 0) continue;
-        if (consumed_abs(code)) b->ax[code] = axis.value;
-        else if (!trackpad_dpad(b, EV_ABS, code, axis.value)) emit(b->pass, EV_ABS, code, axis.value);
+        trackpad_event(b, sticks, EV_ABS, code, axis.value);
     }
     emit(b->pass, EV_SYN, SYN_REPORT, 0);
 }
 
-static int trackpad_sticks(int rotation) {
+static int trackpad_controller(int rotation, int sticks) {
     struct bridge b = {.pad = -1, .pass = -1, .rotation = {rotation, rotation}};
     int ready = 0, dropped = 0;
     long last_tick = now_ms();
@@ -792,7 +795,7 @@ static int trackpad_sticks(int rotation) {
                     close(b.pad);
                     b.pad = -1;
                 } else {
-                    sync_trackpad_pad(&b);
+                    sync_trackpad_pad(&b, sticks);
                     dropped = 0;
                 }
             }
@@ -822,11 +825,9 @@ static int trackpad_sticks(int rotation) {
                     } else if (dropped) {
                         if (ev->type == EV_SYN && ev->code == SYN_REPORT) {
                             dropped = 0;
-                            sync_trackpad_pad(&b);
+                            sync_trackpad_pad(&b, sticks);
                         }
-                    } else if (ev->type == EV_ABS && consumed_abs(ev->code)) b.ax[ev->code] = ev->value;
-                    else if (!trackpad_dpad(&b, ev->type, ev->code, ev->value))
-                        emit(b.pass, ev->type, ev->code, ev->value);
+                    } else trackpad_event(&b, sticks, ev->type, ev->code, ev->value);
                 }
             }
             lost = n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR);
@@ -839,6 +840,7 @@ static int trackpad_sticks(int rotation) {
             memset(b.arrow_hat, 0, sizeof(b.arrow_hat));
             memset(b.ax, 0, sizeof(b.ax));
         }
+        if (!sticks) continue;
         long now = now_ms();
         long elapsed = now - last_tick;
         last_tick = now;
@@ -1070,7 +1072,7 @@ static int read_focus_lock(void) {
 static void usage(const char *argv0) {
     fprintf(stderr,
             "usage: %s [-a] [-b] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer px/s] [-s scroll detents/s] [-f state file]\n"
-            "       %s -k | -P | -K | -H | -T | -G | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
+            "       %s -k | -P | -K | -H | -T | -G | -D | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
             "  -a  start in mouse mode\n"
             "  -b  pass A/B/X/Y to apps in mouse mode\n"
             "  -r  rotate D-pad to match display orientation in mouse mode\n"
@@ -1083,6 +1085,7 @@ static void usage(const char *argv0) {
             "  -H  read desktop keyboard commands for the flat cursor until stdin closes\n"
             "  -T  block the physical top touchscreen until stdin closes\n"
             "  -G  route physical top touch contacts to Trackpad until stdin closes\n"
+            "  -D  normalize D-pad axes to buttons and pass both sticks through\n"
             "  -J  send controller stick movement to Trackpad and forward other controller input\n"
             "  L3 in mouse mode moves the pointer between top and bottom screens\n"
             "  SIGUSR1 toggles mouse mode; double-press Select also toggles\n"
@@ -1092,7 +1095,7 @@ static void usage(const char *argv0) {
 
 int main(int argc, char **argv) {
     int start_active = 0, stick_rotation = -1, opt;
-    while ((opt = getopt(argc, argv, "abrqti:d:p:s:f:hkPKHTGJ:")) != -1) {
+    while ((opt = getopt(argc, argv, "abrqti:d:p:s:f:hkPKHTGDJ:")) != -1) {
         switch (opt) {
         case 'k': return ayn_tap();
         case 'P': return trackpad_stream(0, 0);
@@ -1100,6 +1103,9 @@ int main(int argc, char **argv) {
         case 'H': return trackpad_stream(1, 1);
         case 'T': return block_top_touch(0);
         case 'G': return block_top_touch(1);
+        case 'D':
+            dpad_arrows = 1;
+            return trackpad_controller(0, 0);
         case 'J':
             if (strlen(optarg) != 1 || *optarg < '0' || *optarg > '3') { usage(argv[0]); return 2; }
             stick_rotation = *optarg - '0';
@@ -1124,7 +1130,7 @@ int main(int argc, char **argv) {
             usage(argv[0]);
             return 2;
         }
-        return trackpad_sticks(stick_rotation);
+        return trackpad_controller(stick_rotation, 1);
     }
 
     umask(0);

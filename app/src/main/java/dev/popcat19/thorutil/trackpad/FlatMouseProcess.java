@@ -38,8 +38,8 @@ public final class FlatMouseProcess {
     private int modifiers;
     private long mouseDownTime;
 
-    private FlatMouseProcess(boolean hid) throws Exception {
-        mouseFlags = hid ? NO_FOCUS_CHANGE : 0;
+    private FlatMouseProcess(boolean keepImeFocus) throws Exception {
+        mouseFlags = keepImeFocus ? NO_FOCUS_CHANGE : 0;
         Class<?> inputManager = Class.forName("android.hardware.input.InputManager");
         manager = inputManager.getMethod("getInstance").invoke(null);
         inject = inputManager.getMethod("injectInputEvent", InputEvent.class, int.class);
@@ -51,11 +51,11 @@ public final class FlatMouseProcess {
     }
 
     public static void main(String[] args) throws Exception {
-        run(Integer.parseInt(args[0]), Integer.parseInt(args[1]), null);
+        run(Integer.parseInt(args[0]), Integer.parseInt(args[1]), null, false);
     }
 
-    static void run(int width, int height, BufferedWriter keys) throws Exception {
-        FlatMouseProcess mouse = new FlatMouseProcess(keys != null);
+    static void run(int width, int height, BufferedWriter keys, boolean keepImeFocus) throws Exception {
+        FlatMouseProcess mouse = new FlatMouseProcess(keepImeFocus);
         try (BufferedReader commands = new BufferedReader(new InputStreamReader(System.in))) {
             System.out.println("ready");
             for (String line; (line = commands.readLine()) != null; ) {

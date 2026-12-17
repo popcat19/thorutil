@@ -8,7 +8,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.lang.reflect.Method;
 
-// Purpose: Bind the session keyboard to the upper display while the IME owns lower focus.
+// Purpose: Bind the session keyboard to the upper display for HID and Absolute aim.
 public final class KeyboardRoute {
     private static final String PORT = "thorutil/trackpad-kbd";
 
@@ -25,7 +25,7 @@ public final class KeyboardRoute {
         Method remove = inputs.getMethod("removeUniqueIdAssociation", String.class);
         inputs.getMethod("addUniqueIdAssociation", String.class, String.class).invoke(manager, PORT, id);
         try {
-            if (args.length == 3) {
+            if (args.length == 3 || args.length == 4) {
                 runFlat(args);
             } else {
                 Process child = new ProcessBuilder(args[0], "-K").inheritIO().start();
@@ -41,7 +41,7 @@ public final class KeyboardRoute {
         try (BufferedReader status = new BufferedReader(new InputStreamReader(child.getInputStream()));
              BufferedWriter keys = new BufferedWriter(new OutputStreamWriter(child.getOutputStream()))) {
             if (!"ready".equals(status.readLine())) throw new IllegalStateException("Keyboard unavailable");
-            FlatMouseProcess.run(Integer.parseInt(args[1]), Integer.parseInt(args[2]), keys);
+            FlatMouseProcess.run(Integer.parseInt(args[1]), Integer.parseInt(args[2]), keys, args.length == 3);
         } finally {
             child.waitFor();
         }

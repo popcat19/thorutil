@@ -11,6 +11,21 @@ class HidKeysTest {
     private val events = mutableListOf<String>()
     private val keys = HidKeys { events += it }
 
+    @Test fun aimArrowsCaptureOnlyTheDpadWithoutMouseSticks() {
+        assertEquals("-D", trackpadControllerArgs(false, true, true, 1, false))
+        assertEquals(null, trackpadControllerArgs(false, true, true, 1, true))
+        assertEquals(null, trackpadControllerArgs(false, false, false, 1, false))
+        assertEquals(null, trackpadControllerArgs(false, true, false, 1, false))
+    }
+
+    @Test fun fullControlsOnlyNormalizeHatsForKeyboardSessions() {
+        for (rotation in 0..3) {
+            assertEquals("-J $rotation -q", trackpadControllerArgs(true, true, true, rotation, false))
+            assertEquals("-J $rotation -q", trackpadControllerArgs(true, true, false, rotation, false))
+            assertEquals("-J $rotation", trackpadControllerArgs(true, false, false, rotation, false))
+        }
+    }
+
     @Test fun dpadRoutesOnlyDirectionsAndIgnoresRepeatedEdges() {
         for ((code, key) in listOf(KeyEvent.KEYCODE_DPAD_UP to 103, KeyEvent.KEYCODE_DPAD_DOWN to 108,
             KeyEvent.KEYCODE_DPAD_LEFT to 105, KeyEvent.KEYCODE_DPAD_RIGHT to 106)) {

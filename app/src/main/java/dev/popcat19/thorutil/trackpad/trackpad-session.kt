@@ -40,6 +40,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 // Purpose: Own Trackpad input, overlay, mirror, and pointer helper lifecycles.
+internal fun trackpadControllerArgs(fullControls: Boolean, keyboard: Boolean, aimArrows: Boolean,
+    rotation: Int, sharedMouseActive: Boolean): String? = when {
+    fullControls -> if (keyboard) "-J $rotation -q" else "-J $rotation"
+    aimArrows && !sharedMouseActive -> "-D"
+    else -> null
+}
+
 internal object TrackpadSession {
     private const val TAG = "ThorUtil/Trackpad"
     private val LIVE_AIM_PREFS = setOf(
@@ -188,6 +195,8 @@ internal object TrackpadSession {
             return
         }
         val hid = !absolute && Prefs.trackpadHid(ctx)
+        val aimArrows = absolute && Prefs.mouseDpadArrows(ctx)
+        val keyboard = hid || aimArrows
         val topPad = !absolute && Prefs.trackpadTopPad(ctx)
         if (flat && Feedback.a11y == null) {
             failStartup("Enable ThorUtil accessibility to use the flat cursor.")
@@ -235,7 +244,8 @@ internal object TrackpadSession {
                 val idleMs = if (!absolute && Prefs.mouseIdleHide(ctx)) Prefs.mouseIdleHideSec(ctx) * 1000L else 0L
                 val flatCursor = if (flat) FlatTrackpadCursor(top, cursorPosition, idleMs).also { cursor = it } else null
                 val command = when {
-                    flatCursor != null -> flatCursor.processCommand(ctx.applicationInfo.sourceDir, if (hid) Daemon.binary(ctx) else null)
+                    flatCursor != null -> flatCursor.processCommand(ctx.applicationInfo.sourceDir,
+                        if (keyboard) Daemon.binary(ctx) else null, keepImeFocus = hid)
                     hid -> "env CLASSPATH='${ctx.applicationInfo.sourceDir}' /system/bin/app_process /system/bin " +
                         "${KeyboardRoute::class.java.name} '${Daemon.binary(ctx)}'"
                     else -> "'${Daemon.binary(ctx)}' -P"
@@ -253,18 +263,19 @@ internal object TrackpadSession {
                 }
                 val proc = checkNotNull(process)
                 val stickRotation = top.rotation
-                if (fullControls) {
-                    val dpad = if (hid) " -q" else ""
+                val controller = trackpadControllerArgs(fullControls, keyboard, aimArrows, stickRotation,
+                    sharedMouse && Daemon.state().active)
+                if (controller != null) {
                     val readySticks = withContext(Dispatchers.IO) {
                         val helper = ProcessBuilder(
-                            "su", "-c", "exec '${Daemon.binary(ctx)}' -J $stickRotation$dpad " +
+                            "su", "-c", "exec '${Daemon.binary(ctx)}' $controller " +
                                 "-d ${Prefs.deadzone(ctx)} -p ${Prefs.pointerSpeed(ctx)} -s ${Prefs.scrollSpeed(ctx)}",
                         ).redirectErrorStream(true).start()
                         stickProcess = helper
                         withTimeoutOrNull(4000L) { awaitReady(helper, helper.inputStream) } == true
                     }
                     if (!readySticks) {
-                        failStartup("Could not acquire the controller for full Mouse Emu controls.")
+                        failStartup("Could not acquire the controller for Trackpad.")
                         return@launch
                     }
                 }
@@ -340,7 +351,7 @@ internal object TrackpadSession {
                         if (commands.trySend("key-$action $keyCode").isFailure) stop()
                     }
                 }
-                val heldDpadHelper = mutableMapOf<Int, Boolean>()
+                val keys = if (keyboard) HidKeys { if (commands.trySend(it).isFailure) stop() } else null
                 var aimView: AbsoluteAimView? = null
                 fun relative(wc: Context, source: Int) = TrackpadTouchView(
                     wc, move = ::sendMove, click = ::sendClick,
@@ -367,7 +378,7 @@ internal object TrackpadSession {
                     } else {
                         val pad = relative(wc, AimKeyHolds.TAP)
                         if (!hid) pad else HidDeck(wc, palette, pad,
-                            keys = HidKeys { if (commands.trySend(it).isFailure) stop() }.also { hidKeys = it },
+                            keys = checkNotNull(keys),
                             mouse = { right, down -> mouseHolds.update(right, AimKeyHolds.TOOLBAR, down) },
                             exit = ::stop,
                         )
@@ -404,6 +415,7 @@ internal object TrackpadSession {
                 }
                 flatCursor?.show()
                 if (fromShortcut) RecentsOverlay.dismissOnDisplay(AynActions.BOTTOM)
+                hidKeys = keys
                 gamepadInput = input@{ code, pressed ->
                     if (absolute && code == KeyEvent.KEYCODE_BUTTON_SELECT) {
                         if (pressed) stop()
@@ -421,23 +433,6 @@ internal object TrackpadSession {
                                     Feedback.message(ctx, "Top touch enabled", AynActions.BOTTOM)
                                 }
                             }
-                        }
-                        return@input true
-                    }
-                    val dpadKey = when (code) {
-                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> code
-                        else -> null
-                    }
-                    if (absolute && Prefs.mouseDpadArrows(ctx) && dpadKey != null) {
-                        if (pressed) {
-                            if (heldDpadHelper.containsKey(code)) return@input true
-                            val useHelper = !Daemon.state().active
-                            heldDpadHelper[code] = useHelper
-                            if (useHelper && commands.trySend("key-down $code").isFailure) stop()
-                        } else {
-                            val useHelper = heldDpadHelper.remove(code) ?: return@input true
-                            if (useHelper && commands.trySend("key-up $code").isFailure) stop()
                         }
                         return@input true
                     }
@@ -525,12 +520,12 @@ internal object TrackpadSession {
                 starting = false
                 monitor = launch {
                     while (proc.isAlive && (flatCursor == null || flatCursor.current()) &&
-                        (!fullControls || Feedback.a11y != null) &&
+                        (!(fullControls || aimArrows) || Feedback.a11y != null) &&
                         (!(fullControls || hid || topPad) || top.isValid && top.state == Display.STATE_ON && top.rotation == stickRotation)
                     ) delay(250L)
                     error = when {
                         !proc.isAlive -> "Trackpad disconnected."
-                        fullControls && Feedback.a11y == null -> "Accessibility disconnected. Restart Trackpad."
+                        (fullControls || aimArrows) && Feedback.a11y == null -> "Accessibility disconnected. Restart Trackpad."
                         else -> "Top display changed. Restart Trackpad."
                     }
                     stop()
