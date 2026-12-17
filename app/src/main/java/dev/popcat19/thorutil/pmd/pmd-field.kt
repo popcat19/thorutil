@@ -298,6 +298,7 @@ fun PmdTextField(
             .then(
                 if (focusableShell) {
                     Modifier
+                        .cardControl(allowFocus && enabled) { startEditing() }
                         .focusRequester(shellRequester)
                         .focusProperties { canFocus = allowFocus && enabled }
                         .onPreviewKeyEvent { ev ->
@@ -337,8 +338,7 @@ fun PmdTextField(
             contentAlignment = shellAlign,
         ) {
             if (editing) {
-                // Reset BringIntoViewSpec inside BasicTextField so its internal text scroll
-                // does not inherit the parent column's 1/3 vertical lookahead spec.
+                // Keep the parent pane's no-op bring-into-view policy out of text scrolling.
                 val defaultBringIntoViewSpec = remember { object : BringIntoViewSpec {} }
                 CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
                     BasicTextField(
@@ -358,6 +358,7 @@ fun PmdTextField(
                         ),
                         interactionSource = inputInteraction,
                         modifier = contentWidth
+                            .cardControl(allowFocus && enabled)
                             .focusRequester(inputRequester)
                             .focusProperties { canFocus = allowFocus && enabled }
                             .onPreviewKeyEvent { ev ->

@@ -69,6 +69,7 @@ import dev.popcat19.thorutil.pmd.LocalPmdSubBack
 import dev.popcat19.thorutil.pmd.PmdControlCorners
 import dev.popcat19.thorutil.pmd.PmdIconButton
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.cardControl
 import dev.popcat19.thorutil.pmd.pmdRailFractionAt
 import dev.popcat19.thorutil.pmd.pmdRailSegments
 import dev.popcat19.thorutil.pmd.resolvePmdSliderArgb
@@ -123,6 +124,7 @@ fun NumberSetting(
 
     val clusterFocusMod = if (!standaloneField && allowFocus && enabled && !fieldEditing) {
         Modifier
+            .cardControl(true) { editSignal++ }
             .focusRequester(clusterRequester)
             .focusProperties {
                 canFocus = true
@@ -347,6 +349,7 @@ private fun PmdFlatSlider(
                     }
                 }
                 .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .cardControl(allowFocus && enabled) { adjusting = !adjusting }
                 .focusProperties { canFocus = allowFocus && enabled }
                 .onPreviewKeyEvent { ev ->
                     if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

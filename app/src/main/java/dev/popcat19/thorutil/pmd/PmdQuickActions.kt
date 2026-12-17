@@ -116,7 +116,7 @@ fun PmdCollapsedCardBody(
                 modifier = Modifier.weight(1f),
             )
             summary.badges.forEach { b ->
-                PmdBadge(text = b.text, critical = b.critical)
+                PmdBadge(text = b.text, critical = b.critical, cardStatus = true)
             }
         }
         Text(

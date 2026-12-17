@@ -1,0 +1,140 @@
+package dev.popcat19.thorutil.pmd
+
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
+
+// Purpose: Bind the selected card's measured focus target to one scroll owner and one Select action.
+
+internal val LocalCardNavigation = compositionLocalOf<CardNavigation?> { null }
+
+internal data class VerticalBounds(val start: Int, val size: Int)
+
+internal class CardActivation {
+    private var consumedDown = false
+
+    fun handle(down: Boolean, repeat: Int, inside: Boolean, editing: Boolean, navigation: CardNavigation?): Boolean {
+        if (!down) {
+            val handled = consumedDown
+            consumedDown = false
+            return handled
+        }
+        if (repeat > 0) return consumedDown
+        consumedDown = inside && !editing
+        if (consumedDown) navigation?.select()
+        return consumedDown
+    }
+}
+
+internal class CardControl(val select: (() -> Unit)?) {
+    var layout: LayoutCoordinates? = null
+}
+
+internal class CardNavigation(touchEntry: Boolean = false) {
+    private var card: LayoutCoordinates? = null
+    private var initialTouchFocus = touchEntry
+    private var followControl = !touchEntry
+    var focused by mutableStateOf<CardControl?>(null)
+        private set
+    var bounds by mutableStateOf<VerticalBounds?>(null)
+        private set
+    var controlBounds by mutableStateOf<VerticalBounds?>(null)
+        private set
+
+    fun placeCard(layout: LayoutCoordinates) {
+        card = layout
+        bounds = VerticalBounds(layout.positionInParent().y.roundToInt(), layout.size.height)
+        measureControl()
+    }
+
+    fun focus(control: CardControl) {
+        if (focused === control) return
+        followControl = !initialTouchFocus
+        initialTouchFocus = false
+        focused = control
+        measureControl()
+    }
+
+    fun blur(control: CardControl) {
+        if (control !== focused) return
+        focused = null
+        controlBounds = null
+    }
+
+    fun measureControl() {
+        val parent = card
+        val child = focused?.layout
+        controlBounds = if (followControl && parent?.isAttached == true && child?.isAttached == true) {
+            VerticalBounds(parent.localPositionOf(child, Offset.Zero).y.roundToInt(), child.size.height)
+        } else null
+    }
+
+    fun select(): Boolean {
+        val action = focused?.select ?: return false
+        action()
+        return true
+    }
+}
+
+@Composable
+internal fun Modifier.cardControl(enabled: Boolean, onSelect: (() -> Unit)? = null): Modifier {
+    val navigation = LocalCardNavigation.current ?: return this
+    if (!enabled) return this
+    val latest by rememberUpdatedState(onSelect)
+    val control = remember(navigation, onSelect != null) {
+        CardControl(if (onSelect == null) null else ({ latest?.invoke() }))
+    }
+    DisposableEffect(control) {
+        onDispose { navigation.blur(control) }
+    }
+    return onGloballyPositioned {
+        control.layout = it
+        if (navigation.focused === control) navigation.measureControl()
+    }.onFocusChanged {
+        if (it.isFocused) navigation.focus(control) else navigation.blur(control)
+    }
+}
+
+@Composable
+internal fun RevealSettingsCard(
+    navigation: CardNavigation,
+    scroll: ScrollState,
+    index: Int,
+    count: Int,
+    inside: Boolean,
+    inDialog: Boolean,
+    allowMotion: Boolean,
+) {
+    val card = navigation.bounds ?: return
+    val control = navigation.controlBounds
+    val viewport = scroll.viewportSize
+    val max = scroll.maxValue
+    val margin = with(LocalDensity.current) { (if (inside) PmdDimen.space0md else PmdDimen.stroke0xs).roundToPx() }
+    // Never key on scroll.value: dragging or right-stick scrolling must not trigger a reveal.
+    LaunchedEffect(navigation, card, navigation.focused, control, viewport, max, index, count, margin, inDialog) {
+        if (inDialog || viewport <= 0 || max == Int.MAX_VALUE) return@LaunchedEffect
+        val target = if (inside) {
+            PmdScroll.openTarget(card, control, viewport, scroll.value, max, margin)
+        } else {
+            PmdScroll.lookaheadTarget(index, count, card.start, card.size, viewport, scroll.value, max, margin)
+        }
+        if (target == scroll.value) return@LaunchedEffect
+        if (allowMotion) scroll.animateScrollTo(target, tween(durationMillis = 160)) else scroll.scrollTo(target)
+    }
+}

@@ -420,6 +420,7 @@ fun PmdPillToggle(
     val shape = RoundedCornerShape(PmdAtomTokens.toggleRadius.dp)
     val interactive = if (externalInteraction == null) {
         Modifier
+            .cardControl(allowFocus && enabled) { onCheckedChange(!checked) }
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .toggleable(
@@ -454,6 +455,7 @@ fun PmdBadge(
     critical: Boolean = false,
     surface: Boolean = true,
     accent: Color? = null,
+    cardStatus: Boolean = false,
 ) {
     val p = LocalPmdPalette.current
     val shape = RoundedCornerShape(PmdDimen.radiusPill)
@@ -468,7 +470,9 @@ fun PmdBadge(
         surface -> p.base05
         else -> p.base04
     }
-    val hPad = if (critical || surface) PmdDimen.space0md else PmdDimen.space0sm
+    val hPad = if (!cardStatus && (critical || surface)) PmdDimen.space0md else PmdDimen.space0sm
+    val label = MaterialTheme.typography.labelMedium
+    val style = if (cardStatus) label.copy(fontSize = 8.sp, lineHeight = 10.sp) else label
     Box(
         modifier = modifier
             .clip(shape)
@@ -480,7 +484,7 @@ fun PmdBadge(
         Text(
             text = text,
             color = fg,
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            style = style.copy(fontFeatureSettings = "tnum"),
             maxLines = 1,
         )
     }
@@ -519,6 +523,7 @@ internal fun PmdChoiceRow(
     val gap = PmdAtomTokens.spacingCompact.dp
     Box(
         modifier = modifier
+            .cardControl(allowFocus && enabled) { onCheckedChange(!checked) }
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .toggleable(
@@ -589,6 +594,7 @@ fun PmdListRow(
             .clip(shape)
             .background(bg, shape)
             .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier)
+            .cardControl(allowFocus && enabled, onClick)
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .clickable(
@@ -643,6 +649,7 @@ fun PmdHueSwatch(color: Color, selected: Boolean, onClick: () -> Unit, label: St
             .clip(shape)
             .background(color, shape)
             .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier)
+            .cardControl(allowFocus, onClick)
             .focusProperties { canFocus = allowFocus }
             .hoverable(interactionSource = interaction)
             .clickable(enabled = allowFocus, interactionSource = interaction, indication = null, onClick = onClick),
@@ -696,6 +703,7 @@ fun PmdDialog(
     }
     CompositionLocalProvider(
         LocalPmdAllowFocus provides true,
+        LocalCardNavigation provides null,
         LocalPmdSubBack provides dialogSubBack,
     ) {
         Dialog(

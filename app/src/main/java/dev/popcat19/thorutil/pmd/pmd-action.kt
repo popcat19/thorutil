@@ -185,6 +185,7 @@ private fun PmdAction(
     val minSize = PmdAtomTokens.actionHeight.dp
     Box(
         modifier = modifier
+            .cardControl(allowFocus && enabled, onClick)
             .focusProperties { canFocus = allowFocus && enabled }
             .hoverable(interactionSource = interaction, enabled = enabled)
             .then(activation)

@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"card": [
+		{ "name": "first card", "index": 0, "count": 6, "itemStart": 0, "itemSize": 60, "viewportSize": 300, "currentScroll": 120, "maxScroll": 400, "margin": 2, "expected": 0 },
+		{ "name": "last card", "index": 5, "count": 6, "itemStart": 620, "itemSize": 60, "viewportSize": 300, "currentScroll": 120, "maxScroll": 400, "margin": 2, "expected": 400 },
+		{ "name": "forward lookahead", "index": 3, "count": 6, "itemStart": 220, "itemSize": 60, "viewportSize": 300, "currentScroll": 0, "maxScroll": 400, "margin": 2, "expected": 80 },
+		{ "name": "backward clamp", "index": 1, "count": 6, "itemStart": 68, "itemSize": 60, "viewportSize": 300, "currentScroll": 200, "maxScroll": 400, "margin": 2, "expected": 0 },
+		{ "name": "backward lookahead", "index": 2, "count": 6, "itemStart": 150, "itemSize": 60, "viewportSize": 300, "currentScroll": 200, "maxScroll": 400, "margin": 2, "expected": 50 },
+		{ "name": "already inside band", "index": 2, "count": 6, "itemStart": 220, "itemSize": 60, "viewportSize": 300, "currentScroll": 100, "maxScroll": 400, "margin": 2, "expected": 100 },
+		{ "name": "cap lookahead for medium card", "index": 2, "count": 5, "itemStart": 250, "itemSize": 200, "viewportSize": 300, "currentScroll": 200, "maxScroll": 600, "margin": 2, "expected": 200 },
+		{ "name": "long intermediate card", "index": 1, "count": 4, "itemStart": 180, "itemSize": 320, "viewportSize": 300, "currentScroll": 80, "maxScroll": 500, "margin": 2, "expected": 178 },
+		{ "name": "long final card", "index": 3, "count": 4, "itemStart": 420, "itemSize": 340, "viewportSize": 300, "currentScroll": 120, "maxScroll": 500, "margin": 8, "expected": 412 },
+		{ "name": "final card one pixel below threshold", "index": 3, "count": 4, "itemStart": 420, "itemSize": 295, "viewportSize": 300, "currentScroll": 200, "maxScroll": 419, "margin": 2, "expected": 419 },
+		{ "name": "final card at threshold", "index": 3, "count": 4, "itemStart": 420, "itemSize": 296, "viewportSize": 300, "currentScroll": 200, "maxScroll": 420, "margin": 2, "expected": 418 }
+	],
+	"focus": [
+		{ "name": "touch opens tall card", "itemStart": 420, "itemSize": 640, "viewportSize": 300, "currentScroll": 220, "maxScroll": 800, "margin": 8, "expected": 412 },
+		{ "name": "first control inside tall card", "itemStart": 500, "itemSize": 28, "viewportSize": 300, "currentScroll": 220, "maxScroll": 800, "margin": 8, "expected": 328 },
+		{ "name": "move back inside tall card", "itemStart": 500, "itemSize": 28, "viewportSize": 300, "currentScroll": 560, "maxScroll": 800, "margin": 8, "expected": 400 },
+		{ "name": "stable focus band", "itemStart": 500, "itemSize": 28, "viewportSize": 300, "currentScroll": 380, "maxScroll": 800, "margin": 8, "expected": 380 },
+		{ "name": "odd viewport floors symmetric gap", "itemStart": 410, "itemSize": 200, "viewportSize": 301, "currentScroll": 160, "maxScroll": 800, "margin": 8, "expected": 359 },
+		{ "name": "exact focus threshold", "itemStart": 420, "itemSize": 284, "viewportSize": 300, "currentScroll": 220, "maxScroll": 800, "margin": 8, "expected": 412 },
+		{ "name": "leading clamp", "itemStart": 12, "itemSize": 28, "viewportSize": 300, "currentScroll": 200, "maxScroll": 800, "margin": 8, "expected": 0 },
+		{ "name": "trailing clamp", "itemStart": 1060, "itemSize": 28, "viewportSize": 300, "currentScroll": 600, "maxScroll": 800, "margin": 8, "expected": 800 }
+	]
+}

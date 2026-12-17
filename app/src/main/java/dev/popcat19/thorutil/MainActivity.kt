@@ -81,6 +81,10 @@ import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.onboarding.ProfileAction
 import dev.popcat19.thorutil.onboarding.ProfileDialog
 import dev.popcat19.thorutil.onboarding.ProfileState
+import dev.popcat19.thorutil.pmd.CardActivation
+import dev.popcat19.thorutil.pmd.CardNavigation
+import dev.popcat19.thorutil.pmd.LocalCardNavigation
+import dev.popcat19.thorutil.pmd.RevealSettingsCard
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
@@ -137,6 +141,9 @@ class MainActivity : ComponentActivity() {
     private val navLevel = mutableStateOf(SettingsNavLevel.CARDS)
     private val selectedCard = mutableStateOf(SettingsNav.initialCard(settingsRegistry.visible(false)))
     private val enterCardSignal = mutableIntStateOf(0)
+    private val touchEntry = mutableStateOf(false)
+    private var activeNavigation: CardNavigation? = null
+    private val cardActivation = CardActivation()
     private val exitCardSignal = mutableIntStateOf(0)
     private val subBackRegistry = PmdSubBackRegistry()
     private val quickActionRegistry = PmdQuickActionRegistry()
@@ -263,6 +270,8 @@ class MainActivity : ComponentActivity() {
                     visibleCards = activeCards,
                     experimentalShell = experimentalShell,
                     enterCardSignal = enterCardSignal.intValue,
+                    touchEntry = touchEntry.value,
+                    onBindNavigation = { activeNavigation = it },
                     exitCardSignal = exitCardSignal.intValue,
                     subBackActive = subBackRegistry.hasActive,
                     inDialog = subBackRegistry.inDialog,
@@ -276,6 +285,7 @@ class MainActivity : ComponentActivity() {
                         val prevNav = navLevel.value
                         selectedCard.value = card
                         if (enter) {
+                            touchEntry.value = true
                             navLevel.value = SettingsNavLevel.INSIDE
                             enterCardSignal.intValue++
                         } else {
@@ -479,9 +489,9 @@ class MainActivity : ComponentActivity() {
         val isUp = event.action == KeyEvent.ACTION_UP
 
         if (isUp && code == keyRepeatCode) stopKeyRepeat()
-        if (isUp && code == swallowedUpKeyCode && swallowedUpKeyCode != 0) {
-            swallowedUpKeyCode = 0
-            return true
+        if (code == swallowedUpKeyCode && swallowedUpKeyCode != 0) {
+            if (isUp) swallowedUpKeyCode = 0
+            if (isUp || event.repeatCount > 0) return true
         }
 
         // Let modal dialogs (ChangelogDialog, AutoLaunch picker) handle keys unobstructed.
@@ -539,6 +549,11 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
+
+        if (code == KeyEvent.KEYCODE_BUTTON_A && (isDown || isUp) && cardActivation.handle(
+                isDown, event.repeatCount, navLevel.value == SettingsNavLevel.INSIDE, subBackRegistry.hasActive, activeNavigation,
+            )
+        ) return true
 
         // Focused-card quick actions (X / Y / Start) & global Select dispatch directly without leaking unbalanced UP/DOWN events.
         if (!subBackRegistry.hasActive) {
@@ -610,6 +625,7 @@ class MainActivity : ComponentActivity() {
                 if (isDown && event.repeatCount == 0) {
                     stopKeyRepeat()
                     stopStickRepeat()
+                    touchEntry.value = false
                     navLevel.value = SettingsNavLevel.INSIDE
                     enterCardSignal.intValue++
                     swallowedUpKeyCode = code
@@ -682,6 +698,8 @@ private fun SettingsBentoScreen(
     visibleCards: Set<SettingsCardId>,
     experimentalShell: Boolean,
     enterCardSignal: Int,
+    touchEntry: Boolean,
+    onBindNavigation: (CardNavigation?) -> Unit,
     exitCardSignal: Int,
     subBackActive: Boolean,
     inDialog: Boolean,
@@ -718,7 +736,7 @@ private fun SettingsBentoScreen(
     var showProfile by remember { mutableStateOf(profileState == ProfileState.PENDING) }
     var showChangelog by remember { mutableStateOf(false) }
     var showAllChangelog by remember { mutableStateOf(false) }
-    var cardHasFocus by remember { mutableStateOf(false) }
+    var cardHasFocus by remember(selectedCard, navLevel) { mutableStateOf(false) }
     var cardRefocusSignal by remember { mutableIntStateOf(0) }
     val exportPicked = remember { mutableStateListOf(*Export.Section.entries.toTypedArray()) }
 
@@ -738,33 +756,14 @@ private fun SettingsBentoScreen(
     var stripViewportWidth by remember { mutableIntStateOf(0) }
     val panes = remember(visibleCards) { SettingsNav.availablePanes(visibleCards) }
     val paneScrolls = remember { SettingsNav.availablePanes(settingsRegistry.cards.toSet()).associateWith { androidx.compose.foundation.ScrollState(0) } }
-    val paneViewportHeights = remember { mutableMapOf<SettingsPane, Int>() }
-    val cardOffsets = remember { mutableMapOf<SettingsCardId, Int>() }
-    val cardHeights = remember { mutableMapOf<SettingsCardId, Int>() }
+    val inside = navLevel == SettingsNavLevel.INSIDE
+    val navigation = remember(selectedCard, navLevel, enterCardSignal) { CardNavigation(touchEntry) }
+    SideEffect { onBindNavigation(navigation.takeIf { inside && !inDialog && !subBackActive }) }
     val cardRequesters = remember { settingsRegistry.cards.associateWith { FocusRequester() } }
     val lookaheadPadPx = with(density) { PmdDimen.space0md.toPx() }
     val noOpBringIntoViewSpec = remember {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
-        }
-    }
-    val lookaheadBringIntoViewSpec = remember(lookaheadPadPx) {
-        object : BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-                if (containerSize <= 0f) return 0f
-                val itemEnd = offset + size
-                if (size >= containerSize - 2f * lookaheadPadPx) {
-                    return offset - lookaheadPadPx
-                }
-                val rawPeek = containerSize * PmdScroll.DEFAULT_LOOKAHEAD_FRACTION
-                val maxSym = ((containerSize - size) * 0.5f).coerceAtLeast(lookaheadPadPx)
-                val peek = minOf(rawPeek, maxSym).coerceAtLeast(lookaheadPadPx)
-                return when {
-                    offset < peek -> offset - peek
-                    itemEnd > containerSize - peek -> itemEnd - (containerSize - peek)
-                    else -> 0f
-                }
-            }
         }
     }
 
@@ -915,44 +914,11 @@ private fun SettingsBentoScreen(
         if (allowMotion) stripScroll.animateScrollTo(targetX, tween(durationMillis = 180))
         else stripScroll.scrollTo(targetX)
     }
-    LaunchedEffect(selectedCard, navLevel, exitCardSignal, visibleCards) {
-        // Wait one frame after expand/collapse so cardOffsets, cardHeights, and paneScroll.maxValue settle.
-        withFrameNanos {}
-        val paneScroll = paneScrolls[selectedCard.pane] ?: return@LaunchedEffect
-        val paneCards = SettingsNav.cardsInPane(selectedCard.pane, visibleCards)
-        val idx = paneCards.indexOf(selectedCard).coerceAtLeast(0)
-        val cardY = cardOffsets[selectedCard] ?: 0
-        val cardH = cardHeights[selectedCard] ?: 0
-        val viewportH = paneViewportHeights[selectedCard.pane] ?: 0
-        val targetY = PmdScroll.lookaheadTarget(
-            index = idx,
-            count = paneCards.size,
-            itemStart = cardY,
-            itemSize = cardH,
-            viewportSize = viewportH,
-            currentScroll = paneScroll.value,
-            maxScroll = paneScroll.maxValue,
-            margin = lookaheadPadPx.toInt(),
-        )
-        if (paneScroll.value == targetY) return@LaunchedEffect
-        DiagLog.log(
-            "settings",
-            DiagDomain.LAYOUT,
-            "pane_scroll",
-            mapOf(
-                "card" to selectedCard.name,
-                "nav" to navLevel.name,
-                "from" to paneScroll.value,
-                "to" to targetY,
-                "max" to paneScroll.maxValue,
-                "cardY" to cardY,
-                "cardH" to cardH,
-                "vpH" to viewportH,
-            ),
-        )
-        if (allowMotion) paneScroll.animateScrollTo(targetY, tween(durationMillis = 160))
-        else paneScroll.scrollTo(targetY)
-    }
+    val selectedPaneCards = SettingsNav.cardsInPane(selectedCard.pane, visibleCards)
+    RevealSettingsCard(
+        navigation, paneScrolls.getValue(selectedCard.pane), selectedPaneCards.indexOf(selectedCard),
+        selectedPaneCards.size, inside, inDialog, allowMotion,
+    )
 
     // Entering a card or recovering after a focused child disables/unmounts/loads asynchronously:
     // waits one frame for controls to settle, then places focus on the first focusable child inside the card.
@@ -1078,7 +1044,7 @@ private fun SettingsBentoScreen(
 
         // Niri-style asymmetric horizontal bento strip: each column sizes to content density
         // (wide 408dp / medium 344dp / narrow 296dp on >= 960dp, collapsing cleanly on compact screens).
-        // Disable automatic horizontal bring-into-view so focusing inputs inside a card never drags the strip sideways.
+        // The strip and pane each own their scroll. Compose focus must not race either reveal.
         CompositionLocalProvider(LocalBringIntoViewSpec provides noOpBringIntoViewSpec) {
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val stripMaxWidthDp = maxWidth.value
@@ -1126,14 +1092,9 @@ private fun SettingsBentoScreen(
                             PmdBadge("$paneCurrent/$paneTotal")
                         }
 
-                        CompositionLocalProvider(LocalBringIntoViewSpec provides lookaheadBringIntoViewSpec) {
+                        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(vScroll)) {
                         Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .onSizeChanged { paneViewportHeights[pane] = it.height }
-                                .verticalScroll(vScroll)
-                                .padding(vertical = PmdDimen.stroke0xs),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = PmdDimen.stroke0xs),
                             verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                         ) {
                             paneCards.forEach { cardId ->
@@ -1149,10 +1110,7 @@ private fun SettingsBentoScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .onGloballyPositioned { coords ->
-                                            cardOffsets[cardId] = coords.positionInParent().y.toInt()
-                                            cardHeights[cardId] = coords.size.height
-                                        }
+                                        .then(if (isSelected) Modifier.onGloballyPositioned(navigation::placeCard) else Modifier)
                                         .focusRequester(requester)
                                         .onFocusChanged { state ->
                                             if (allowInnerFocus) cardHasFocus = state.hasFocus
@@ -1165,6 +1123,7 @@ private fun SettingsBentoScreen(
                                 ) {
                                     CompositionLocalProvider(
                                         LocalPmdAllowFocus provides allowInnerFocus,
+                                        LocalCardNavigation provides navigation.takeIf { allowInnerFocus },
                                         LocalPmdCardRefocus provides { cardRefocusSignal++ },
                                     ) {
                                         PmdBentoCard(
@@ -1212,6 +1171,8 @@ private fun SettingsBentoScreen(
                     PmdPromptChip(
                         glyph = PromptGlyph.A,
                         label = if (subBackActive) "Confirm" else "Select",
+                        enabled = !inDialog && (subBackActive || navigation.focused?.select != null),
+                        onClick = if (subBackActive) null else ({ navigation.select() }),
                     )
                     PmdPromptChip(
                         glyph = PromptGlyph.B,

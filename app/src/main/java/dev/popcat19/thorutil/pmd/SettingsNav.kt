@@ -204,15 +204,39 @@ object PmdScroll {
         val safeMargin = margin.coerceAtLeast(0)
         val size = itemSize.coerceAtLeast(0)
         if (index <= 0) return 0
-        if (index >= count - 1) {
-            // Keep an oversized final card anchored to its header rather than clipping the top off-screen.
-            return if (size > viewportSize - 2 * safeMargin) {
-                (itemStart - safeMargin).coerceIn(0, clampedMax)
-            } else {
-                clampedMax
-            }
-        }
+        if (index >= count - 1 && size < viewportSize - 2 * safeMargin) return clampedMax
+        return focusTarget(itemStart, size, viewportSize, currentScroll, clampedMax, safeMargin, lookaheadFraction)
+    }
 
+    internal fun openTarget(
+        card: VerticalBounds,
+        control: VerticalBounds?,
+        viewportSize: Int,
+        currentScroll: Int,
+        maxScroll: Int,
+        margin: Int,
+    ): Int {
+        if (card.size <= viewportSize) {
+            val fittingMargin = minOf(margin, (viewportSize - card.size) / 2)
+            return focusTarget(card.start, card.size, viewportSize, currentScroll, maxScroll, fittingMargin)
+        }
+        val start = card.start + (control?.start ?: 0)
+        return focusTarget(start, control?.size ?: card.size, viewportSize, currentScroll, maxScroll, margin)
+    }
+
+    internal fun focusTarget(
+        itemStart: Int,
+        itemSize: Int,
+        viewportSize: Int,
+        currentScroll: Int,
+        maxScroll: Int,
+        margin: Int,
+        lookaheadFraction: Float = DEFAULT_LOOKAHEAD_FRACTION,
+    ): Int {
+        if (viewportSize <= 0 || maxScroll <= 0) return 0
+        val clampedMax = maxScroll
+        val safeMargin = margin.coerceAtLeast(0)
+        val size = itemSize.coerceAtLeast(0)
         val clampedCurrent = currentScroll.coerceIn(0, clampedMax)
         val itemEnd = itemStart + size
 
