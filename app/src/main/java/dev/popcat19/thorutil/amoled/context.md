@@ -6,4 +6,4 @@
 - `gamma-profile.kt` validates JSON and computes the two-point fade.
 - `profile-controller.kt` applies the enabled profile outside preview.
 - `profile-store.kt` stores saved profiles and the active selection separately.
-- `profile-controls.kt` edits, selects and transfers profiles.
+- `profile-controls.kt` edits profile names in a PMD field, selects and transfers profiles.

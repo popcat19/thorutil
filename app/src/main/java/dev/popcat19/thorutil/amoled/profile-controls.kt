@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,7 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.PmdButton
+import dev.popcat19.thorutil.pmd.PmdTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,11 +50,12 @@ internal fun ProfileEditor(name: String, curve: Curve, fade: Fade, change: (Fade
         val exists = ProfileStore.read(ctx, clean) != null
         AlertDialog(
             onDismissRequest = { editing = false },
+            containerColor = LocalPmdPalette.current.base01,
             title = { Text("Save upper calibration") },
             text = {
                 Column {
-                    OutlinedTextField(draft, { if (it.length <= 48 && it.none(Char::isISOControl)) draft = it },
-                        singleLine = true, label = { Text("Profile name") })
+                    Text("Profile name")
+                    PmdTextField(draft, { if (it.length <= 48 && it.none(Char::isISOControl)) draft = it })
                     if (exists) Text("Replace the saved cuts and fade for $clean?")
                 }
             },

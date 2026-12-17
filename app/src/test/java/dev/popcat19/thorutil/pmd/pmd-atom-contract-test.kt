@@ -60,6 +60,15 @@ class PmdAtomContractTest {
     }
 
     @Test
+    fun restingFieldOutlineMatchesRailTrack() {
+        val resting = PmdControlInput().field(error = false, editing = false)
+        assertEquals(PmdRole.BASE00, resting.fill)
+        assertEquals(PmdRole.BASE02, resting.outline)
+        assertEquals(PmdAtomTokens.railTrack, resting.outline)
+        assertEquals(PmdRole.BASE06, PmdControlInput(focused = true).field(error = false, editing = false).outline)
+    }
+
+    @Test
     fun fieldEditingAndErrorWinOverPressButNotDisabled() {
         val pressed = PmdControlInput(hovered = true, focused = true, pressed = true)
         assertNull(pressed.field(error = false, editing = false).outline)
@@ -132,7 +141,7 @@ class PmdAtomContractTest {
             resolvePmdInputArgb(p, enabled = true, isError = false, editing, hovered, focused = false, pressed).border
 
         assertEquals(PmdRole.BASE0F, PmdAtomTokens.fieldPlaceholder)
-        assertEquals(p.base0FArgb, border(hovered = false, pressed = false))
+        assertEquals(p.base02Argb, border(hovered = false, pressed = false))
         assertEquals(p.base05Argb, border(hovered = true, pressed = false))
         assertNull(border(hovered = true, pressed = true))
         assertEquals(p.base07Argb, border(hovered = true, pressed = true, editing = true))

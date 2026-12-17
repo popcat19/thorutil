@@ -2,7 +2,7 @@
 	"schemaVersion": 2,
 	"source": {
 		"repo": "https://dawn.wine/popcat19/project-minimalist-design.git",
-		"revision": "5daef71b518526522ba733c8fe6ec75227ddbc01"
+		"revision": "ecfb0171c3dba144b8bd3c347d04425e3ff8f884"
 	},
 	"stroke": 2,
 	"spacing": {
@@ -245,7 +245,7 @@
 			"rest": {
 				"fill": "base00",
 				"text": "base05",
-				"outline": "base0F",
+				"outline": "base02",
 				"weight": 500
 			},
 			"hover": {
