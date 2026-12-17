@@ -10,6 +10,7 @@ import android.util.DisplayMetrics
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -126,7 +127,19 @@ import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import kotlin.math.abs
 
+internal inline fun sendStickDpad(dir: SettingsNavDir, send: (action: Int, code: Int) -> Unit) {
+    val code = when (dir) {
+        SettingsNavDir.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+        SettingsNavDir.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+        SettingsNavDir.UP -> KeyEvent.KEYCODE_DPAD_UP
+        SettingsNavDir.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+    }
+    send(KeyEvent.ACTION_DOWN, code)
+    send(KeyEvent.ACTION_UP, code)
+}
+
 class MainActivity : ComponentActivity() {
+    private lateinit var originalCallback: Window.Callback
     private val openChangelogSignal = mutableIntStateOf(0)
     private val uiActive = mutableStateOf(false)
 
@@ -195,6 +208,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Intercept before focused views without overriding AndroidX's restricted dispatcher.
+        originalCallback = window.callback
+        window.callback = object : Window.Callback by originalCallback {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+                handleSettingsKey(event) || originalCallback.dispatchKeyEvent(event)
+        }
         enableEdgeToEdge()
         KeeperService.sync(applicationContext)
         if (intent?.getBooleanExtra(Changelog.EXTRA_OPEN_CHANGELOG, false) == true) {
@@ -398,14 +417,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun dispatchStickDpad(dir: SettingsNavDir) {
-        val code = when (dir) {
-            SettingsNavDir.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
-            SettingsNavDir.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
-            SettingsNavDir.UP -> KeyEvent.KEYCODE_DPAD_UP
-            SettingsNavDir.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
-        }
-        super.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
-        super.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        // Synthetic pairs go straight to the focused control, never back through card navigation.
+        sendStickDpad(dir) { action, code -> originalCallback.dispatchKeyEvent(KeyEvent(action, code)) }
     }
 
     private fun startStickRepeat(dir: SettingsNavDir) {
@@ -470,7 +483,7 @@ class MainActivity : ComponentActivity() {
         stickRepeatTask = null
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    private fun handleSettingsKey(event: KeyEvent): Boolean {
         val code = event.keyCode
         val isDown = event.action == KeyEvent.ACTION_DOWN
         val isUp = event.action == KeyEvent.ACTION_UP
@@ -482,9 +495,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // Let modal dialogs (ChangelogDialog, AutoLaunch picker) handle keys unobstructed.
-        if (subBackRegistry.inDialog) {
-            return super.dispatchKeyEvent(event)
-        }
+        if (subBackRegistry.inDialog) return false
 
         // L1 / R1 always jump panes and return to parent card level.
         if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
@@ -623,7 +634,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        return super.dispatchKeyEvent(event)
+        return false
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
