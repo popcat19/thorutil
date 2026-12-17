@@ -5,10 +5,14 @@ import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Display
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -25,12 +29,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private const val FIRMWARE = "Thor_V1.0.0.377_20260206_165408_user"
@@ -53,7 +61,7 @@ internal fun CalibrationCard() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PmdCardHeader("AMOLED calibration")
         Text("Preview upper-screen shadow tint for five minutes. Requires root and Thor firmware .377.")
-        PmdButton("Open lower controls", enabled = Build.DISPLAY == FIRMWARE, onClick = {
+        PmdButton("Start calibration", enabled = Build.DISPLAY == FIRMWARE, onClick = {
             if (ctx.launchTask(CalibrationActivity::class.java, AynActions.BOTTOM) && ctx.display?.displayId == AynActions.TOP) {
                 (ctx as? Activity)?.moveTaskToBack(true)
             }
@@ -141,6 +149,11 @@ class CalibrationActivity : ComponentActivity() {
             }
         }
         val ready = client != null && verified != null
+        LaunchedEffect(client, ready) {
+            if (ready && session === client && !PatternState.visible) {
+                launchTask(PatternActivity::class.java, AynActions.TOP)
+            }
+        }
         val status = when {
             !ready -> message
             verified != curve -> "Checking…"
@@ -171,25 +184,81 @@ class CalibrationActivity : ComponentActivity() {
                 PmdButton(pattern.kind.name.lowercase().replaceFirstChar { it.uppercase() }, {
                     PatternState.settings = pattern.copy(kind = pattern.kind.next())
                 })
-                Text("Pattern only", style = MaterialTheme.typography.bodySmall)
+                Text("Upper screen", style = MaterialTheme.typography.bodySmall)
             }
             Adjustment("Gray", pattern.gray, 0, 128) { PatternState.settings = pattern.copy(gray = it) }
-            Adjustment("Brightness", pattern.brightness, 1, 32, label = "%.1f%%".format(pattern.brightness * 100f / 254)) {
+            Adjustment("Pattern brightness", pattern.brightness, 1, 32, label = brightnessLabel(pattern.brightness)) {
                 PatternState.settings = pattern.copy(brightness = it)
             }
+            HorizontalDivider()
+            OsBrightness(ready)
         }
     }
+}
+
+private fun brightnessLabel(level: Int) = "%.1f%%".format(level * 100f / 254)
+
+@Composable
+private fun OsBrightness(ready: Boolean) {
+    val ctx = LocalContext.current
+    val resolver = ctx.contentResolver
+    val brightness = Settings.System.SCREEN_BRIGHTNESS
+    val mode = Settings.System.SCREEN_BRIGHTNESS_MODE
+    val scope = rememberCoroutineScope()
+    var saved by remember { mutableIntStateOf(-1) }
+    var automatic by remember { mutableStateOf(false) }
+    var drag by remember { mutableStateOf<Int?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                saved = Settings.System.getInt(resolver, brightness, -1)
+                automatic = Settings.System.getInt(resolver, mode, 0) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            }
+        }
+        resolver.registerContentObserver(Settings.System.getUriFor(brightness), false, observer)
+        resolver.registerContentObserver(Settings.System.getUriFor(mode), false, observer)
+        observer.onChange(false)
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    val level = drag ?: (saved - 1).coerceIn(0, 254)
+    Adjustment("OS brightness", level, 0, 254, enabled = ready && !automatic && !saving && saved in 1..255,
+        label = if (saved < 1) "Unavailable" else brightnessLabel(level),
+        onFinished = {
+            val target = drag?.plus(1)
+            if (target != null && !saving) {
+                saving = true
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        Priv.sh("settings put system screen_brightness $target")
+                    }
+                    saved = Settings.System.getInt(resolver, brightness, -1)
+                    failed = result.code != 0 || saved != target
+                    drag = null
+                    saving = false
+                }
+            }
+        },
+    ) { drag = it }
+    Text(when {
+        automatic -> "Turn off adaptive brightness to set OS brightness."
+        failed -> "Could not save OS brightness."
+        else -> "Applies to upper apps when the pattern is hidden. Saved after exit."
+    }, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
 private fun Adjustment(
     name: String, value: Int, min: Int, max: Int, step: Int = 1, enabled: Boolean = true,
-    label: String = if (max == 24) "$value%" else value.toString(), change: (Int) -> Unit,
+    label: String = if (max == 24) "$value%" else value.toString(),
+    onFinished: (() -> Unit)? = null, change: (Int) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(name, Modifier.width(102.dp))
+        Text(name, Modifier.width(142.dp))
         Text(label, Modifier.width(54.dp))
         Slider(value.toFloat(), { change(min + ((it - min) / step).roundToInt() * step) },
-            Modifier.weight(1f), enabled = enabled, valueRange = min.toFloat()..max.toFloat())
+            Modifier.weight(1f), enabled = enabled, valueRange = min.toFloat()..max.toFloat(),
+            onValueChangeFinished = onFinished)
     }
 }

@@ -45,7 +45,9 @@ The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorut
 
 ## AMOLED calibration
 
-On rooted Thor firmware `Thor_V1.0.0.377_20260206_165408_user`, open **Display → AMOLED calibration → Open lower controls** with both screens on. The upper app stays usable. **Show pattern** opens a separate gray field on top. Use Prev or Recents to switch between it and Termux. Gray and brightness affect the pattern window only.
+On rooted Thor firmware `Thor_V1.0.0.377_20260206_165408_user`, open **Display → AMOLED calibration → Start calibration** with both screens on. The gray pattern opens above the controls. Use **Hide pattern**, Prev or Recents to switch back to Termux without interrupting calibration.
+
+**Pattern brightness** and **Gray** affect only the upper test window. **OS brightness** saves the upper display's Android brightness on release. Hide the pattern to see the result. Reset and Exit keep that setting. The OS slider requires manual brightness.
 
 Start with **A · Original**. **B · Corrected** previews a 6% green cut in shadows. Adjusting a color or cutoff also selects B. Each cut tapers back to zero at the cutoff. Check each panel at its usual brightness before copying a preset. A global curve cannot correct individual patches of grain.
 
