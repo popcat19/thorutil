@@ -12,43 +12,15 @@ import org.junit.Test
 
 class AynBindsTest {
     @Test
-    fun trackpadShortcutOnlyAddsAynPlusL3WhenEnabled() {
-        val disabled = AynBinds.aynBinds(
+    fun controllerShortcutsUseXForMouseToggleAndAForAbsoluteAim() {
+        val binds = AynBinds.aynBinds(
             focusCombos = true, swapWindows = true, recents = true,
             screenLock = false, trackpadShortcut = false,
         )
-        val enabled = AynBinds.aynBinds(
-            focusCombos = true, swapWindows = true, recents = true,
-            screenLock = false, trackpadShortcut = true,
-        )
 
-        assertEquals(AynBinds.DEFAULT, disabled)
-        assertEquals(disabled + (KeyEvent.KEYCODE_BUTTON_THUMBL to AynAction.TRACKPAD_TOGGLE), enabled)
-        assertFalse(AynAction.TRACKPAD_TOGGLE in AynKeyService.REPEATING)
-    }
-
-    @Test
-    fun shortcutConsumesRepeatsAndReleaseOnlyFromTheDeviceWhosePressWasConsumed() {
-        val presses = TrackpadShortcutPresses()
-        presses.record(deviceId = 2)
-
-        assertFalse(presses.consume(1, KeyEvent.ACTION_UP, 0))
-        assertFalse(presses.consume(1, KeyEvent.ACTION_DOWN, 1))
-        assertTrue(presses.consume(2, KeyEvent.ACTION_DOWN, 1))
-        assertTrue(presses.consume(2, KeyEvent.ACTION_UP, 0))
-        assertFalse(presses.consume(2, KeyEvent.ACTION_UP, 0))
-    }
-
-    @Test
-    fun freshPressOrDeviceRemovalClearsAStaleShortcutPress() {
-        val presses = TrackpadShortcutPresses()
-        presses.record(deviceId = 2)
-        assertFalse(presses.consume(2, KeyEvent.ACTION_DOWN, 0))
-        assertFalse(presses.consume(2, KeyEvent.ACTION_UP, 0))
-
-        presses.record(deviceId = 2)
-        presses.removeDevice(2)
-        assertFalse(presses.consume(2, KeyEvent.ACTION_UP, 0))
+        assertEquals(AynAction.MOUSE, binds[KeyEvent.KEYCODE_BUTTON_X])
+        assertEquals(AynAction.ABSOLUTE_AIM, binds[KeyEvent.KEYCODE_BUTTON_A])
+        assertFalse(binds.containsKey(KeyEvent.KEYCODE_BUTTON_THUMBL))
     }
 
     @Test

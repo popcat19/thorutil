@@ -1405,7 +1405,6 @@ private fun CardSlot(
             }
         }
         SettingsCardId.STICK_RGB -> StickRgbCard(canWrite = backend != Priv.Backend.NONE, uiActive = uiActive)
-        SettingsCardId.TRACKPAD -> TrackpadCard(prefsEpoch, onBumpPrefs)
         SettingsCardId.FAN -> FanCard(prefsEpoch, uiActive)
         SettingsCardId.PERF -> PerfCard(prefsEpoch, uiActive)
         SettingsCardId.RAM_MODE -> dev.popcat19.thorutil.ram_mode.RamModeCard(onBumpPrefs)

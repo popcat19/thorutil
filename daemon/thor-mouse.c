@@ -44,6 +44,7 @@ static double deadzone = 0.02;
 static double pointer_speed = 1000.0;
 static double scroll_speed = 12.0;
 static int rotate_dpad = 0;
+static int dpad_arrows = 0;
 static int pass_face_buttons = 0;
 static int ignore_touch_focus = 0;
 static int idle_hide_ms = 0;
@@ -76,7 +77,8 @@ struct bridge {
     double acc_x, acc_y, acc_w, acc_h;
     int held[5];
     int dpad_out[4];
-    int shared_dpad[4];
+    unsigned int arrow_sources[4];
+    int arrow_hat[2];
     int shared_select;
     int hat_out[2];
     int bottom;
@@ -499,6 +501,22 @@ static int dpad_index(int code) {
     return -1;
 }
 
+static int arrow_key(int index) {
+    static const int keys[] = {KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT};
+    return keys[index];
+}
+
+static void route_arrow(struct bridge *b, int index, unsigned int source, int pressed) {
+    unsigned int before = b->arrow_sources[index];
+    if (pressed) b->arrow_sources[index] |= source;
+    else b->arrow_sources[index] &= ~source;
+    unsigned int after = b->arrow_sources[index];
+    if (b->keyboard >= 0 && ((before == 0) != (after == 0))) {
+        emit(b->keyboard, EV_KEY, arrow_key(index), after != 0);
+        emit(b->keyboard, EV_SYN, SYN_REPORT, 0);
+    }
+}
+
 static void sync_hat(struct bridge *b, int send_syn) {
     int rx = b->ax[ABS_HAT0X], ry = b->ax[ABS_HAT0Y];
     int d = (5 - b->rotation[b->bottom]) % 4;
@@ -629,9 +647,7 @@ static void set_active(struct bridge *b, int on) {
         if (b->mouse >= 0) emit(b->mouse, EV_SYN, SYN_REPORT, 0);
         for (int i = 0; i < 4; i++) {
             if (b->dpad_out[i]) emit(b->pass, EV_KEY, b->dpad_out[i], 0);
-            if (b->shared_dpad[i]) emit(b->keyboard, EV_KEY,
-                dpad_btns[i] == BTN_DPAD_UP ? KEY_UP : dpad_btns[i] == BTN_DPAD_RIGHT ? KEY_RIGHT :
-                dpad_btns[i] == BTN_DPAD_DOWN ? KEY_DOWN : KEY_LEFT, 0);
+            if (b->arrow_sources[i]) emit(b->keyboard, EV_KEY, arrow_key(i), 0);
         }
         if (b->shared_select) emit(b->keyboard, EV_KEY, KEY_TAB, 0);
         if (b->keyboard >= 0) emit(b->keyboard, EV_SYN, SYN_REPORT, 0);
@@ -640,7 +656,8 @@ static void set_active(struct bridge *b, int on) {
         if (b->pass >= 0) emit(b->pass, EV_SYN, SYN_REPORT, 0);
         memset(b->held, 0, sizeof(b->held));
         memset(b->dpad_out, 0, sizeof(b->dpad_out));
-        memset(b->shared_dpad, 0, sizeof(b->shared_dpad));
+        memset(b->arrow_sources, 0, sizeof(b->arrow_sources));
+        memset(b->arrow_hat, 0, sizeof(b->arrow_hat));
         b->shared_select = 0;
         memset(b->hat_out, 0, sizeof(b->hat_out));
         memset(b->routed, 0, sizeof(b->routed));
@@ -808,21 +825,34 @@ static int trackpad_sticks(int rotation) {
 
 static void handle(struct bridge *b, const struct input_event *ev) {
     if (ev->type == EV_ABS && ev->code < ABS_CNT) b->ax[ev->code] = ev->value;
+    // Merge BTN_DPAD_* and HAT reports so duplicate physical-source events keep
+    // one HID arrow held until both representations report release.
+    if (dpad_arrows && b->active && ev->type == EV_ABS &&
+        (ev->code == ABS_HAT0X || ev->code == ABS_HAT0Y)) {
+        int axis = ev->code == ABS_HAT0X ? 0 : 1;
+        int old = b->arrow_hat[axis];
+        int next = ev->value;
+        int old_index = axis == 0 ? (old < 0 ? 3 : 1) : (old < 0 ? 0 : 2);
+        int next_index = axis == 0 ? (next < 0 ? 3 : 1) : (next < 0 ? 0 : 2);
+        if (old != next && b->keyboard < 0) b->keyboard = make_trackpad_keyboard();
+        if (old != next && b->keyboard >= 0) {
+            if (old) route_arrow(b, old_index, 2u << axis, 0);
+            if (next) route_arrow(b, next_index, 2u << axis, 1);
+        }
+        b->arrow_hat[axis] = next;
+        return;
+    }
     // Outside shared Trackpad, Select still passes through and double-press toggles Mouse Emu.
     int shared_trackpad = trackpad_shared_active();
-    if (b->active && ev->type == EV_KEY) {
-        int index = dpad_index(ev->code);
-        if (index >= 0 && (shared_trackpad || b->shared_dpad[index])) {
-            if (b->keyboard < 0) b->keyboard = make_trackpad_keyboard();
-            if (b->keyboard >= 0) {
-                int key = dpad_btns[index] == BTN_DPAD_UP ? KEY_UP : dpad_btns[index] == BTN_DPAD_RIGHT ? KEY_RIGHT :
-                    dpad_btns[index] == BTN_DPAD_DOWN ? KEY_DOWN : KEY_LEFT;
-                emit(b->keyboard, EV_KEY, key, ev->value);
-                emit(b->keyboard, EV_SYN, SYN_REPORT, 0);
-                b->shared_dpad[index] = ev->value != 0;
-                return;
-            }
+    int index = ev->type == EV_KEY ? dpad_index(ev->code) : -1;
+    if (index >= 0 && ((dpad_arrows && (b->active || shared_trackpad)) || b->arrow_sources[index])) {
+        if (b->keyboard < 0) b->keyboard = make_trackpad_keyboard();
+        if (b->keyboard >= 0) {
+            route_arrow(b, index, 1u, ev->value != 0);
+            return;
         }
+    }
+    if (b->active && ev->type == EV_KEY) {
         if (ev->code == BTN_SELECT && (shared_trackpad || b->shared_select)) {
             if (b->keyboard < 0) b->keyboard = make_trackpad_keyboard();
             if (b->keyboard >= 0) {
@@ -1013,6 +1043,7 @@ static void usage(const char *argv0) {
             "  -a  start in mouse mode\n"
             "  -b  pass A/B/X/Y to apps in mouse mode\n"
             "  -r  rotate D-pad to match display orientation in mouse mode\n"
+            "  -q  send D-pad as keyboard arrows in mouse mode\n"
             "  -t  ignore touch focus and start mouse mode on top screen\n"
             "  -i  hide cursor after N idle seconds in mouse mode (0 = off)\n"
             "  -k  send one AYN key tap and exit\n"
@@ -1030,7 +1061,7 @@ static void usage(const char *argv0) {
 
 int main(int argc, char **argv) {
     int start_active = 0, stick_rotation = -1, opt;
-    while ((opt = getopt(argc, argv, "abrti:d:p:s:f:hkPKHTGJ:")) != -1) {
+    while ((opt = getopt(argc, argv, "abrqti:d:p:s:f:hkPKHTGJ:")) != -1) {
         switch (opt) {
         case 'k': return ayn_tap();
         case 'P': return trackpad_stream(0, 0);
@@ -1045,6 +1076,7 @@ int main(int argc, char **argv) {
         case 'a': start_active = 1; break;
         case 'b': pass_face_buttons = 1; break;
         case 'r': rotate_dpad = 1; break;
+        case 'q': dpad_arrows = 1; break;
         case 't': ignore_touch_focus = 1; break;
         case 'i': idle_hide_ms = atoi(optarg) * 1000; break;
         case 'd': deadzone = atof(optarg); break;

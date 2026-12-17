@@ -53,6 +53,7 @@ object Prefs {
     private const val MOUSE_IGNORE_TOUCH_FOCUS = "mouse_ignore_touch_focus"
     internal const val MOUSE_WITH_TRACKPAD = "mouse_with_trackpad"
     internal const val MOUSE_PASS_FACE_BUTTONS = "mouse_pass_face_buttons"
+    internal const val MOUSE_DPAD_ARROWS = "mouse_dpad_arrows"
     private const val MOUSE_IDLE_HIDE_S = "mouse_idle_hide_s"
     internal const val TRACKPAD_ALT_OPACITY = "trackpad_alt_opacity"
     internal const val TRACKPAD_SENSITIVITY = "trackpad_sensitivity"
@@ -74,6 +75,10 @@ object Prefs {
     internal const val TRACKPAD_AIM_FULLSCREEN = "trackpad_aim_fullscreen"
     internal const val TRACKPAD_AIM_KEYS = "trackpad_aim_keys"
     internal const val TRACKPAD_AIM_TRIGGERS = "trackpad_aim_triggers"
+    internal const val TRACKPAD_AIM_L1_ROLE = "trackpad_aim_l1_role"
+    internal const val TRACKPAD_AIM_R1_ROLE = "trackpad_aim_r1_role"
+    internal const val TRACKPAD_AIM_L2_ROLE = "trackpad_aim_l2_role"
+    internal const val TRACKPAD_AIM_R2_ROLE = "trackpad_aim_r2_role"
     internal const val TRACKPAD_AIM_TAP_MODE = "trackpad_aim_tap_mode"
     private const val TRACKPAD_PLAYFIELD = "trackpad_aim_playfield"
     private const val TRACKPAD_TAP_TARGET = "trackpad_aim_tap_target"
@@ -270,6 +275,8 @@ object Prefs {
 
     fun mousePassFaceButtons(ctx: Context) = sp(ctx).getBoolean(MOUSE_PASS_FACE_BUTTONS, false)
     fun setMousePassFaceButtons(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(MOUSE_PASS_FACE_BUTTONS, value).apply()
+    fun mouseDpadArrows(ctx: Context) = sp(ctx).getBoolean(MOUSE_DPAD_ARROWS, false)
+    fun setMouseDpadArrows(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean(MOUSE_DPAD_ARROWS, value).apply()
 
     fun mouseIdleHide(ctx: Context) = ProfileStore.profileToggle(sp(ctx), ProfileOption.HIDE_CURSOR)
     fun setMouseIdleHide(ctx: Context, v: Boolean) =
@@ -334,6 +341,10 @@ object Prefs {
 
     internal fun setTrackpadAimTriggers(ctx: Context, value: dev.popcat19.thorutil.trackpad.AimKeys) =
         sp(ctx).edit().putString(TRACKPAD_AIM_TRIGGERS, value.name).apply()
+    internal fun trackpadAimRole(ctx: Context, key: String, default: dev.popcat19.thorutil.trackpad.AimInputRole) =
+        dev.popcat19.thorutil.trackpad.AimInputRole.entries.firstOrNull { it.name == sp(ctx).getString(key, null) } ?: default
+    internal fun setTrackpadAimRole(ctx: Context, key: String, value: dev.popcat19.thorutil.trackpad.AimInputRole) =
+        sp(ctx).edit().putString(key, value.name).apply()
 
     internal fun trackpadAimTapMode(ctx: Context): AimTapMode {
         val saved = sp(ctx).getString(TRACKPAD_AIM_TAP_MODE, null)

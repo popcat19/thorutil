@@ -12,6 +12,8 @@ internal enum class AimTapMode(val label: String) {
     KEYBOARD("Z / X"), TOUCHSCREEN("Touchscreen"), BUTTONS("Buttons only"),
 }
 
+internal enum class AimInputRole(val label: String) { AIM("Aim"), TAP("Tap"), DISABLED("Disabled") }
+
 internal enum class AimPhase { DOWN, MOVE, UP, HOVER }
 
 internal data class AimButton(val physicalRight: Boolean, val trigger: Boolean) {

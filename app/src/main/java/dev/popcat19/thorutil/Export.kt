@@ -41,6 +41,7 @@ object Export {
         "mouse_ignore_touch_focus" to Section.MOUSE,
         Prefs.MOUSE_WITH_TRACKPAD to Section.MOUSE,
         Prefs.MOUSE_PASS_FACE_BUTTONS to Section.MOUSE,
+        Prefs.MOUSE_DPAD_ARROWS to Section.MOUSE,
         Prefs.TRACKPAD_ALT_OPACITY to Section.TRACKPAD,
         Prefs.TRACKPAD_SENSITIVITY to Section.TRACKPAD,
         Prefs.TRACKPAD_MOUSE_BUTTONS to Section.TRACKPAD,
@@ -59,6 +60,10 @@ object Export {
         Prefs.TRACKPAD_AIM_FULLSCREEN to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_KEYS to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_TRIGGERS to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_L1_ROLE to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_R1_ROLE to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_L2_ROLE to Section.TRACKPAD,
+        Prefs.TRACKPAD_AIM_R2_ROLE to Section.TRACKPAD,
         Prefs.TRACKPAD_AIM_TAP_MODE to Section.TRACKPAD,
         ProfileOption.HIDE_CURSOR.key to Section.MOUSE,
         "mouse_idle_hide_s" to Section.MOUSE,
@@ -133,6 +138,7 @@ object Export {
             ProfileOption.REVERSE_PORTRAIT.key to Prefs.rotationReverseInCycle(ctx),
             Prefs.MOUSE_WITH_TRACKPAD to Prefs.mouseWithTrackpad(ctx),
             Prefs.MOUSE_PASS_FACE_BUTTONS to Prefs.mousePassFaceButtons(ctx),
+            Prefs.MOUSE_DPAD_ARROWS to Prefs.mouseDpadArrows(ctx),
             Prefs.TRACKPAD_ALT_OPACITY to Prefs.trackpadAltOpacity(ctx),
             Prefs.TRACKPAD_SENSITIVITY to Prefs.trackpadSensitivity(ctx),
             Prefs.TRACKPAD_MOUSE_BUTTONS to Prefs.trackpadMouseButtons(ctx),
@@ -151,6 +157,10 @@ object Export {
             Prefs.TRACKPAD_AIM_FULLSCREEN to Prefs.trackpadAimFullscreen(ctx),
             Prefs.TRACKPAD_AIM_KEYS to Prefs.trackpadAimKeys(ctx).name,
             Prefs.TRACKPAD_AIM_TRIGGERS to Prefs.trackpadAimTriggers(ctx).name,
+            Prefs.TRACKPAD_AIM_L1_ROLE to Prefs.trackpadAimRole(ctx, Prefs.TRACKPAD_AIM_L1_ROLE, dev.popcat19.thorutil.trackpad.AimInputRole.AIM).name,
+            Prefs.TRACKPAD_AIM_R1_ROLE to Prefs.trackpadAimRole(ctx, Prefs.TRACKPAD_AIM_R1_ROLE, dev.popcat19.thorutil.trackpad.AimInputRole.DISABLED).name,
+            Prefs.TRACKPAD_AIM_L2_ROLE to Prefs.trackpadAimRole(ctx, Prefs.TRACKPAD_AIM_L2_ROLE, dev.popcat19.thorutil.trackpad.AimInputRole.TAP).name,
+            Prefs.TRACKPAD_AIM_R2_ROLE to Prefs.trackpadAimRole(ctx, Prefs.TRACKPAD_AIM_R2_ROLE, dev.popcat19.thorutil.trackpad.AimInputRole.DISABLED).name,
             Prefs.TRACKPAD_AIM_TAP_MODE to Prefs.trackpadAimTapMode(ctx).name,
         )) {
             if (sections[key] in s) j.put(key, value)
@@ -193,7 +203,7 @@ object Export {
         for ((k, v) in entries) {
             if (section(k) !in selected) continue
             when (k) {
-                Prefs.AYN_TRACKPAD_SHORTCUT, Prefs.MOUSE_WITH_TRACKPAD, Prefs.MOUSE_PASS_FACE_BUTTONS,
+                Prefs.AYN_TRACKPAD_SHORTCUT, Prefs.MOUSE_WITH_TRACKPAD, Prefs.MOUSE_PASS_FACE_BUTTONS, Prefs.MOUSE_DPAD_ARROWS,
                 Prefs.TRACKPAD_MOUSE_BUTTONS, Prefs.TRACKPAD_MOUSE_STICKS, Prefs.TRACKPAD_START_TOP_TOUCH,
                 Prefs.TRACKPAD_HID, Prefs.TRACKPAD_TOP_PAD, Prefs.TRACKPAD_NATURAL_SCROLL,
                 Prefs.TRACKPAD_AIM_MIRROR, Prefs.TRACKPAD_AIM_GYRO,
@@ -205,6 +215,8 @@ object Export {
                 Prefs.TRACKPAD_SENSITIVITY -> require(v is Int && v in 25..300) { "Invalid trackpad sensitivity" }
                 Prefs.TRACKPAD_AIM_KEYS, Prefs.TRACKPAD_AIM_TRIGGERS ->
                     require(AimKeys.entries.any { it.name == v }) { "Invalid aim buttons" }
+                Prefs.TRACKPAD_AIM_L1_ROLE, Prefs.TRACKPAD_AIM_R1_ROLE, Prefs.TRACKPAD_AIM_L2_ROLE, Prefs.TRACKPAD_AIM_R2_ROLE ->
+                    require(dev.popcat19.thorutil.trackpad.AimInputRole.entries.any { it.name == v }) { "Invalid aim input role" }
                 Prefs.TRACKPAD_AIM_TAP_MODE -> require(AimTapMode.entries.any { it.name == v }) { "Invalid aim tap mode" }
                 Prefs.TRACKPAD_AIM_GEOMETRY -> {
                     val geometry = requireNotNull(AimGeometry.decode(v as? String)) { "Invalid aim geometry" }

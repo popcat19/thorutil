@@ -76,10 +76,10 @@ class AbsoluteAimMapTest {
     }
 
     @Test
-    fun buttonsOnlyDefaultsToFullScreenAndCanUseASmallerRectangle() {
+    fun buttonsOnlyDefaultsToCenteredAimWithTrackpadMarginAndCanResize() {
         val defaults = AimGeometry()
-        val full = AbsoluteAimMap.bottomArea(1240, 1080, defaults.bottomButtons, true, AimRotation())
-        assertEquals(AbsoluteAimMap.Region(0, 0, 1240, 1080), full.region)
+        val centered = AbsoluteAimMap.bottomArea(1240, 1080, defaults.bottomButtons, true, AimRotation())
+        assertEquals(AbsoluteAimMap.Region(155, 135, 930, 810), centered.region)
         val smaller = defaults.bottomButtons.copy(width = 50, height = 25, x = 100, y = 0)
         val area = AbsoluteAimMap.bottomArea(1240, 1080, smaller, true, AimRotation())
         assertEquals(AbsoluteAimMap.Region(620, 0, 620, 270), area.region)

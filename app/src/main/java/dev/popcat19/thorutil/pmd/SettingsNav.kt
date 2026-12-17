@@ -45,10 +45,9 @@ enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: Strin
     AMOLED(SettingsPane.DISPLAY, 7, "AMOLED calibration"),
 
     AYN(SettingsPane.CONTROLS, 0, "AYN Combos"),
-    MOUSE(SettingsPane.CONTROLS, 1, "Mouse Emu"),
+    MOUSE(SettingsPane.CONTROLS, 1, "Mouse & Trackpad"),
     MOUSE_MAP(SettingsPane.CONTROLS, 2, "Mouse Map"),
     STICK_RGB(SettingsPane.CONTROLS, 3, "Stick RGB"),
-    TRACKPAD(SettingsPane.CONTROLS, 4, "Trackpad"),
 
     FAN(SettingsPane.THERMAL, 0, "Fan Curve"),
     PERF(SettingsPane.THERMAL, 1, "Perf Profile"),
@@ -69,7 +68,7 @@ enum class SettingsCardId(val pane: SettingsPane, val row: Int, val title: Strin
 object SettingsNav {
     fun visibleCards(experimentalShell: Boolean): Set<SettingsCardId> =
         if (experimentalShell) {
-            SettingsCardId.entries.toSet()
+            SettingsCardId.entries.toCollection(LinkedHashSet())
         } else {
             SettingsCardId.entries.filterTo(LinkedHashSet()) {
                 it != SettingsCardId.RECENTS && it != SettingsCardId.LAUNCHER

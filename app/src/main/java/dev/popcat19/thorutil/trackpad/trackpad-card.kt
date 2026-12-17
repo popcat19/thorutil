@@ -44,13 +44,12 @@ import kotlin.math.roundToInt
 // Purpose: Configure and start relative Trackpad or Absolute aim from Controls.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
+internal fun TrackpadCard(epoch: Int) {
     val ctx = LocalContext.current
     val palette = LocalPmdPalette.current
     val active = TrackpadSession.active
     val starting = TrackpadSession.starting
     val body = MaterialTheme.typography.bodySmall
-    var shortcut by remember(ctx, epoch) { mutableStateOf(Prefs.aynTrackpadShortcut(ctx)) }
     var mouseButtons by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseButtons(ctx)) }
     var mouseSticks by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadMouseSticks(ctx)) }
     var hid by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadHid(ctx)) }
@@ -75,6 +74,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     val defaults = remember { AimGeometry() }
     val layout = geometry.forHand(leftHanded)
     var previousGeometry by remember(ctx, epoch) { mutableStateOf(Prefs.trackpadAimUndo(ctx)) }
+    var roleOverrides by remember(ctx, epoch) { mutableStateOf(emptyMap<String, AimInputRole>()) }
     val canStart = !active && !starting
     val undo = remember(ctx, canStart, tapMode) { AimGeometryUndo() }
 
@@ -90,7 +90,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader("Trackpad")
+        PmdCardHeader("Trackpad controls")
         PmdButton(
             text = when {
                 active -> "Return to passthrough"
@@ -103,16 +103,6 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
         )
         TrackpadSession.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = body) }
         Text("Swipe to move. Tap with one, two, or three fingers for left, right, or middle click. Tap, then touch and hold to drag. A bottom-right tap also right-clicks. Swipe with two fingers to scroll. Tap with four fingers for passthrough.", style = body)
-
-        SwitchRow(
-            title = "AYN + L3 shortcut",
-            subtitle = "Hold AYN and press L3 once for Trackpad or twice for Absolute aim. Press L3 once while either mode is active to return to passthrough.",
-            checked = shortcut,
-        ) {
-            Prefs.setAynTrackpadShortcut(ctx, it)
-            shortcut = it
-            onShortcutChange()
-        }
 
         SwitchRow(
             title = "HID keyboard",
@@ -275,6 +265,12 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 layout.playfield.width.toFloat() * it.width() /
                     (layout.playfield.height * it.height()).coerceAtLeast(1)
             } ?: 1f
+            val bottomDisplay = ctx.getSystemService(DisplayManager::class.java).getDisplay(AynActions.BOTTOM)
+            val bottomBounds = bottomDisplay?.let {
+                ctx.createDisplayContext(it).getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+            }
+            val bottomWidth = bottomBounds?.width()?.coerceAtLeast(1) ?: 1
+            val bottomHeight = bottomBounds?.height()?.coerceAtLeast(1) ?: 1
             AimRegionPreview(AynActions.BOTTOM, tapsBehind = true) { width, height ->
                 (if (fullScreenAim && !dualAim) {
                     listOf(AbsoluteAimMap.AimArea(AbsoluteAimMap.Region(0, 0, width, height), AimRotation()))
@@ -283,7 +279,7 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
             }
             AimRegionSettings(
                 if (dualAim) "Primary aim" else "Bottom aim", layout.bottom(tapMode),
-                square = false, aspectRatioLocked = !buttonsOnly, onEditing = undo::editingChanged,
+                square = false, aspectRatioLocked = !buttonsOnly, baseWidth = bottomWidth, baseHeight = bottomHeight, sizeUsesShortSide = !buttonsOnly, aspectRatio = playfieldAspect, onEditing = undo::editingChanged,
             ) { update ->
                 val updated = if (buttonsOnly) layout.copy(bottomButtons = update(layout.bottomButtons))
                 else layout.copy(bottomSquare = update(layout.bottomSquare))
@@ -305,7 +301,8 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 }
                 AimRegionSettings(
                     "Second aim", layout.secondBottom(tapMode), square = false,
-                    aspectRatioLocked = !buttonsOnly, onEditing = undo::editingChanged,
+                    aspectRatioLocked = !buttonsOnly, baseWidth = bottomWidth, baseHeight = bottomHeight,
+                    sizeUsesShortSide = !buttonsOnly, aspectRatio = playfieldAspect, onEditing = undo::editingChanged,
                 ) { update ->
                     val updated = if (buttonsOnly) layout.copy(secondButtons = update(layout.secondButtons))
                     else layout.copy(secondSquare = update(layout.secondSquare))
@@ -318,11 +315,11 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 listOf(AbsoluteAimMap.AimArea(layout.playfield.rectangle(width, height), AimRotation())) to tap
             }
             Text(if (fullScreenAim && !dualAim) "Full-screen aim uses the whole bottom display." else "Aim-pad shape follows the Playfield width-to-height ratio.", style = body)
-            AimRegionSettings("Playfield", layout.playfield, square = false, onEditing = undo::editingChanged) {
+            AimRegionSettings("Playfield", layout.playfield, square = false, baseWidth = topBounds?.width() ?: 1, baseHeight = topBounds?.height() ?: 1, onEditing = undo::editingChanged) {
                 editGeometry(layout.copy(playfield = it(layout.playfield)).forHand(leftHanded))
             }
             if (tapMode == AimTapMode.TOUCHSCREEN) {
-                AimRegionSettings("Touchscreen target", layout.tapTarget, square = false, onEditing = undo::editingChanged) {
+                AimRegionSettings("Touchscreen target", layout.tapTarget, square = false, baseWidth = topBounds?.width() ?: 1, baseHeight = topBounds?.height() ?: 1, onEditing = undo::editingChanged) {
                     editGeometry(layout.copy(tapTarget = it(layout.tapTarget)).forHand(leftHanded))
                 }
             }
@@ -334,28 +331,21 @@ internal fun TrackpadCard(epoch: Int, onShortcutChange: () -> Unit) {
                 mirror = it
                 Prefs.setTrackpadAimMirror(ctx, it)
             }
-            val tapSide = if (leftHanded) "R1/R2" else "L1/L2"
-            SwitchRow(
-                title = "$tapSide use tap area",
-                checked = buttonTaps && !buttonsOnly,
-                enabled = !buttonsOnly,
-                subtitle = "Use tap slots 1 and 2 with Z/X or Touchscreen output.",
-            ) {
-                buttonTaps = it
-                Prefs.setTrackpadAimButtonTaps(ctx, it)
+            Text("Controller inputs", style = body)
+            val roleControls = listOf(
+                Triple("L1", Prefs.TRACKPAD_AIM_L1_ROLE, if (leftHanded) AimInputRole.DISABLED else AimInputRole.AIM),
+                Triple("R1", Prefs.TRACKPAD_AIM_R1_ROLE, if (leftHanded) AimInputRole.AIM else AimInputRole.DISABLED),
+                Triple("L2", Prefs.TRACKPAD_AIM_L2_ROLE, if (leftHanded) AimInputRole.DISABLED else AimInputRole.TAP),
+                Triple("R2", Prefs.TRACKPAD_AIM_R2_ROLE, if (leftHanded) AimInputRole.TAP else AimInputRole.DISABLED),
+            )
+            roleControls.forEach { (label, key, default) ->
+                Text(label, style = body)
+                val role = roleOverrides[key] ?: Prefs.trackpadAimRole(ctx, key, default)
+                PmdSegmentedRow(AimInputRole.entries.map { it.label }, AimInputRole.entries.indexOf(role), enabled = canStart, onSelect = {
+                    roleOverrides = roleOverrides + (key to AimInputRole.entries[it])
+                    Prefs.setTrackpadAimRole(ctx, key, AimInputRole.entries[it])
+                })
             }
-            val buttonOptions = AimKeys.entries.filter { it.forMode(tapMode) == it }
-            val buttonLabels = buttonOptions.map { it.label }
-            Text(if (buttonTaps && !buttonsOnly) "Shoulder (${if (leftHanded) "L1" else "R1"})" else "Shoulders (L1 / R1)", style = body)
-            PmdSegmentedRow(buttonLabels, buttonOptions.indexOf(keys.forMode(tapMode)), onSelect = {
-                keys = buttonOptions[it]
-                Prefs.setTrackpadAimKeys(ctx, keys)
-            })
-            Text(if (buttonTaps && !buttonsOnly) "Trigger (${if (leftHanded) "L2" else "R2"})" else "Triggers (L2 / R2)", style = body)
-            PmdSegmentedRow(buttonLabels, buttonOptions.indexOf(triggers.forMode(tapMode)), onSelect = {
-                triggers = buttonOptions[it]
-                Prefs.setTrackpadAimTriggers(ctx, triggers)
-            })
         }
     }
 }
@@ -405,23 +395,44 @@ private fun AimRegionSettings(
     value: AbsoluteAimMap.Placement,
     square: Boolean,
     aspectRatioLocked: Boolean = false,
+    baseWidth: Int = 1,
+    baseHeight: Int = 1,
+    sizeUsesShortSide: Boolean = false,
+    aspectRatio: Float = 1f,
     onEditing: (String, Boolean) -> Unit,
     onChange: ((AbsoluteAimMap.Placement) -> AbsoluteAimMap.Placement) -> Unit,
 ) {
+    val shortSide = minOf(baseWidth, baseHeight).coerceAtLeast(1)
     @Composable
-    fun field(name: String, current: Int, range: ClosedFloatingPointRange<Float>, update: AbsoluteAimMap.Placement.(Int) -> AbsoluteAimMap.Placement) {
+    fun field(name: String, current: Int, range: ClosedFloatingPointRange<Float>, unit: String, update: AbsoluteAimMap.Placement.(Int) -> AbsoluteAimMap.Placement) {
         val title = "$label $name"
-        NumberSetting(title, current.toFloat(), range, 1f, 0, "%", inlineRail = true,
-            onEditingChange = { onEditing(title, it) }) { input ->
-            onChange { it.update(input.roundToInt()) }
+        NumberSetting(title, current.toFloat(), range, 1f, 0, unit, inlineRail = true,
+            onEditingChange = { onEditing(title, it) }) { input -> onChange { it.update(input.roundToInt()) } }
+    }
+    val sizeBase = if (sizeUsesShortSide) shortSide else baseWidth.coerceAtLeast(1)
+    val widthPx = value.width * sizeBase / 100
+    field(if (square || aspectRatioLocked) "width" else "width", widthPx, 1f..sizeBase.toFloat(), "px") {
+        val percent = (it * 100f / sizeBase).roundToInt().coerceIn(5, 100)
+        copy(width = percent, height = if (square) percent else height)
+    }
+    if (!square && !aspectRatioLocked) {
+        val heightPx = value.height * baseHeight.coerceAtLeast(1) / 100
+        field("height", heightPx, 1f..baseHeight.coerceAtLeast(1).toFloat(), "px") {
+            copy(height = (it * 100f / baseHeight.coerceAtLeast(1)).roundToInt().coerceIn(5, 100))
         }
     }
-    field(if (square || aspectRatioLocked) "size" else "width", value.width, 5f..100f) {
-        copy(width = it, height = if (square) it else height)
+    val ratio = aspectRatio.coerceIn(0.05f, 20f)
+    val regionWidth = if (sizeUsesShortSide) widthPx else value.width * baseWidth.coerceAtLeast(1) / 100
+    val regionHeight = if (aspectRatioLocked) (regionWidth / ratio).roundToInt().coerceAtLeast(1) else value.height * baseHeight.coerceAtLeast(1) / 100
+    val positionWidth = if (aspectRatioLocked) (regionHeight * ratio).roundToInt().coerceAtLeast(1) else regionWidth
+    field("left", value.x * (baseWidth - positionWidth).coerceAtLeast(0) / 100, 0f..(baseWidth - positionWidth).coerceAtLeast(0).toFloat(), "px") {
+        val available = (baseWidth - positionWidth).coerceAtLeast(0)
+        copy(x = if (available == 0) 0 else (it * 100f / available).roundToInt().coerceIn(0, 100))
     }
-    if (!square && !aspectRatioLocked) field("height", value.height, 5f..100f) { copy(height = it) }
-    field("horizontal position", value.x, 0f..100f) { copy(x = it) }
-    field("vertical position", value.y, 0f..100f) { copy(y = it) }
+    field("top", value.y * (baseHeight - regionHeight).coerceAtLeast(0) / 100, 0f..(baseHeight - regionHeight).coerceAtLeast(0).toFloat(), "px") {
+        val available = (baseHeight - regionHeight).coerceAtLeast(0)
+        copy(y = if (available == 0) 0 else (it * 100f / available).roundToInt().coerceIn(0, 100))
+    }
 }
 
 @Composable

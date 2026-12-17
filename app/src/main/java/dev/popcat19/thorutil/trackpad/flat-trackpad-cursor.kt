@@ -105,11 +105,12 @@ internal class FlatTrackpadCursor(
         exit: () -> Unit,
         onTouchDown: (Long) -> Unit,
         tapContacts: AimTapContacts?,
+        outsideTrackpad: TrackpadTouchView? = null,
         send: (String) -> Unit,
     ): AbsoluteAimView = AbsoluteAimView(
         ctx, position.width, position.height, target, geometry, tapMode, leftHanded,
         gyroEnabled, dualAim, fullScreenAim, target.width.toFloat() / target.height, rotation, guideColor, mirror,
-        context.resources.displayMetrics.densityDpi, exit, onTouchDown, tapContacts,
+        context.resources.displayMetrics.densityDpi, exit, onTouchDown, tapContacts, outsideTrackpad,
     ) { phase, point ->
         position.place(point)
         view.invalidate()

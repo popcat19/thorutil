@@ -190,8 +190,7 @@ object SettingsCardSummaries {
                 title = "AYN combos",
                 badges = listOf(PmdSummaryBadge(if (on) "ON" else "OFF")),
                 peek = if (on) {
-                    val trackpad = if (Prefs.aynTrackpadShortcut(ctx)) " · Trackpad on AYN + L3" else ""
-                    "Recents on $recents$trackpad"
+                    "Recents on $recents"
                 } else {
                     "Accessibility combo service off"
                 },
@@ -217,10 +216,6 @@ object SettingsCardSummaries {
         SettingsCardId.STICK_RGB -> PmdCardSummary(
             title = "Stick RGB",
             peek = "Left and right colors · Shared brightness",
-        )
-        SettingsCardId.TRACKPAD -> PmdCardSummary(
-            title = "Trackpad",
-            peek = "Use the bottom screen to control the top pointer",
         )
         SettingsCardId.FAN -> {
             val managed = Prefs.fanManaged(ctx)
@@ -456,7 +451,7 @@ object SettingsCardSummaries {
                 Bg.post { Daemon.stopManually(ctx) }
             },
         )
-        SettingsCardId.MOUSE_MAP, SettingsCardId.STICK_RGB, SettingsCardId.TRACKPAD -> emptyList()
+        SettingsCardId.MOUSE_MAP, SettingsCardId.STICK_RGB -> emptyList()
         SettingsCardId.FAN -> {
             val managed = Prefs.fanManaged(ctx)
             listOf(

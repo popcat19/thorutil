@@ -46,6 +46,8 @@ internal object TrackpadSession {
         Prefs.TRACKPAD_AIM_GEOMETRY,
         Prefs.TRACKPAD_AIM_LEFT_HANDED, Prefs.TRACKPAD_AIM_KEYS,
         Prefs.TRACKPAD_AIM_TRIGGERS, Prefs.TRACKPAD_AIM_BUTTON_TAPS,
+        Prefs.TRACKPAD_AIM_L1_ROLE, Prefs.TRACKPAD_AIM_R1_ROLE,
+        Prefs.TRACKPAD_AIM_L2_ROLE, Prefs.TRACKPAD_AIM_R2_ROLE,
     )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
@@ -78,7 +80,7 @@ internal object TrackpadSession {
         scope.launch {
             if (starting || switchingMode) return@launch
             if (active) {
-                val switchMode = absolute && !absoluteMode
+                val switchMode = absolute != absoluteMode
                 val previous = job
                 stop()
                 if (!switchMode) return@launch
@@ -322,7 +324,17 @@ internal object TrackpadSession {
                 }
                 val gyroEnabled = absolute && Prefs.trackpadAimGyro(ctx)
                 val heldTapSlots = mutableMapOf<Int, Int>()
-                val heldAimMappings = mutableMapOf<Int, Pair<Boolean, AimKeys>>()
+                val heldAimMappings = mutableMapOf<Int, Int>()
+                val roleKeyHolds = intArrayOf(0, 0)
+                fun holdRoleKey(keyCode: Int, pressed: Boolean) {
+                    val index = if (keyCode == KeyEvent.KEYCODE_Z) 0 else 1
+                    val before = roleKeyHolds[index]
+                    roleKeyHolds[index] = if (pressed) before + 1 else (before - 1).coerceAtLeast(0)
+                    if ((before == 0) != (roleKeyHolds[index] == 0)) {
+                        val action = if (pressed) "down" else "up"
+                        if (commands.trySend("key-$action $keyCode").isFailure) stop()
+                    }
+                }
                 val heldDpadHelper = mutableMapOf<Int, Boolean>()
                 var aimView: AbsoluteAimView? = null
                 fun relative(wc: Context, source: Int) = TrackpadTouchView(
@@ -339,10 +351,11 @@ internal object TrackpadSession {
                 }
                 val shown = surface.show(palette, absolute, hid) { wc ->
                     if (playfield != null) {
+                        val outsideTrackpad = if (tapMode == AimTapMode.BUTTONS) relative(wc, AimKeyHolds.TAP) else null
                         checkNotNull(flatCursor).aimSurface(
                             wc, palette.base04Argb, playfield, checkNotNull(geometry), mirror, tapMode, gyroEnabled,
                             dualAim, sessionFullScreenAim, leftHanded,
-                            ::stop, { lastAimDown = it }, tapContacts,
+                            ::stop, { lastAimDown = it }, tapContacts, outsideTrackpad,
                         ) { command ->
                             if (commands.trySend(command).isFailure && !command.startsWith("touch-move ") && !command.startsWith("hover ")) stop()
                         }.also { aimView = it; currentAimView = it; refreshAimConfig(ctx) }
@@ -387,6 +400,10 @@ internal object TrackpadSession {
                 flatCursor?.show()
                 if (fromShortcut) RecentsOverlay.dismissOnDisplay(AynActions.BOTTOM)
                 gamepadInput = input@{ code, pressed ->
+                    if (absolute && code == KeyEvent.KEYCODE_BUTTON_SELECT) {
+                        if (pressed) stop()
+                        return@input true
+                    }
                     if (startTopTouch && code == KeyEvent.KEYCODE_BUTTON_START) {
                         if (pressed) {
                             val block = topTouchBlock
@@ -407,7 +424,7 @@ internal object TrackpadSession {
                         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> code
                         else -> null
                     }
-                    if (absolute && Prefs.mouseWithTrackpad(ctx) && dpadKey != null) {
+                    if (absolute && Prefs.mouseDpadArrows(ctx) && dpadKey != null) {
                         if (pressed) {
                             if (heldDpadHelper.containsKey(code)) return@input true
                             val useHelper = !Daemon.state().active
@@ -445,6 +462,7 @@ internal object TrackpadSession {
                         }
                         return@input true
                     }
+                    if (!absolute) return@input false
                     val aimButton = when (code) {
                         KeyEvent.KEYCODE_BUTTON_L1 -> AimButton(physicalRight = false, trigger = false)
                         KeyEvent.KEYCODE_BUTTON_R1 -> AimButton(physicalRight = true, trigger = false)
@@ -453,40 +471,47 @@ internal object TrackpadSession {
                         else -> return@input false
                     }
                     if (pressed) {
+                        if (code in heldTapSlots || code in heldAimMappings) return@input true
                         val left = Prefs.trackpadAimLeftHanded(ctx)
-                        val slot = aimButton.tapSlot(Prefs.trackpadAimButtonTaps(ctx), left)
-                        if (slot != null && currentTapContacts != null) {
-                            heldTapSlots[code] = slot
-                            val x = if ((slot == 1) xor left) 0.75f else 0.25f
-                            currentTapContacts?.button(slot, true, x)
-                            return@input true
-                        }
                         val right = aimButton.right(left)
-                        val source = if (aimButton.trigger) Prefs.trackpadAimTriggers(ctx) else Prefs.trackpadAimKeys(ctx)
-                        val mapping = source.forMode(tapMode)
-                        if (mapping == AimKeys.PASSTHROUGH) return@input false
-                        heldAimMappings[code] = right to mapping
-                        when (mapping) {
-                            AimKeys.KEYBOARD -> keyHolds.update(right, if (aimButton.trigger) AimKeyHolds.TRIGGER else AimKeyHolds.SHOULDER, true)
-                            AimKeys.MOUSE -> mouseHolds.update(right, if (aimButton.trigger) AimKeyHolds.TRIGGER else AimKeyHolds.SHOULDER, true)
-                            AimKeys.PASSTHROUGH -> Unit
+                        val roleKey = when (code) {
+                            KeyEvent.KEYCODE_BUTTON_L1 -> Prefs.TRACKPAD_AIM_L1_ROLE
+                            KeyEvent.KEYCODE_BUTTON_R1 -> Prefs.TRACKPAD_AIM_R1_ROLE
+                            KeyEvent.KEYCODE_BUTTON_L2 -> Prefs.TRACKPAD_AIM_L2_ROLE
+                            else -> Prefs.TRACKPAD_AIM_R2_ROLE
                         }
-                        return@input true
+                        val defaultRole = when {
+                            aimButton.trigger && aimButton.physicalRight == left -> AimInputRole.TAP
+                            !aimButton.trigger && aimButton.physicalRight == left -> AimInputRole.AIM
+                            else -> AimInputRole.DISABLED
+                        }
+                        when (Prefs.trackpadAimRole(ctx, roleKey, defaultRole)) {
+                            AimInputRole.DISABLED -> return@input true
+                            AimInputRole.TAP -> {
+                                if (tapMode == AimTapMode.BUTTONS) return@input false
+                                val slot = if (aimButton.physicalRight xor left) 1 else 0
+                                heldTapSlots[code] = slot
+                                if (tapMode == AimTapMode.KEYBOARD) tapKeyAlternator.update(slot, true)
+                                else currentTapContacts?.button(slot, true, if (slot == 0) 0.25f else 0.75f)
+                                return@input true
+                            }
+                            AimInputRole.AIM -> {
+                                heldAimMappings[code] = KeyEvent.KEYCODE_X
+                                holdRoleKey(KeyEvent.KEYCODE_X, true)
+                                return@input true
+                            }
+                        }
                     }
                     heldTapSlots.remove(code)?.let { slot ->
-                        val left = Prefs.trackpadAimLeftHanded(ctx)
-                        val x = if ((slot == 1) xor left) 0.75f else 0.25f
-                        currentTapContacts?.button(slot, false, x)
+                        if (tapMode == AimTapMode.KEYBOARD) tapKeyAlternator.update(slot, false)
+                        else currentTapContacts?.button(slot, false, if (slot == 0) 0.25f else 0.75f)
                         return@input true
                     }
-                    val (right, mapping) = heldAimMappings.remove(code) ?: return@input false
-                    val source = if (aimButton.trigger) AimKeyHolds.TRIGGER else AimKeyHolds.SHOULDER
-                    when (mapping) {
-                        AimKeys.KEYBOARD -> keyHolds.update(right, source, false)
-                        AimKeys.MOUSE -> mouseHolds.update(right, source, false)
-                        AimKeys.PASSTHROUGH -> return@input false
+                    heldAimMappings.remove(code)?.let { key ->
+                        holdRoleKey(key, false)
+                        return@input true
                     }
-                    true
+                    false
                 }
                 lastAimDown = null
                 captureStart = SystemClock.uptimeMillis()

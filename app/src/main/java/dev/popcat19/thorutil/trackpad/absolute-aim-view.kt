@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import android.view.ViewConfiguration
@@ -48,6 +49,7 @@ internal class AbsoluteAimView(
     private val exit: () -> Unit,
     private val onTouchDown: (Long) -> Unit,
     private var tapContacts: AimTapContacts?,
+    private val outsideTrackpad: TrackpadTouchView?,
     private val aim: (AimPhase, AbsoluteAimMap.Point) -> Unit,
 ) : FrameLayout(ctx) {
     private var contact = AbsoluteAimContact(if (dualAim) 2 else 1)
@@ -106,6 +108,7 @@ internal class AbsoluteAimView(
 
     init {
         contentDescription = ctx.getString(R.string.trackpad_surface_absolute_hint)
+        outsideTrackpad?.let { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
         addView(foreground, LayoutParams(1, 1))
         preview?.let { foreground.addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
     }
@@ -249,7 +252,10 @@ internal class AbsoluteAimView(
             follow(event)
             joinAim(event, id, area)
         } else {
-            if (!(fullScreenAim && !dualAim)) {
+            if (tapMode == AimTapMode.BUTTONS && outsideTrackpad != null) {
+                contact.markTap(id)
+                outsideTrackpad.dispatchTouchEvent(event)
+            } else if (!(fullScreenAim && !dualAim)) {
                 contact.markTap(id)
                 tapContacts?.press(id, x / width, y / height)
             }
@@ -284,6 +290,7 @@ internal class AbsoluteAimView(
 
     private fun move(event: MotionEvent) {
         follow(event)
+        if (tapMode == AimTapMode.BUTTONS && contact.empty.not() && !aiming) outsideTrackpad?.dispatchTouchEvent(event)
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
             if (contact.owns(id)) continue
@@ -304,6 +311,7 @@ internal class AbsoluteAimView(
             contact.lift(id)
         }
         tapContacts?.lift(id)
+        if (tapMode == AimTapMode.BUTTONS) outsideTrackpad?.dispatchTouchEvent(event)
         pendingConfig?.takeIf { contact.empty }?.let(::applyConfig)
     }
 
@@ -318,6 +326,12 @@ internal class AbsoluteAimView(
         releaseAim()
         contact.cancel()
         tapContacts?.cancel()
+        outsideTrackpad?.let {
+            MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 0f, 0f, 0).also { event ->
+                it.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
         exitGesture.cancel()
         pendingConfig?.let(::applyConfig)
     }

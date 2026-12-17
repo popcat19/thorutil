@@ -81,10 +81,11 @@ object Daemon {
         stopped = false
         val activate = if (active) " -a" else ""
         val faceButtons = if (Prefs.mousePassFaceButtons(ctx)) " -b" else ""
+        val dpadArrows = if (Prefs.mouseDpadArrows(ctx)) " -q" else ""
         val dpad = if (Prefs.mouseRotateDpad(ctx)) " -r" else ""
         val touch = if (Prefs.mouseIgnoreTouchFocus(ctx)) " -t" else ""
         val idle = if (Prefs.mouseIdleHide(ctx)) " -i ${Prefs.mouseIdleHideSec(ctx)}" else ""
-        val args = "-d ${Prefs.deadzone(ctx)} -p ${Prefs.pointerSpeed(ctx)} -s ${Prefs.scrollSpeed(ctx)}$dpad$touch$idle$faceButtons$activate"
+        val args = "-d ${Prefs.deadzone(ctx)} -p ${Prefs.pointerSpeed(ctx)} -s ${Prefs.scrollSpeed(ctx)}$dpad$touch$idle$faceButtons$dpadArrows$activate"
         // Remove stale root-owned touch file before launch so shell-run daemon can overwrite it.
         proc.launch(ctx, args = args, preCmd = "rm -f $TOUCH")
     }
@@ -95,6 +96,10 @@ object Daemon {
     }
 
     fun toggle(): Boolean = proc.signal("-USR1")
+
+    fun toggleMouseEmulation(ctx: Context): Boolean = synchronized(proc.lock) {
+        if (proc.readStateLine() == null) start(ctx, active = true) else proc.signal("-USR1")
+    }
 
     // Fast path: ask the running daemon to pulse its persistent AYN uinput node (<10 ms);
     // falls back to spawning `-k` when the daemon is stopped.

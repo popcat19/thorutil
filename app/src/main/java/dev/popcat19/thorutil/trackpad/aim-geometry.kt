@@ -3,7 +3,7 @@ package dev.popcat19.thorutil.trackpad
 // Purpose: Store the editable aim regions and their default placements.
 internal data class AimGeometry(
     val bottomSquare: AbsoluteAimMap.Placement = AbsoluteAimMap.Placement(75, 75, 50, 0),
-    val bottomButtons: AbsoluteAimMap.Placement = AbsoluteAimMap.Placement(100, 100),
+    val bottomButtons: AbsoluteAimMap.Placement = AbsoluteAimMap.Placement(75, 75, 50, 50),
     val playfield: AbsoluteAimMap.Placement = AbsoluteAimMap.Placement(100, 100),
     val tapTarget: AbsoluteAimMap.Placement = AbsoluteAimMap.Placement(20, 20, 100, 100),
     val rotation: AimRotation = AimRotation(),

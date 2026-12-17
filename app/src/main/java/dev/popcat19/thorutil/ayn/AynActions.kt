@@ -275,10 +275,10 @@ object AynActions {
                 }
             }
             AynAction.SCREEN_LOCK -> toggleScreenLock(ctx)
-            AynAction.TRACKPAD_TOGGLE -> TrackpadSession.toggleFromShortcut(ctx)
+            AynAction.ABSOLUTE_AIM -> TrackpadSession.toggleFromShortcut(ctx, absolute = true)
             AynAction.MOUSE -> {
                 dismissRecentsForAction(ctx)
-                Daemon.toggle()
+                Daemon.toggleMouseEmulation(ctx)
             }
             AynAction.BRIGHTNESS_UP, AynAction.BRIGHTNESS_DOWN -> {
                 stepBrightness(ctx, if (a == AynAction.BRIGHTNESS_UP) 1 else -1)

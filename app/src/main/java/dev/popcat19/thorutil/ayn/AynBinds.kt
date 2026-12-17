@@ -15,13 +15,13 @@ enum class AynAction(val label: String) {
     RECENTS_TOGGLE("Recents toggle"),
     SCREEN_LOCK("Lock screen"),
     MOUSE("Mouse mode"),
-    TRACKPAD_TOGGLE("Trackpad / Absolute aim (double)"),
+    ABSOLUTE_AIM("Absolute aim"),
     BRIGHTNESS_UP("Brightness up (both)"),
     BRIGHTNESS_DOWN("Brightness down (both)"),
 }
 
 object AynBinds {
-    internal const val TRACKPAD_KEY = KeyEvent.KEYCODE_BUTTON_THUMBL
+    internal const val TRACKPAD_X_KEY = KeyEvent.KEYCODE_BUTTON_X
 
     val DEFAULT = mapOf(
         KeyEvent.KEYCODE_BUTTON_L1 to AynAction.FOCUS_TOP,
@@ -30,6 +30,7 @@ object AynBinds {
         KeyEvent.KEYCODE_BUTTON_START to AynAction.SWAP_WINDOWS,
         KeyEvent.KEYCODE_BUTTON_B to AynAction.RECENTS_TOGGLE,
         KeyEvent.KEYCODE_BUTTON_X to AynAction.MOUSE,
+        KeyEvent.KEYCODE_BUTTON_A to AynAction.ABSOLUTE_AIM,
         KeyEvent.KEYCODE_VOLUME_UP to AynAction.BRIGHTNESS_UP,
         KeyEvent.KEYCODE_VOLUME_DOWN to AynAction.BRIGHTNESS_DOWN,
     )
@@ -52,7 +53,7 @@ object AynBinds {
             (!Prefs.aynBackGestures(ctx) || (Prefs.appVolumeEnabled(ctx) && Prefs.appVolumeBackVol(ctx))),
         recents = !Prefs.aynHomeDoubleRecents(ctx),
         screenLock = Prefs.aynScreenLock(ctx),
-        trackpadShortcut = Prefs.aynTrackpadShortcut(ctx),
+        trackpadShortcut = false,
     )
 
     internal fun aynBinds(
@@ -77,10 +78,8 @@ object AynBinds {
         if (screenLock) {
             m[KeyEvent.KEYCODE_BUTTON_Y] = AynAction.SCREEN_LOCK
         }
-        if (trackpadShortcut) {
-            m[TRACKPAD_KEY] = AynAction.TRACKPAD_TOGGLE
-        }
-        m[KeyEvent.KEYCODE_BUTTON_X] = AynAction.MOUSE
+        m[TRACKPAD_X_KEY] = AynAction.MOUSE
+        m[KeyEvent.KEYCODE_BUTTON_A] = AynAction.ABSOLUTE_AIM
         m[KeyEvent.KEYCODE_VOLUME_UP] = AynAction.BRIGHTNESS_UP
         m[KeyEvent.KEYCODE_VOLUME_DOWN] = AynAction.BRIGHTNESS_DOWN
         return m

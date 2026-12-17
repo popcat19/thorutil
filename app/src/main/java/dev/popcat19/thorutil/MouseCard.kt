@@ -29,6 +29,7 @@ import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.trackpad.TrackpadCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -143,6 +144,14 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             act { if (Daemon.state().running) Daemon.restart(ctx) }
         }
         SwitchRow(
+            title = "Convert D-pad to keyboard arrows",
+            subtitle = "Send controller D-pad presses to the active app as HID arrow keys while Mouse Emu is on.",
+            checked = Prefs.mouseDpadArrows(ctx),
+        ) {
+            Prefs.setMouseDpadArrows(ctx, it)
+            act { if (Daemon.state().running) Daemon.restart(ctx) }
+        }
+        SwitchRow(
             title = "Allow Mouse Emu with Trackpad",
             subtitle = "Use the controller pointer on the top display during mouse-based Trackpad sessions. Applies when Trackpad starts.",
             checked = withTrackpad,
@@ -175,6 +184,8 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         NumberSetting("Deadzone", dz, 0f..0.4f, 0.01f, 2, inlineRail = true) { dz = it }
         NumberSetting("Pointer speed", ptr, 200f..4000f, 50f, 0, "px/s", inlineRail = true) { ptr = it }
         NumberSetting("Scroll speed", scr, 1f..60f, 1f, 0, "detents/s", inlineRail = true) { scr = it }
+        PmdDivider()
+        TrackpadCard(epoch)
     }
 }
 
