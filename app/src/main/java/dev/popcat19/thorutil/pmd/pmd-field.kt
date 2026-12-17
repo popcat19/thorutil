@@ -64,7 +64,7 @@ import dev.popcat19.thorutil.PinMode
 import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
 
-// Purpose: Paints the PMD field shell and manages ThorUtil’s native editing session.
+// Purpose: Paints the PMD field shell and placeholder and manages native editing.
 
 // PMD text field: base00 fill, 2dp base02 rest, base05 hover, base06 focus, base07 editing/invalid/caret.
 // Uses two-stage editing so D-pad can traverse past inputs without trapping arrows, and pressing B/Escape/Back
@@ -275,6 +275,11 @@ fun PmdTextField(
         lineHeight = (PmdAtomTokens.fieldFontSize * PmdAtomTokens.fieldLineHeight).sp,
         textAlign = if (centered) TextAlign.Center else TextAlign.Start,
     )
+    val placeholderStyle = textStyle.copy(
+        color = if (enabled) PmdAtomTokens.fieldPlaceholder.color(p) else p.base03,
+        fontFamily = PmdFonts.fredoka,
+        fontWeight = FontWeight(paint.weight),
+    )
     val inlinePad = (PmdAtomTokens.fieldShell + PmdAtomTokens.fieldLabel).dp
     val blockPad = PmdAtomTokens.fieldBlock.dp
     val shellHeight = PmdAtomTokens.fieldHeight.dp
@@ -376,7 +381,7 @@ fun PmdTextField(
                         decorationBox = { inner ->
                             Box(contentAlignment = shellAlign) {
                                 if (value.isEmpty() && placeholder.isNotEmpty()) {
-                                    Text(placeholder, color = p.base04, fontFamily = PmdFonts.fredoka, fontSize = PmdAtomTokens.fieldFontSize.sp, maxLines = 1)
+                                    Text(placeholder, style = placeholderStyle, maxLines = 1)
                                 }
                                 inner()
                             }
@@ -386,14 +391,7 @@ fun PmdTextField(
             } else {
                 Text(
                     text = value.ifEmpty { placeholder },
-                    style = textStyle.copy(
-                        color = when {
-                            !enabled -> p.base03
-                            value.isEmpty() -> p.base04
-                            else -> textStyle.color
-                        },
-                        fontFamily = if (value.isEmpty() && placeholder.isNotEmpty()) PmdFonts.fredoka else textStyle.fontFamily,
-                    ),
+                    style = if (value.isEmpty()) placeholderStyle else textStyle,
                     maxLines = maxLines,
                     overflow = TextOverflow.Ellipsis,
                     modifier = contentWidth,

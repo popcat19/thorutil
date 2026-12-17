@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -101,8 +101,11 @@ private fun RamAppPicker(onDismiss: () -> Unit, onSelect: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
                 verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
             ) {
-                items(matches, key = { it.first }) { (app, label) ->
-                    PmdListRow(title = label, subtitle = app, onClick = { onSelect(app) })
+                itemsIndexed(matches, key = { _, item -> item.first }) { index, (app, label) ->
+                    PmdListRow(
+                        title = label, subtitle = app, onClick = { onSelect(app) },
+                        first = index == 0, last = index == matches.lastIndex,
+                    )
                 }
             }
         }

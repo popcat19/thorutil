@@ -1018,7 +1018,7 @@ private fun SettingsBentoScreen(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(PmdDimen.radius0xl))
                 .background(p.base01)
-                .padding(PmdDimen.space0md),
+                .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
         ) {
@@ -1124,7 +1124,8 @@ private fun SettingsBentoScreen(
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .onSizeChanged { paneViewportHeights[pane] = it.height }
-                                .verticalScroll(vScroll),
+                                .verticalScroll(vScroll)
+                                .padding(vertical = PmdDimen.stroke0xs),
                             verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                         ) {
                             paneCards.forEach { cardId ->
@@ -1135,7 +1136,6 @@ private fun SettingsBentoScreen(
                                     else -> PmdCardFocus.NONE
                                 }
                                 val allowInnerFocus = navLevel == SettingsNavLevel.INSIDE && isSelected
-                                val dimSibling = navLevel == SettingsNavLevel.INSIDE && !isSelected
                                 val requester = cardRequesters.getValue(cardId)
 
                                 Box(
@@ -1161,8 +1161,6 @@ private fun SettingsBentoScreen(
                                     ) {
                                         PmdBentoCard(
                                             focusState = cardFocus,
-                                            dimmed = dimSibling,
-                                            atomic = !allowInnerFocus,
                                             onSelectCard = {
                                                 if (isSelected && navLevel == SettingsNavLevel.INSIDE) {
                                                     onExitToCards()

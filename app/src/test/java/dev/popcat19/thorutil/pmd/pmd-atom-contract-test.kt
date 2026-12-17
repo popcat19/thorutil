@@ -17,6 +17,9 @@ class PmdAtomContractTest {
         assertEquals(PmdControlCorners(8, 16, 16, 8), PmdAtomTokens.joinedRight)
         assertEquals(8, PmdAtomTokens.fieldShell)
         assertEquals(4, PmdAtomTokens.fieldBlock)
+        assertEquals(28, PmdAtomTokens.stencilHeight)
+        assertEquals(4, PmdAtomTokens.spacingCompact)
+        assertEquals(8, PmdAtomTokens.spacingPair)
         assertEquals(28, PmdAtomTokens.toggleWidth)
         assertEquals(16, PmdAtomTokens.toggleHeight)
         assertEquals(28, PmdAtomTokens.fieldHeight)
@@ -128,7 +131,8 @@ class PmdAtomContractTest {
         fun border(hovered: Boolean, pressed: Boolean, editing: Boolean = false) =
             resolvePmdInputArgb(p, enabled = true, isError = false, editing, hovered, focused = false, pressed).border
 
-        assertEquals(p.base02Argb, border(hovered = false, pressed = false))
+        assertEquals(PmdRole.BASE0F, PmdAtomTokens.fieldPlaceholder)
+        assertEquals(p.base0FArgb, border(hovered = false, pressed = false))
         assertEquals(p.base05Argb, border(hovered = true, pressed = false))
         assertNull(border(hovered = true, pressed = true))
         assertEquals(p.base07Argb, border(hovered = true, pressed = true, editing = true))

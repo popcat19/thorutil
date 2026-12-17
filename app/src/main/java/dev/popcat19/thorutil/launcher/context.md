@@ -1,6 +1,6 @@
 # Launcher
 
-- `LauncherActivity.kt` Purpose: Render Home panels and handle Home navigation.
+- `LauncherActivity.kt` Purpose: Render Home panels, themed search and Home navigation.
 - `LauncherSecondaryActivity.kt` Purpose: Host Home on the bottom display.
 - `LauncherActions.kt` Purpose: Run Home's app menu actions.
 - `LauncherApps.kt` Purpose: Discover, cache, match, and launch apps.

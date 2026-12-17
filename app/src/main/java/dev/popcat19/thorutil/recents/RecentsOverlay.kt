@@ -30,6 +30,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.widget.doAfterTextChanged
 import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.PinMode
@@ -1295,7 +1296,7 @@ object RecentsOverlay {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, PmdAtomTokens.fieldFontSize.toFloat())
             typeface = PmdFonts.fredokaTypeface(wctx, PmdAtomTokens.fieldFontWeight)
             setTextColor(pmd.base05Argb)
-            setHintTextColor(pmd.base04Argb)
+            setHintTextColor(PmdAtomTokens.fieldPlaceholder.color(pmd).toArgb())
             background = null
             setPadding(0, 0, 0, 0)
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI

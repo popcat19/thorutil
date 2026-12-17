@@ -67,6 +67,7 @@ ${lengths('toggle', spec.checkbox.geometry)}
 ${lengths('field', spec.field.geometry)}
 ${lengths('menuOption', spec.dropdownOption)}
 ${type('field', spec.field.type)}
+    val fieldPlaceholder = ${role(spec.field.placeholder)}
 ${lengths('rail', spec.rail.geometry)}
 ${corners('rail', spec.rail.radii)}
 ${spec.rail.paint.collect { key, value -> "    val rail${key.capitalize()} = ${role(value)}" }.join('\n')}

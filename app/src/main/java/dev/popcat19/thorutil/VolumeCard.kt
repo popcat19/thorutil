@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -270,8 +270,10 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
                     modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
                 ) {
-                    items(filtered, key = { it.first }) { (pkg, label) ->
+                    itemsIndexed(filtered, key = { _, item -> item.first }) { index, (pkg, label) ->
                         PmdListRow(
+                            first = index == 0,
+                            last = index == filtered.lastIndex,
                             title = label,
                             subtitle = pkg,
                             onClick = {

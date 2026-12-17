@@ -2,7 +2,7 @@
 	"schemaVersion": 2,
 	"source": {
 		"repo": "https://dawn.wine/popcat19/project-minimalist-design.git",
-		"revision": "3cad206746280dcb422d29d10c416e31639f20c9"
+		"revision": "5daef71b518526522ba733c8fe6ec75227ddbc01"
 	},
 	"stroke": 2,
 	"spacing": {
@@ -10,7 +10,7 @@
 		"pair": 8
 	},
 	"stencil": {
-		"height": 24,
+		"height": 28,
 		"radius": 8,
 		"hover": "base05",
 		"focus": "base06"
@@ -240,11 +240,12 @@
 			"weight": 500,
 			"lineHeight": 1.25
 		},
+		"placeholder": "base0F",
 		"states": {
 			"rest": {
 				"fill": "base00",
 				"text": "base05",
-				"outline": "base02",
+				"outline": "base0F",
 				"weight": 500
 			},
 			"hover": {

@@ -31,7 +31,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
@@ -57,11 +59,12 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,12 +72,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-// Purpose: Provides the PMD theme, bento surfaces, and shared non-field UI components.
+// Purpose: Provides the PMD theme, control sizing, bento surfaces and shared non-field components.
 
 // Canonical PMD numeric tokens: stroke, spacing, radius, font.
 object PmdDimen {
@@ -225,9 +229,19 @@ private val PmdShapes = Shapes(
     extraLarge = RoundedCornerShape(PmdDimen.radius0xl),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PmdTheme(palette: PmdPalette, content: @Composable () -> Unit) {
+    // Material reserves layout space and Compose expands touch bounds independently.
+    val platform = LocalViewConfiguration.current
+    val controls = remember(platform) {
+        object : ViewConfiguration by platform {
+            override val minimumTouchTargetSize = DpSize(PmdDimen.controlMinH, PmdDimen.controlMinH)
+        }
+    }
     CompositionLocalProvider(
+        LocalViewConfiguration provides controls,
+        LocalMinimumInteractiveComponentSize provides PmdDimen.controlMinH,
         LocalPmdPalette provides palette,
         LocalContentColor provides palette.base05,
     ) {
@@ -240,14 +254,12 @@ fun PmdTheme(palette: PmdPalette, content: @Composable () -> Unit) {
     }
 }
 
-// Restrained bento tile header: base04 weight 500 so body metrics, bars, and active controls lead visual hierarchy.
 @Composable
 fun PmdCardHeader(
     title: String,
     modifier: Modifier = Modifier,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    val p = LocalPmdPalette.current
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -255,11 +267,7 @@ fun PmdCardHeader(
     ) {
         Text(
             text = title,
-            color = p.base04,
-            fontFamily = PmdFonts.fredoka,
-            fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
-            lineHeight = 16.sp,
+            style = MaterialTheme.typography.titleSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -322,14 +330,11 @@ enum class PmdCardFocus {
 
 // PMD bento container: interactive cards use flat base01 fill, 16dp outer radius, resting borderless;
 // uninteractable/passive cards use base00 floor fill (no surface fill) with a 2dp base01 border.
-// Inactive cards dim immediately when another card holds nested focus.
 @Composable
 fun PmdBentoCard(
     modifier: Modifier = Modifier,
     focusState: PmdCardFocus = PmdCardFocus.NONE,
-    dimmed: Boolean = false,
     passive: Boolean = false,
-    atomic: Boolean = false,
     shape: Shape = RoundedCornerShape(PmdDimen.radius0xl),
     onSelectCard: (() -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null,
@@ -339,11 +344,7 @@ fun PmdBentoCard(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val fill = when {
-        passive -> p.base00
-        atomic -> p.base02
-        else -> p.base01
-    }
+    val fill = if (passive) p.base00 else p.base01
     val border = if (passive) {
         BorderStroke(PmdDimen.stroke0xs, p.base01)
     } else {
@@ -358,7 +359,6 @@ fun PmdBentoCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = if (dimmed) 0.48f else 1f }
             .clip(shape)
             .background(fill, shape)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
@@ -454,13 +454,12 @@ fun PmdBadge(
     critical: Boolean = false,
     surface: Boolean = true,
     accent: Color? = null,
-    stepDown: Boolean = false,
 ) {
     val p = LocalPmdPalette.current
     val shape = RoundedCornerShape(PmdDimen.radiusPill)
     val bg: Color? = when {
         critical -> p.base00
-        surface -> if (stepDown) p.base01 else p.base02
+        surface -> p.base02
         else -> null
     }
     val fg = when {
@@ -481,9 +480,7 @@ fun PmdBadge(
         Text(
             text = text,
             color = fg,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = PmdFonts.firaCode,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             maxLines = 1,
         )
     }
@@ -563,6 +560,8 @@ fun PmdListRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    first: Boolean = true,
+    last: Boolean = true,
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
@@ -571,7 +570,9 @@ fun PmdListRow(
     val focused = rawFocused && allowFocus
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(PmdDimen.radius0md)
+    val top = if (first) PmdDimen.radius0xl else PmdDimen.radius0md
+    val bottom = if (last) PmdDimen.radius0xl else PmdDimen.radius0md
+    val shape = RoundedCornerShape(top, top, bottom, bottom)
     val (bg, _, ring) = resolvePmdButtonColors(
         p = p,
         style = PmdButtonStyle.STANDARD,
@@ -584,6 +585,7 @@ fun PmdListRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
             .clip(shape)
             .background(bg, shape)
             .then(if (ring != null) Modifier.border(PmdDimen.stroke0xs, ring, shape) else Modifier)
@@ -596,12 +598,12 @@ fun PmdListRow(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = PmdDimen.space0lg, vertical = PmdDimen.space0md),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(PmdDimen.space0md),
+        verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm, Alignment.CenterVertically),
     ) {
         Text(title, color = if (enabled) p.base06 else p.base03, style = MaterialTheme.typography.bodyLarge)
         if (subtitle != null) {
-            Text(subtitle, color = if (enabled) p.base04 else p.base03, style = MaterialTheme.typography.bodySmall)
+            Text(subtitle, color = if (enabled) p.base05 else p.base03, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

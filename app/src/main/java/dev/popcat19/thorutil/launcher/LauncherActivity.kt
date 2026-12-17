@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.launcher
 
+// Purpose: Renders Home panels, themed search and Home navigation.
+
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.app.Activity
@@ -40,6 +42,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.widget.doAfterTextChanged
 import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.MainActivity
@@ -720,7 +723,7 @@ open class LauncherActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, PmdAtomTokens.fieldFontSize.toFloat())
             typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, PmdAtomTokens.fieldFontWeight)
             setTextColor(pmd.base05Argb)
-            setHintTextColor(pmd.base04Argb)
+            setHintTextColor(PmdAtomTokens.fieldPlaceholder.color(pmd).toArgb())
             background = null
             setPadding(0, 0, 0, 0)
             noFocus()
@@ -1037,7 +1040,7 @@ open class LauncherActivity : Activity() {
         }
         searchPrompt.setTextColor(pmd.base06Argb)
         search.setTextColor(pmd.base05Argb)
-        search.setHintTextColor(pmd.base04Argb)
+        search.setHintTextColor(PmdAtomTokens.fieldPlaceholder.color(pmd).toArgb())
         searchClearBtn.imageTintList = ColorStateList.valueOf(pmd.base05Argb)
         searchClearBtn.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL

@@ -333,7 +333,7 @@ private fun PmdFlatSlider(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = PmdAtomTokens.actionHeight.dp)
                 .semantics {
                     contentDescription = semanticsLabel
                     progressBarRangeInfo = ProgressBarRangeInfo(value, range, steps)

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+// Purpose: Registers settings shortcuts and renders collapsed summaries and prompt chips.
 
 @Immutable
 data class PmdCardSummary(
@@ -106,14 +109,14 @@ fun PmdCollapsedCardBody(
         ) {
             Text(
                 text = summary.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = p.base06,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             summary.badges.forEach { b ->
-                PmdBadge(text = b.text, critical = b.critical, stepDown = true)
+                PmdBadge(text = b.text, critical = b.critical)
             }
         }
         Text(
@@ -129,7 +132,7 @@ fun PmdCollapsedCardBody(
 // Unified gamepad glyph prompt chip for the bottom bar and modal action bars.
 // Every interactable chip (onClick != null) renders as a canonical PMD pill button via
 // resolvePmdButtonColors (STANDARD / CTA / DANGER / DISABLED); passive hints (onClick == null)
-// stay surfaceless so interactability is consistent across the entire glyph menu.
+// use an outline instead of an action fill.
 @Composable
 fun PmdPromptChip(
     glyph: PromptGlyph,
@@ -163,7 +166,7 @@ fun PmdPromptChip(
     }
 
     val chipBg: Color? = btnColors?.bg
-    val chipBorder: Color? = btnColors?.border
+    val chipBorder: Color? = if (interactable) btnColors?.border else p.base02
     val textColor: Color = btnColors?.fg ?: p.base04
 
     val glyphArgb = resolvePmdPromptGlyphArgb(
@@ -201,7 +204,7 @@ fun PmdPromptChip(
                 },
             )
             .padding(
-                horizontal = if (interactable) PmdDimen.space0md else PmdDimen.space0sm,
+                horizontal = PmdDimen.space0md,
                 vertical = PmdDimen.space0sm,
             ),
         verticalAlignment = Alignment.CenterVertically,
@@ -250,6 +253,7 @@ fun PmdPromptChip(
             fontFamily = PmdFonts.fredoka,
             fontSize = PmdAtomTokens.actionFontSize.sp,
             fontWeight = FontWeight(btnColors?.weight ?: PmdAtomTokens.actionFontWeight),
+            lineHeight = (PmdAtomTokens.actionFontSize * PmdAtomTokens.actionLineHeight).sp,
             maxLines = 1,
         )
     }
@@ -283,13 +287,15 @@ fun PmdPromptBar(
             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
         ) {
             if (!focusTitle.isNullOrBlank()) {
-                Text(
-                    text = focusTitle,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = p.base06,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = PmdDimen.space0sm),
-                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = PmdDimen.controlMinH)
+                        .border(PmdDimen.stroke0xs, p.base02, CircleShape)
+                        .padding(horizontal = PmdDimen.space0lg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(focusTitle, style = MaterialTheme.typography.labelLarge, color = p.base05, maxLines = 1)
+                }
                 Spacer(Modifier.width(PmdDimen.space0sm))
             }
             focusedNav()

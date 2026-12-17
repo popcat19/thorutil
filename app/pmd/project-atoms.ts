@@ -57,6 +57,9 @@ const fieldEditing = declarations(catalog, '.input-shell[data-editing="true"]');
 const railPress = declarations(playground, '.slider:is(:active, [data-dragging="true"]):not([aria-disabled="true"])');
 const railPressState = /^var\(--rail-paint-(\w+)\)$/.exec(railPress.background)?.[1];
 if (!railPressState || !(railPressState in railPaint)) throw new Error("Unknown pressed rail paint");
+const choice = declarations(catalog, "\n.choice {");
+if (choice["min-height"] !== "var(--action-height)") throw new Error("Unknown choice minimum height");
+const placeholder = declarations(playground, ".input-shell :is(input, textarea):enabled::placeholder");
 const stencilHover = declarations(catalog, ".choice:hover");
 const stencilFocus = declarations(catalog, "\n.choice:has(:is(:focus-visible, [data-gamepad-focus])):not(:active):not(:has(:active)) { outline-color");
 const type = (name: string) => {
@@ -80,7 +83,7 @@ const snapshot = {
 	source: { repo: "https://dawn.wine/popcat19/project-minimalist-design.git", revision },
 	stroke: atomPx(atomStroke),
 	spacing: lengths({ compact: "spacing-px.0sm", pair: "spacing-px.0md" }),
-	stencil: { height: atomPx("sizing-px.1xs"), radius: atomPx("radius-px.0md"),
+	stencil: { height: atomPx(actionGeometry.height), radius: atomPx("radius-px.0md"),
 		hover: role(stencilHover.outline.split(" ").at(-1)!), focus: role(stencilFocus["outline-color"]) },
 	action: {
 		geometry: lengths({ ...actionGeometry, icon: actionIconSize }),
@@ -107,6 +110,7 @@ const snapshot = {
 		geometry: lengths({ height: fieldGeometry.height, minWidth: fieldGeometry.minWidth, block: fieldGeometry.block,
 			shell: fieldGeometry.shell, label: fieldGeometry.label, radius: fieldGeometry.radius }),
 		type: type(fieldStates.rest.typography),
+		placeholder: role(placeholder.color),
 		states: { ...fields, pressed: { ...fields.rest, outline: role(fieldPress["--field-ring"]) },
 			editing: { ...fields.rest, outline: role(fieldEditing["outline-color"]) } },
 	},
