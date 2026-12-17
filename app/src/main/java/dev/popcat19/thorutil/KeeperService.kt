@@ -20,6 +20,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
+import dev.popcat19.thorutil.amoled.ProfileController
+import dev.popcat19.thorutil.amoled.ProfileStore
 import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
@@ -177,6 +179,7 @@ class KeeperService : Service() {
         override fun onReceive(c: Context, i: Intent) {
             val action = i.action ?: ""
             if (action == Intent.ACTION_SHUTDOWN) {
+                ProfileController.screen(false)
                 handler.post {
                     FanDaemon.onShutdown(this@KeeperService)
                     PerfDaemon.onShutdown(this@KeeperService)
@@ -184,6 +187,7 @@ class KeeperService : Service() {
                 return
             }
             val off = action == Intent.ACTION_SCREEN_OFF
+            ProfileController.screen(!off)
             if (!off) RamMode.wake(this@KeeperService)
             val keyguardLocked = isKeyguardLockedForAction(action)
             Rotation.apply(this@KeeperService, Prefs.rotation(this@KeeperService), keyguardLocked)
@@ -258,6 +262,7 @@ class KeeperService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        ProfileController.sync(this, getSystemService(PowerManager::class.java).isInteractive)
         if (RamMode.needed(this)) RamMode.sync(this)
         val keyguardLocked = isKeyguardLockedForAction("start")
         syncRotation(forceMouseSync = true)
@@ -359,6 +364,7 @@ class KeeperService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        ProfileController.close()
         dsp?.close()
         dsp = null
         PipFix.stop()
@@ -387,7 +393,7 @@ class KeeperService : Service() {
             Prefs.rotationHint(ctx) || Prefs.rotationLockscreenLandscape(ctx) ||
             Prefs.pipFixMode(ctx) != PipFixMode.OFF ||
             Prefs.volumeLink(ctx) || Prefs.appVolumeEnabled(ctx) || Prefs.multiSound(ctx) ||
-            Prefs.daemonOnBoot(ctx) ||
+            Prefs.daemonOnBoot(ctx) || ProfileStore.requested(ctx) ||
             Prefs.fanManaged(ctx) || Prefs.perfAdaptive(ctx) || Prefs.launcherHome(ctx) ||
             AutoLaunch.hasKeepAlive(ctx) || dev.popcat19.thorutil.audio.dsp.DspStore.requested(ctx) || RamMode.needed(ctx)
 

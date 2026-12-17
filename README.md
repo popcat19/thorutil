@@ -51,7 +51,9 @@ On rooted Thor firmware `Thor_V1.0.0.377_20260206_165408_user`, open **Display �
 
 Start with **A · Original**. **B · Corrected** previews a 6% green cut in shadows. Adjusting a color or cutoff also selects B. Each cut tapers back to zero at the cutoff. Check each panel at its usual brightness before copying a preset. A global curve cannot correct individual patches of grain.
 
-Preview lasts up to five minutes. Exit, hiding the lower controls, or loss of the UI heartbeat ends the correction. Returning to the lower task starts on Original. No calibration is applied at boot.
+**Save profile** stores the RGB cuts, cutoff and two OS brightness points. **Load** opens a saved profile for editing. **Enable** selects one for everyday use. **Disable** restores stock. **Export** and **Import JSON** transfer one upper-panel profile at a time. Imports get a unique name and stay inactive.
+
+B previews full strength for up to five minutes. Exiting or hiding the lower controls resumes the enabled profile. By default, correction is full through 2% OS brightness, half at 6%, and off at 10%. The fade is linear between the two points. Keeper resumes the selection on wake and boot when both screens are on. The helper needs root through Shizuku or `su`. Loss of the helper heartbeat triggers restoration.
 
 ## Android keyboard and trackpad
 

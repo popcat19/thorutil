@@ -280,7 +280,7 @@ object Priv {
     }
 
     // Shizuku 13 keeps newProcess private; reflection is the documented workaround.
-    private fun newShizukuProcess(argv: Array<String>): Process {
+    internal fun newShizukuProcess(argv: Array<String>): Process {
         val m = Shizuku::class.java.getDeclaredMethod(
             "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java
         )

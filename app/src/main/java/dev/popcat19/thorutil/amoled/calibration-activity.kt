@@ -41,9 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private const val FIRMWARE = "Thor_V1.0.0.377_20260206_165408_user"
-
-private fun Context.bothOn(): Boolean {
+internal fun Context.bothOn(): Boolean {
     val manager = getSystemService(DisplayManager::class.java)
     return manager.getDisplay(AynActions.TOP)?.state == Display.STATE_ON &&
         manager.getDisplay(AynActions.BOTTOM)?.state == Display.STATE_ON
@@ -60,7 +58,8 @@ internal fun CalibrationCard() {
     val ctx = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PmdCardHeader("AMOLED calibration")
-        Text("Preview upper-screen shadow tint for five minutes. Requires root and Thor firmware .377.")
+        Text("Preview upper-screen shadow tint for five minutes. Requires root or root Shizuku on Thor .377.")
+        ProfileLibrary()
         PmdButton("Start calibration", enabled = Build.DISPLAY == FIRMWARE, onClick = {
             if (ctx.launchTask(CalibrationActivity::class.java, AynActions.BOTTOM) && ctx.display?.displayId == AynActions.TOP) {
                 (ctx as? Activity)?.moveTaskToBack(true)
@@ -72,11 +71,14 @@ internal fun CalibrationCard() {
 class CalibrationActivity : ComponentActivity() {
     private var session by mutableStateOf<CalibrationSession?>(null)
     private var curve by mutableStateOf(Curve())
+    private var fade by mutableStateOf(Fade())
+    private var profileName by mutableStateOf("")
     private var message by mutableStateOf("")
     private var deadline by mutableLongStateOf(0L)
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        ProfileStore.active(this)?.let { ProfileStore.read(this, it) }?.let { load(it) }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             BackHandler { finishAndRemoveTask() }
@@ -100,7 +102,14 @@ class CalibrationActivity : ComponentActivity() {
         startPreview()
     }
 
+    private fun load(profile: GammaProfile) {
+        profileName = profile.name
+        fade = profile.fade
+        curve = profile.curve
+    }
+
     private fun startPreview() {
+        ProfileController.previewing(true)
         val client = CalibrationSession(applicationInfo.nativeLibraryDir)
         session = client
         message = "Connecting…"
@@ -111,6 +120,7 @@ class CalibrationActivity : ComponentActivity() {
             runOnUiThread {
                 if (session === client) {
                     session = null
+                    ProfileController.previewing(false)
                     message = if (client.verified == null) "Unavailable. Check root and both screens." else "Preview stopped"
                     PatternState.close()
                 }
@@ -125,6 +135,7 @@ class CalibrationActivity : ComponentActivity() {
         session?.close()
         session = null
         PatternState.close()
+        ProfileController.previewing(false)
         super.onStop()
     }
 
@@ -163,7 +174,12 @@ class CalibrationActivity : ComponentActivity() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(status, Modifier.weight(1f))
                 if (client == null) PmdButton("Retry", ::startPreview)
-                PmdButton("Reset", { curve = Curve(); PatternState.settings = PatternSettings() })
+                PmdButton("Reset", {
+                    curve = Curve()
+                    fade = Fade()
+                    profileName = ""
+                    PatternState.settings = PatternSettings()
+                })
                 PmdButton("Exit", { finishAndRemoveTask() })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -192,6 +208,8 @@ class CalibrationActivity : ComponentActivity() {
             }
             HorizontalDivider()
             OsBrightness(ready)
+            HorizontalDivider()
+            ProfileEditor(profileName, curve, fade, { fade = it }, ::load)
         }
     }
 }
@@ -249,7 +267,7 @@ private fun OsBrightness(ready: Boolean) {
 }
 
 @Composable
-private fun Adjustment(
+internal fun Adjustment(
     name: String, value: Int, min: Int, max: Int, step: Int = 1, enabled: Boolean = true,
     label: String = if (max == 24) "$value%" else value.toString(),
     onFinished: (() -> Unit)? = null, change: (Int) -> Unit,

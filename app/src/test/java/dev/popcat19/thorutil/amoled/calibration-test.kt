@@ -7,8 +7,8 @@ import org.junit.Test
 
 class CalibrationTest {
     @Test fun originalFirst() {
-        assertArrayEquals(byteArrayOf(0, 96, 0, 6, 0), Curve().packet())
-        assertArrayEquals(byteArrayOf(1, -96, 24, 5, 9), Curve(true, 24, 5, 9, 160).packet())
+        assertArrayEquals(byteArrayOf(0, 96, 0, 6, 0, 100), Curve().packet())
+        assertArrayEquals(byteArrayOf(1, -96, 24, 5, 9, 100), Curve(true, 24, 5, 9, 160).packet())
     }
 
     @Test fun bounds() {

@@ -1,5 +1,5 @@
-// Purpose: Preview a bounded upper-screen shadow curve on Thor .377 and restore
-// on loss of the UI heartbeat.
+// Purpose: Apply upper shadow curves on Thor .377 and restore on heartbeat
+// loss.
 #include <dlfcn.h>
 #include <drm/drm.h>
 #include <fcntl.h>
@@ -24,9 +24,9 @@ typedef struct {
   uint32_t pairs[3][512];
 } Blob;
 typedef struct {
-  uint8_t on, cut, trim[3];
+  uint8_t on, cut, trim[3], strength;
 } Request;
-_Static_assert(sizeof(Request) == 5 && sizeof(Lut) == 12300 &&
+_Static_assert(sizeof(Request) == 6 && sizeof(Lut) == 12300 &&
                    sizeof(Blob) == 6152,
                "Thor GC ABI");
 static uint64_t ctx;
@@ -34,6 +34,7 @@ static int (*finish)(uint64_t, uint32_t);
 static int (*set_gc)(uint64_t, uint32_t, uint32_t, const Lut *);
 static int card;
 static unsigned char pcc[2][144];
+static int has_pcc[2];
 static volatile sig_atomic_t stop;
 static void stopping(int s) {
   (void)s;
@@ -46,7 +47,8 @@ static int64_t now(void) {
 }
 static int valid(Request q) {
   return q.on <= 1 && q.cut >= 48 && q.cut <= 160 && !(q.cut % 4) &&
-         q.trim[0] <= 24 && q.trim[1] <= 24 && q.trim[2] <= 24;
+         q.trim[0] <= 24 && q.trim[1] <= 24 && q.trim[2] <= 24 &&
+         q.strength >= 1 && q.strength <= 100;
 }
 static void shape(Request q, Lut *lut, Blob *expected) {
   *lut = (Lut){.count = 1024};
@@ -55,7 +57,7 @@ static void shape(Request q, Lut *lut, Blob *expected) {
   for (unsigned i = 0; i < 1024; i++) {
     unsigned weight = i < peak ? 2 * i : i < end ? end - i : 0;
     for (unsigned c = 0; c < 3; c++) {
-      unsigned v = i - (weight * q.trim[c] + 100) / 200;
+      unsigned v = i - (weight * q.trim[c] * q.strength + 10000) / 20000;
       lut->rgb[c][i] = v;
       expected->pairs[(c + 2) % 3][i / 2] |= v << ((i % 2) * 16);
     }
@@ -105,6 +107,12 @@ static int matches(int first, const Blob *want) {
           return 0;
       }
       if (key == 210) {
+        if (first)
+          has_pcc[k] = value != 0;
+        if (has_pcc[k] != (value != 0))
+          return 0;
+        if (!value)
+          continue;
         unsigned char data[144];
         if (!read_blob(value, data, sizeof(data)))
           return 0;
@@ -164,8 +172,8 @@ static int apply(int enable, const Lut *lut, const Blob *expected) {
   }
   return 0;
 }
-static int run(void) {
-  int64_t end = now() + 300000;
+static int run(int profile) {
+  int64_t end = profile ? INT64_MAX : now() + 300000;
   Request previous = {0};
   Blob expected = {0};
   Lut lut;
@@ -194,7 +202,9 @@ static int run(void) {
     return 1;
   return !matches(0, NULL);
 }
-int main(void) {
+int main(int argc, char **argv) {
+  if (argc > 2 || (argc == 2 && strcmp(argv[1], "--profile")))
+    return 2;
   char build[PROP_VALUE_MAX];
   __system_property_get("ro.build.display.id", build);
   if (strcmp(build, "Thor_V1.0.0.377_20260206_165408_user"))
@@ -208,7 +218,7 @@ int main(void) {
   if (card < 0 || flock(card, LOCK_EX | LOCK_NB) || !matches(1, NULL) ||
       !open_api())
     return 3;
-  int result = run();
+  int result = run(argc == 2);
   int rc = finish(ctx, 0);
   close(card);
   return result || rc;
