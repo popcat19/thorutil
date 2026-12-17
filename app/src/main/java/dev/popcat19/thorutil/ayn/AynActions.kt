@@ -500,6 +500,16 @@ object AynActions {
 
     private fun resume(display: Int): Boolean {
         val t = tasks().firstOrNull { it.display == display } ?: return false
+        return bringToFront(t)
+    }
+
+    private fun bringToFront(t: Task): Boolean {
+        // Shell cannot start private activities by name. Focus the existing task instead.
+        if (RecentsTasks.calibrationLabel(t.component) != null) {
+            val result = Priv.sh("cmd activity task focus ${t.rootId}")
+            return result.code == 0 && !result.out.contains("Error:") && !result.out.contains("Failed")
+        }
+        val display = t.display
         val comp = t.component.filter { it.isLetterOrDigit() || it in "._/$" }
         return Priv.sh("am start --display $display -f 0x10200000 -n '$comp'").code == 0
     }
@@ -509,7 +519,6 @@ object AynActions {
         // If an app is currently visible on this display, switch to the previous one behind it;
         // if we are on Home (no non-home app visible), reopen the most recent app like Quickstep.
         val target = if (list.firstOrNull()?.visible == true) list.getOrNull(1) else list.firstOrNull()
-        val comp = target?.component?.filter { it.isLetterOrDigit() || it in "._/$" } ?: return false
-        return Priv.sh("am start --display $display -f 0x10200000 -n '$comp'").code == 0
+        return target != null && bringToFront(target)
     }
 }

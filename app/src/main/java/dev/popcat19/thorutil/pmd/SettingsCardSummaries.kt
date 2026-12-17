@@ -140,6 +140,10 @@ object SettingsCardSummaries {
             title = "DSP",
             peek = "Personal APO EQ and speaker-only GraphicEQ",
         )
+        SettingsCardId.AMOLED -> PmdCardSummary(
+            title = "AMOLED calibration",
+            peek = "Preview upper-screen shadow tint from the lower screen",
+        )
         SettingsCardId.GESTURE_PILL -> PmdCardSummary(
             title = "Gesture pill",
             peek = "Hide the pill without changing navigation gestures.",
@@ -404,7 +408,7 @@ object SettingsCardSummaries {
                 },
             )
         }
-        SettingsCardId.DSP, SettingsCardId.GESTURE_PILL -> emptyList()
+        SettingsCardId.DSP, SettingsCardId.GESTURE_PILL, SettingsCardId.AMOLED -> emptyList()
         SettingsCardId.DENSITY -> listOf(
             PmdQuickAction(PromptGlyph.Y, "Reset DPI") {
                 Bg.post { Density.Panel.entries.forEach { Density.reset(it) } }

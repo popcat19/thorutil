@@ -10,6 +10,7 @@ android {
     namespace = "dev.popcat19.thorutil"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "dev.popcat19.thorutil"
@@ -150,9 +151,22 @@ val buildDaemon = daemonTask("buildDaemon", "thor-mouse.c", "libthormouse.so").a
 val buildFan = daemonTask("buildFan", "thor-fan.c", "libthorfan.so")
 val buildPerf = daemonTask("buildPerf", "thor-perf.c", "libthorperf.so")
 
+// The SDM client must link Android's bionic and load the vendor display library.
+val buildGamma = tasks.register<Exec>("buildGamma") {
+    val src = rootProject.file("daemon/thor-gamma.c")
+    val host = if (System.getProperty("os.name").startsWith("Mac")) "darwin-x86_64" else "linux-x86_64"
+    val clang = android.sdkDirectory.resolve("ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/$host/bin/clang")
+    val out = daemonOut.get().file("arm64-v8a/libthorgamma.so").asFile
+    inputs.file(src)
+    inputs.property("compiler", clang.absolutePath)
+    outputs.file(out)
+    doFirst { out.parentFile.mkdirs() }
+    commandLine(clang, "--target=aarch64-linux-android33", "-Wall", "-Wextra", "-Werror", "-O2", "-s", "-o", out, src, "-ldl")
+}
+
 android.sourceSets.getByName("main").jniLibs.srcDir(daemonOut)
 kotlin.sourceSets.getByName("main").kotlin.srcDir(generateMouseBindings)
 
-tasks.named("preBuild") { dependsOn(buildDaemon, buildFan, buildPerf, generateMouseBindings) }
+tasks.named("preBuild") { dependsOn(buildDaemon, buildFan, buildPerf, buildGamma, generateMouseBindings) }
 
 apply(from = rootProject.file("gradle/pmd-controls.gradle"))

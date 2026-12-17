@@ -43,6 +43,14 @@ Release cert SHA-256: `31bbf3ecf29910736b3e7c65cc16cb8b47f24c6d92044a358dff439a5
 
 The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorutil-mouse.state` (`<active> <pid>`). `kill -USR1 <pid>` toggles mouse mode. While `/data/local/tmp/thorutil-mouse.suspend` exists the pad is released and the hotkey is ignored; `kill -USR2 <pid>` makes the daemon re-read it. The app creates the file while the lockscreen is up ("Off on lockscreen", on by default).
 
+## AMOLED calibration
+
+On rooted Thor firmware `Thor_V1.0.0.377_20260206_165408_user`, open **Display → AMOLED calibration → Open lower controls** with both screens on. The upper app stays usable. **Show pattern** opens a separate gray field on top. Use Prev or Recents to switch between it and Termux. Gray and brightness affect the pattern window only.
+
+Start with **A · Original**. **B · Corrected** previews a 6% green cut in shadows. Adjusting a color or cutoff also selects B. Each cut tapers back to zero at the cutoff. Check each panel at its usual brightness before copying a preset. A global curve cannot correct individual patches of grain.
+
+Preview lasts up to five minutes. Exit, hiding the lower controls, or loss of the UI heartbeat ends the correction. Returning to the lower task starts on Original. No calibration is applied at boot.
+
 ## Android keyboard and trackpad
 
 In **Controls → Trackpad**, enable **HID keyboard** and start Trackpad. Both screens must be on. This mode requires root and overlay permission. Turn Mouse Emu off when using Full Mouse Emu controls. For a browser on the upper screen, pin the keyboard to the lower screen and enable Android’s on-screen keyboard with hardware keyboards. ThorUtil leaves those settings and the current IME unchanged.
@@ -131,7 +139,7 @@ The foreground command checks the main processes of Termux, Droid Deck, Honkai S
 
 ## Build
 
-The daemon is a static musl binary built with `zig cc`, so no NDK is needed. The flake provides SDK 35, JDK 17, Gradle and Zig:
+The input, fan and performance daemons use `zig cc` with musl. The gamma helper uses Android NDK `29.0.14206865` for the vendor display client. The flake includes the NDK, SDK 35, JDK 17, Gradle and Zig.
 
 ```bash
 nix develop

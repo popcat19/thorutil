@@ -30,6 +30,22 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".amoled.CalibrationActivity"
+            android:label="AMOLED controls"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.calibration"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <activity
+            android:name=".amoled.PatternActivity"
+            android:label="Gray pattern"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.pattern"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <activity
             android:name=".trackpad.HidActivity"
             android:exported="false"
             android:excludeFromRecents="true"

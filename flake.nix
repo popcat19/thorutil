@@ -16,7 +16,8 @@
       sdk = (pkgs.androidenv.composeAndroidPackages {
         platformVersions = [ "35" ];
         buildToolsVersions = [ "35.0.0" ];
-        includeNDK = false;
+        includeNDK = true;
+        ndkVersions = [ "29.0.14206865" ];
         includeEmulator = false;
       }).androidsdk;
       sdkRoot = "${sdk}/libexec/android-sdk";

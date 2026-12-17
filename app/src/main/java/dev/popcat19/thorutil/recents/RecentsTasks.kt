@@ -122,6 +122,14 @@ object RecentsTasks {
         return res
     }
 
+    internal fun calibrationLabel(component: String): String? = when (component) {
+        "dev.popcat19.thorutil/dev.popcat19.thorutil.amoled.PatternActivity",
+        "dev.popcat19.thorutil/.amoled.PatternActivity" -> "Gray pattern"
+        "dev.popcat19.thorutil/dev.popcat19.thorutil.amoled.CalibrationActivity",
+        "dev.popcat19.thorutil/.amoled.CalibrationActivity" -> "AMOLED controls"
+        else -> null
+    }
+
     fun query(ctx: Context): List<RecentsTask> = parseStackList(Priv.sh("am stack list").out).map { raw ->
         val info = meta(ctx, raw.pkg)
         RecentsTask(
@@ -132,7 +140,7 @@ object RecentsTasks {
             component = raw.component,
             visible = raw.visible,
             pinned = raw.pinned,
-            label = info.label,
+            label = calibrationLabel(raw.component) ?: info.label,
             icon = info.icon,
         )
     }
