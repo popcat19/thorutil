@@ -27,11 +27,10 @@ internal class HidDeck(
     ctx: Context,
     private val palette: PmdPalette,
     pad: View,
-    send: (String) -> Unit,
+    private val keys: HidKeys,
     private val mouse: (Boolean, Boolean) -> Unit,
     exit: () -> Unit,
 ) : LinearLayout(ctx) {
-    private val keys = HidKeys(send)
     private val ime = ctx.getSystemService(InputMethodManager::class.java)
     private var connection: Connection? = null
     private var wantIme = true
@@ -169,7 +168,7 @@ internal class HidDeck(
             ime.hideSoftInputFromWindow(windowToken, 0)
             windowInsetsController?.hide(WindowInsets.Type.ime())
         }
-        keys.reset()
+        keys.reset(keepDpad = true)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -183,6 +182,7 @@ internal class HidDeck(
 
     override fun onDetachedFromWindow() {
         hideIme()
+        keys.reset()
         connection?.closeConnection()
         super.onDetachedFromWindow()
     }
@@ -208,7 +208,7 @@ internal class HidDeck(
             if (connection !== this) return
             connection = null
             composing = ""
-            keys.reset()
+            keys.reset(keepDpad = true)
             super.closeConnection()
         }
 

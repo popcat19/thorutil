@@ -11,6 +11,43 @@ class HidKeysTest {
     private val events = mutableListOf<String>()
     private val keys = HidKeys { events += it }
 
+    @Test fun dpadRoutesOnlyDirectionsAndIgnoresRepeatedEdges() {
+        for ((code, key) in listOf(KeyEvent.KEYCODE_DPAD_UP to 103, KeyEvent.KEYCODE_DPAD_DOWN to 108,
+            KeyEvent.KEYCODE_DPAD_LEFT to 105, KeyEvent.KEYCODE_DPAD_RIGHT to 106)) {
+            events.clear()
+            repeat(2) { assertTrue(keys.dpad(code, true)) }
+            repeat(2) { assertTrue(keys.dpad(code, false)) }
+            assertEquals(listOf("key $key 1", "key $key 0"), events)
+        }
+        assertFalse(keys.dpad(KeyEvent.KEYCODE_DPAD_CENTER, true))
+        assertFalse(keys.dpad(KeyEvent.KEYCODE_BUTTON_A, true))
+        assertFalse(keys.dpad(KeyEvent.KEYCODE_TAB, true))
+    }
+
+    @Test fun dpadAndSoftkeysReleaseAfterLastSource() {
+        keys.toolbar(42, true)
+        keys.dpad(KeyEvent.KEYCODE_DPAD_LEFT, true)
+        keys.toolbar(105, true)
+        keys.event(KeyEvent.KEYCODE_DPAD_LEFT, true, 0)
+        keys.dpad(KeyEvent.KEYCODE_DPAD_LEFT, false)
+        keys.toolbar(105, false)
+        assertEquals(listOf("key 42 1", "key 105 1"), events)
+        keys.event(KeyEvent.KEYCODE_DPAD_LEFT, false, 0)
+        keys.toolbar(42, false)
+        assertEquals(listOf("key 42 1", "key 105 1", "key 105 0", "key 42 0"), events)
+    }
+
+    @Test fun dpadSurvivesImeRebindAndReleasesOnExit() {
+        keys.dpad(KeyEvent.KEYCODE_DPAD_RIGHT, true)
+        keys.dpad(KeyEvent.KEYCODE_DPAD_UP, true)
+        keys.toolbar(106, true)
+        keys.reset(keepDpad = true)
+        assertEquals(listOf("key 106 1", "key 103 1"), events)
+        keys.reset()
+        keys.dpad(KeyEvent.KEYCODE_DPAD_RIGHT, false)
+        assertEquals(listOf("key 106 1", "key 103 1", "key 103 0", "key 106 0"), events)
+    }
+
     @Test fun shortcutsAndToolbarShareOneControlHold() {
         keys.toolbar(29, true)
         keys.event(KeyEvent.KEYCODE_CTRL_LEFT, true, KeyEvent.META_CTRL_ON)

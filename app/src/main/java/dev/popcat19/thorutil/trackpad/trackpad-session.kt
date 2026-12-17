@@ -56,6 +56,7 @@ internal object TrackpadSession {
     private var sessionDualAim = false
     private var sessionFullScreenAim = false
     private var currentAimView: AbsoluteAimView? = null
+    private var hidKeys: HidKeys? = null
     private var gamepadInput: ((Int, Boolean) -> Boolean)? = null
     private var absoluteMode = false
     private var relativeFlat: Boolean? = null
@@ -112,7 +113,10 @@ internal object TrackpadSession {
         Feedback.message(context.applicationContext, reason, AynActions.TOP)
     }
 
-    fun gamepadKey(code: Int, pressed: Boolean): Boolean = gamepadInput?.invoke(code, pressed) == true
+    fun gamepadKey(code: Int, pressed: Boolean, sharedKeys: Boolean = false): Boolean {
+        if (hidKeys?.dpad(code, pressed) == true) return true
+        return !sharedKeys && gamepadInput?.invoke(code, pressed) == true
+    }
 
     private var aimCommandSend: ((String) -> Unit)? = null
     private var tapContactsFactory: ((AimGeometry, AimTapMode, Int, Int) -> AimTapContacts?)? = null
@@ -362,7 +366,7 @@ internal object TrackpadSession {
                     } else {
                         val pad = relative(wc, AimKeyHolds.TAP)
                         if (!hid) pad else HidDeck(wc, palette, pad,
-                            send = { if (commands.trySend(it).isFailure) stop() },
+                            keys = HidKeys { if (commands.trySend(it).isFailure) stop() }.also { hidKeys = it },
                             mouse = { right, down -> mouseHolds.update(right, AimKeyHolds.TOOLBAR, down) },
                             exit = ::stop,
                         )
@@ -585,6 +589,7 @@ internal object TrackpadSession {
                     commands.cancel()
                     writerJob?.cancel()
                     gamepadInput = null
+                    hidKeys = null
                     currentAimView = null
                     sessionDualAim = false
                     sessionFullScreenAim = false

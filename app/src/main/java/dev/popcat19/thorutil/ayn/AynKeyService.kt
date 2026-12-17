@@ -605,7 +605,7 @@ class AynKeyService : AccessibilityService() {
             return true
         }
         if (freshDown && !held && !homeHeld && !backHeld && code !in swallowed &&
-            TrackpadSession.active && (flagsFor(e.deviceId) and DEV_GAMEPAD) != 0 && TrackpadSession.gamepadKey(code, true)
+            TrackpadSession.active && routeTrackpadPress(e)
         ) {
             trackpadPresses.add(recentsKey)
             return true
@@ -638,6 +638,12 @@ class AynKeyService : AccessibilityService() {
         }
     }
 
+    private fun routeTrackpadPress(event: KeyEvent): Boolean {
+        val flags = flagsFor(event.deviceId)
+        if (flags and (DEV_GAMEPAD or DEV_SHARED_KEYS) == 0) return false
+        return TrackpadSession.gamepadKey(event.keyCode, true, sharedKeys = flags and DEV_SHARED_KEYS != 0)
+    }
+
     private fun flagsFor(deviceId: Int): Int {
         val idx = deviceFlags.indexOfKey(deviceId)
         if (idx >= 0) return deviceFlags.valueAt(idx)
@@ -645,6 +651,8 @@ class AynKeyService : AccessibilityService() {
         var flags = 0
         if (dev.vendorId == GPIO_VENDOR) flags = flags or DEV_GPIO
         if (dev.supportsSource(InputDevice.SOURCE_GAMEPAD)) flags = flags or DEV_GAMEPAD
+        // Only the mouse daemon's shared keys can feed HID. The HID output is product 0x7433.
+        if (dev.vendorId == 0x2020 && dev.productId == 0x7432) flags = flags or DEV_SHARED_KEYS
         deviceFlags.put(deviceId, flags)
         return flags
     }
@@ -666,6 +674,7 @@ class AynKeyService : AccessibilityService() {
     companion object {
         private const val DEV_GPIO = 1
         private const val DEV_GAMEPAD = 2
+        private const val DEV_SHARED_KEYS = 4
         const val AYN_SCAN = 194
         const val GPIO_VENDOR = 0x0001
         const val REPEAT_DELAY_MS = 280L

@@ -19,7 +19,7 @@
 - `KeyboardRoute.java` Purpose: Bind the session keyboard to the upper display while the IME owns lower focus.
 - `hid-activity.kt` Purpose: Give the HID editor a real lower-display task that can acquire Android IME focus.
 - `hid-deck.kt` Purpose: Keep a relative trackpad and held controls above the lower-screen IME.
-- `hid-keys.kt` Purpose: Combine IME and toolbar key holds into a single evdev keyboard stream.
+- `hid-keys.kt` Purpose: Combine D-pad, IME and toolbar holds into one evdev keyboard stream.
 - `hid-softkeys.kt` Purpose: Validate editable HID softkey rows and resolve each token to one desktop key or mouse button.
   - Compact and ThinkPad layouts share the editor and the two reserved action slots.
 - `top-trackpad.kt` Purpose: Route upper-panel contacts through the shared gesture view without covering the app.

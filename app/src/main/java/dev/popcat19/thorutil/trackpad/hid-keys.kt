@@ -2,7 +2,7 @@ package dev.popcat19.thorutil.trackpad
 
 import android.view.KeyEvent
 
-// Purpose: Combine IME and toolbar key holds into a single evdev keyboard stream.
+// Purpose: Combine D-pad, IME and toolbar holds into one evdev keyboard stream.
 internal class HidKeys(private val send: (String) -> Unit) {
     private val held = mutableMapOf<Int, Int>()
     private val temporary = mutableMapOf<Int, List<Int>>()
@@ -15,6 +15,12 @@ internal class HidKeys(private val send: (String) -> Unit) {
     }
 
     fun toolbar(key: Int, down: Boolean) = change(key, BAR, down)
+
+    fun dpad(code: Int, down: Boolean): Boolean {
+        if (code !in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) return false
+        change(checkNotNull(evdev(code)), DPAD, down)
+        return true
+    }
 
     fun event(code: Int, down: Boolean, meta: Int): Boolean {
         val key = evdev(code) ?: return false
@@ -46,9 +52,9 @@ internal class HidKeys(private val send: (String) -> Unit) {
         return true
     }
 
-    fun reset() {
-        held.keys.toList().asReversed().forEach { send("key $it 0") }
-        held.clear()
+    fun reset(keepDpad: Boolean = false) {
+        val release = if (keepDpad) DPAD.inv() else -1
+        held.keys.toList().asReversed().forEach { change(it, release, false) }
         temporary.clear()
     }
 
@@ -59,6 +65,7 @@ internal class HidKeys(private val send: (String) -> Unit) {
         private const val IME = 2
         private const val META = 4
         private const val TEXT = 8
+        private const val DPAD = 16
         private const val PLAIN = "1234567890-=\b\tqwertyuiop[]\n\u0000asdfghjkl;'`\u0000\\zxcvbnm,./"
         private const val SHIFT = "!@#$%^&*()_+\u0000\u0000QWERTYUIOP{}\u0000\u0000ASDFGHJKL:\"~\u0000|ZXCVBNM<>?"
         private val modifiers = listOf(
