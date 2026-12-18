@@ -35,6 +35,11 @@ if (spec.schemaVersion !== 1 || JSON.stringify(componentContract()) !== JSON.str
 const { minHeight, radius, hover, focus } = spec.choiceRow;
 const { height, minWidth, block, shell, label } = spec.field.geometry;
 const { bar, gap, knob, outer } = spec.rail.geometry;
+for (const level of ["row", "rail", "number"]) {
+	for (const input of ["activate", "back", "up", "down", "left", "right"]) {
+		if (!spec.rail.navigation?.[level]?.[input]) throw new Error(`Missing rail navigation: ${level}.${input}`);
+	}
+}
 const toggles = Object.entries(spec.checkbox.states).filter(([name, state]) =>
 	!name.endsWith("-pressed") && (state as { mark: string | null }).mark === null);
 const pressed = (name: string) => {

@@ -12,3 +12,4 @@
 - `pmd-action.kt` Purpose: Render ordinary, selected, and danger actions with the pinned PMD states.
 - `pmd-atom-contract.kt` Purpose: Resolve native atom geometry and paint against the active PMD palette.
 - `pmd-field.kt` Purpose: Paint the PMD field shell and placeholder and manage native editing.
+- `slider-navigation.kt` Purpose: Keep one controller focus stop per paired slider and route its nested actions.

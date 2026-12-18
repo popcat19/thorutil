@@ -113,6 +113,8 @@ import dev.popcat19.thorutil.pmd.SettingsNav
 import dev.popcat19.thorutil.pmd.SettingsNavDir
 import dev.popcat19.thorutil.pmd.SettingsNavLevel
 import dev.popcat19.thorutil.pmd.SettingsPane
+import dev.popcat19.thorutil.pmd.SliderLevel
+import dev.popcat19.thorutil.pmd.SliderPrompts
 import dev.popcat19.thorutil.features.SettingsHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -758,7 +760,8 @@ private fun SettingsBentoScreen(
     val paneScrolls = remember { SettingsNav.availablePanes(settingsRegistry.cards.toSet()).associateWith { androidx.compose.foundation.ScrollState(0) } }
     val inside = navLevel == SettingsNavLevel.INSIDE
     val navigation = remember(selectedCard, navLevel, enterCardSignal) { CardNavigation(touchEntry) }
-    SideEffect { onBindNavigation(navigation.takeIf { inside && !inDialog && !subBackActive }) }
+    val slider = navigation.focused?.slider?.takeIf { inside && !inDialog && (!subBackActive || it.open) }
+    SideEffect { onBindNavigation(navigation.takeIf { inside && !inDialog }) }
     val cardRequesters = remember { settingsRegistry.cards.associateWith { FocusRequester() } }
     val paneInset = PmdDimen.stroke0xs
     val paneInsetPx = with(density) { paneInset.roundToPx() }
@@ -1163,7 +1166,11 @@ private fun SettingsBentoScreen(
 
         // Unified bottom glyph bar: focused card title + nav/quick actions + right-aligned global navigation.
         PmdPromptBar(
-            focusTitle = selectedCard.title,
+            focusTitle = when (slider?.level) {
+                SliderLevel.RAIL -> "Rail"
+                SliderLevel.NUMBER -> "Number"
+                else -> selectedCard.title
+            },
             focusedNav = {
                 if (navLevel == SettingsNavLevel.CARDS) {
                     PmdPromptChip(
@@ -1171,6 +1178,8 @@ private fun SettingsBentoScreen(
                         label = "Enter",
                         onClick = { onSelectCard(selectedCard, true) },
                     )
+                } else if (slider != null) {
+                    SliderPrompts(slider, onBackAction)
                 } else {
                     PmdPromptChip(
                         glyph = PromptGlyph.A,
@@ -1185,7 +1194,7 @@ private fun SettingsBentoScreen(
                     )
                 }
             },
-            focusedActions = focusedQuickActions,
+            focusedActions = if (slider?.open == true) emptyList() else focusedQuickActions,
             global = {
                 PmdPromptChip(
                     glyph = PromptGlyph.L1R1,

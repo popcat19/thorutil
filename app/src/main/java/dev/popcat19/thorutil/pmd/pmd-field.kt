@@ -82,6 +82,7 @@ fun PmdTextField(
     compact: Boolean = false,
     centered: Boolean = false,
     focusableShell: Boolean = true,
+    numberFocused: Boolean = false,
     editSignal: Int = 0,
     onEditingChange: ((editing: Boolean, restoreParentFocus: Boolean) -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
@@ -265,7 +266,7 @@ fun PmdTextField(
     }
 
     val shape = RoundedCornerShape(PmdAtomTokens.fieldRadius.dp)
-    val paint = PmdControlInput(enabled, hovered, shellFocused, pressed).field(isError, editing)
+    val paint = PmdControlInput(enabled, hovered, shellFocused, pressed).field(isError, editing || numberFocused)
     val borderColor = paint.outline?.color(p)
     val textStyle = LocalTextStyle.current.copy(
         color = checkNotNull(paint.text).color(p),

@@ -2,7 +2,7 @@
 	"schemaVersion": 2,
 	"source": {
 		"repo": "https://dawn.wine/popcat19/project-minimalist-design.git",
-		"revision": "ecfb0171c3dba144b8bd3c347d04425e3ff8f884"
+		"revision": "5bce9d10ffc0fe03fe7ecffcc32358b458718dd5"
 	},
 	"stroke": 2,
 	"spacing": {
@@ -302,6 +302,32 @@
 			"disabled": "base03",
 			"neutral": "base09",
 			"pressed": "base06"
+		},
+		"navigation": {
+			"row": {
+				"activate": "rail",
+				"back": "parent",
+				"up": "browse",
+				"down": "browse",
+				"left": "browse",
+				"right": "browse"
+			},
+			"rail": {
+				"activate": "number",
+				"back": "row",
+				"up": "stay",
+				"down": "stay",
+				"left": "decrease",
+				"right": "increase"
+			},
+			"number": {
+				"activate": "rail",
+				"back": "rail",
+				"up": "increase",
+				"down": "decrease",
+				"left": "decrease",
+				"right": "increase"
+			}
 		},
 		"radii": {
 			"leading": [

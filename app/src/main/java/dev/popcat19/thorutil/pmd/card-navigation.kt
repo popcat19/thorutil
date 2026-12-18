@@ -36,13 +36,14 @@ internal class CardActivation {
             return handled
         }
         if (repeat > 0) return consumedDown
-        consumedDown = inside && !editing
+        consumedDown = inside && (!editing || navigation?.focused?.slider?.open == true)
         if (consumedDown) navigation?.select()
         return consumedDown
     }
 }
 
-internal class CardControl(val select: (() -> Unit)?) {
+internal class CardControl(val slider: SliderNavigation?, val select: (() -> Unit)?) {
+    constructor(select: (() -> Unit)?) : this(null, select)
     var layout: LayoutCoordinates? = null
 }
 
@@ -94,12 +95,16 @@ internal class CardNavigation(touchEntry: Boolean = false) {
 }
 
 @Composable
-internal fun Modifier.cardControl(enabled: Boolean, onSelect: (() -> Unit)? = null): Modifier {
+internal fun Modifier.cardControl(enabled: Boolean, onSelect: (() -> Unit)? = null): Modifier =
+    cardControl(enabled, null, onSelect)
+
+@Composable
+internal fun Modifier.cardControl(enabled: Boolean, slider: SliderNavigation?, onSelect: (() -> Unit)?): Modifier {
     val navigation = LocalCardNavigation.current ?: return this
     if (!enabled) return this
     val latest by rememberUpdatedState(onSelect)
-    val control = remember(navigation, onSelect != null) {
-        CardControl(if (onSelect == null) null else ({ latest?.invoke() }))
+    val control = remember(navigation, slider, onSelect != null) {
+        CardControl(slider, if (onSelect == null) null else ({ latest?.invoke() }))
     }
     DisposableEffect(control) {
         onDispose { navigation.blur(control) }

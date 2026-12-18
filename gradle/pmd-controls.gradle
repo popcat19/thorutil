@@ -90,5 +90,7 @@ ${paints(spec.field.states)}
     }
 }
 
+// Exercise the exact pinned contract in JVM tests, without a sibling PMD checkout.
+android.sourceSets.test.resources.srcDir(snapshot.parentFile)
 android.sourceSets.main.java.srcDir(generated)
 tasks.named('preBuild').configure { dependsOn(generatePmdControls) }

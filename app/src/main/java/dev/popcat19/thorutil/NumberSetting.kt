@@ -24,7 +24,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,7 +64,10 @@ import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
 import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
-import dev.popcat19.thorutil.pmd.LocalPmdSubBack
+import dev.popcat19.thorutil.pmd.SliderLevel
+import dev.popcat19.thorutil.pmd.SliderNavigation
+import dev.popcat19.thorutil.pmd.rememberSliderNavigation
+import dev.popcat19.thorutil.pmd.sliderControl
 import dev.popcat19.thorutil.pmd.PmdControlCorners
 import dev.popcat19.thorutil.pmd.PmdIconButton
 import dev.popcat19.thorutil.pmd.PmdTextField
@@ -75,9 +77,7 @@ import dev.popcat19.thorutil.pmd.pmdRailSegments
 import dev.popcat19.thorutil.pmd.resolvePmdSliderArgb
 import kotlin.math.roundToInt
 
-// PMD paired slider + grouped NumStep cluster: [- value +] is ONE focus stop for D-pad
-// (Left/Right step directly, A enters SUB-EDITOR text input, B returns focus to the cluster).
-// Minus/plus Tabler buttons remain directly clickable for touch & mouse.
+// Purpose: Render paired slider rows and standalone numeric editors with native touch input.
 @Composable
 fun NumberSetting(
     label: String,
@@ -103,8 +103,11 @@ fun NumberSetting(
     val invalid = text.toFloatOrNull()?.let { it !in range } ?: true
 
     val standaloneField = inlineRail && slider
+    val pair = if (slider) rememberSliderNavigation(onEditingChange) { delta ->
+        val next = snap(value + delta * step)
+        if (next != value) onChange(next)
+    } else null
     val clusterRequester = remember { FocusRequester() }
-    val railRequester = remember { FocusRequester() }
     val clusterInteraction = remember { MutableInteractionSource() }
     val clusterRawFocused by clusterInteraction.collectIsFocusedAsState()
     var fieldEditing by remember { mutableStateOf(false) }
@@ -122,14 +125,11 @@ fun NumberSetting(
         }
     }
 
-    val clusterFocusMod = if (!standaloneField && allowFocus && enabled && !fieldEditing) {
+    val clusterFocusMod = if (!slider && allowFocus && enabled && !fieldEditing) {
         Modifier
             .cardControl(true) { editSignal++ }
             .focusRequester(clusterRequester)
-            .focusProperties {
-                canFocus = true
-                if (slider) down = railRequester
-            }
+            .focusProperties { canFocus = true }
             .onPreviewKeyEvent { ev ->
                 if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
@@ -185,15 +185,17 @@ fun NumberSetting(
                 enabled = enabled,
                 compact = true,
                 centered = true,
-                focusableShell = standaloneField,
+                focusableShell = false,
+                numberFocused = pair?.level == SliderLevel.NUMBER,
                 editSignal = editSignal,
                 onEditingChange = { nowEditing, restoreParentFocus ->
                     val wasEditing = fieldEditing
                     fieldEditing = nowEditing
+                    if (nowEditing) pair?.close()
                     if (wasEditing != nowEditing) onEditingChange?.invoke(nowEditing)
-                    if (!nowEditing && (standaloneField || wasEditing)) {
+                    if (!nowEditing && wasEditing) {
                         text = fmt(value)
-                        if (!standaloneField && restoreParentFocus && allowFocus) restoreClusterSignal++
+                        if (restoreParentFocus && allowFocus) restoreClusterSignal++
                     }
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -217,22 +219,24 @@ fun NumberSetting(
     val caption: @Composable (Modifier) -> Unit = { modifier ->
         Text(spokenLabel, modifier = modifier, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.base05 else p.base03)
     }
-    if (slider) {
+    if (pair != null) {
         PmdFlatSlider(
             value, range, step,
             enabled = enabled,
             semanticsLabel = spokenLabel,
-            activateBeforeStepping = standaloneField,
+            pair = pair,
             onEditingChange = onEditingChange,
             frame = { outline, rail ->
                 Column(
-                    modifier = Modifier.fillMaxWidth().sliderOutline(outline).padding(PmdAtomTokens.spacingCompact.dp),
+                    modifier = Modifier.fillMaxWidth()
+                        .focusRequester(clusterRequester)
+                        .sliderControl(pair, enabled && allowFocus)
+                        .focusable(enabled = enabled && allowFocus)
+                        .sliderOutline(outline)
+                        .padding(PmdAtomTokens.spacingCompact.dp),
                     verticalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
                 ) {
                     caption(Modifier)
-                    val railFocus = if (standaloneField) Modifier else Modifier
-                        .focusRequester(railRequester)
-                        .focusProperties { if (!fieldEditing) up = clusterRequester }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         if (!standaloneField && maxWidth < 256.dp) {
                             Column(
@@ -240,7 +244,7 @@ fun NumberSetting(
                                 horizontalAlignment = Alignment.End,
                             ) {
                                 editor()
-                                rail(railFocus)
+                                rail(Modifier)
                             }
                         } else {
                             Row(
@@ -248,7 +252,7 @@ fun NumberSetting(
                                 horizontalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingPair.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                rail(Modifier.weight(1f).then(railFocus))
+                                rail(Modifier.weight(1f))
                                 editor()
                             }
                         }
@@ -278,51 +282,30 @@ private fun PmdFlatSlider(
     step: Float,
     enabled: Boolean = true,
     semanticsLabel: String,
-    activateBeforeStepping: Boolean,
+    pair: SliderNavigation,
     onEditingChange: ((Boolean) -> Unit)?,
     frame: @Composable (Color?, @Composable (Modifier) -> Unit) -> Unit,
     onValueChange: (Float) -> Unit,
 ) {
     val p = LocalPmdPalette.current
-    val allowFocus = LocalPmdAllowFocus.current
-    val subBack = LocalPmdSubBack.current
     val density = LocalDensity.current
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestOnEditingChange by rememberUpdatedState(onEditingChange)
     val latestRange by rememberUpdatedState(range)
     val interaction = remember { MutableInteractionSource() }
-    val rawFocused by interaction.collectIsFocusedAsState()
-    val focused = rawFocused && allowFocus
+    val focused = pair.focused && pair.level != SliderLevel.NUMBER
     val hovered by interaction.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
     var pointerPressed by remember { mutableStateOf(false) }
-    var adjusting by remember { mutableStateOf(false) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     val span = (range.endInclusive - range.start).coerceAtLeast(1e-6f)
     val frac = ((value - range.start) / span).coerceIn(0f, 1f)
     val paint = resolvePmdSliderArgb(
-        p, enabled, hovered, focused, adjusting && !activateBeforeStepping, dragging || pointerPressed,
+        p, enabled, hovered, focused, pair.level == SliderLevel.RAIL, dragging || pointerPressed,
     )
     val frameOutline = paint.rowRing?.let { Color(it) }
     val latestHandleW by rememberUpdatedState(with(density) { PmdAtomTokens.railKnob.dp.toPx() })
     val steps = ((range.endInclusive - range.start) / step).roundToInt().minus(1).coerceAtLeast(0)
-
-    LaunchedEffect(focused, enabled) {
-        if (!focused || !enabled) adjusting = false
-    }
-
-    DisposableEffect(subBack, adjusting) {
-        val handler: () -> Boolean = {
-            if (adjusting) {
-                adjusting = false
-                true
-            } else {
-                false
-            }
-        }
-        if (adjusting) subBack?.push(handler)
-        onDispose { subBack?.remove(handler) }
-    }
 
     fun updateAt(x: Float) {
         if (!enabled) return
@@ -349,38 +332,7 @@ private fun PmdFlatSlider(
                     }
                 }
                 .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .cardControl(allowFocus && enabled) { adjusting = !adjusting }
-                .focusProperties { canFocus = allowFocus && enabled }
-                .onPreviewKeyEvent { ev ->
-                    if (!enabled || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (ev.key) {
-                        Key.DirectionLeft -> {
-                            if (activateBeforeStepping && !adjusting) return@onPreviewKeyEvent false
-                            onValueChange(value - step)
-                            true
-                        }
-                        Key.DirectionRight -> {
-                            if (activateBeforeStepping && !adjusting) return@onPreviewKeyEvent false
-                            onValueChange(value + step)
-                            true
-                        }
-                        Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
-                            adjusting = !adjusting
-                            true
-                        }
-                        Key.Escape, Key.Back, Key.ButtonB -> {
-                            if (adjusting) {
-                                adjusting = false
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        else -> false
-                    }
-                }
                 .hoverable(interactionSource = interaction, enabled = enabled)
-                .focusable(enabled = allowFocus && enabled, interactionSource = interaction)
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     detectTapGestures(
