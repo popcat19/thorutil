@@ -760,6 +760,8 @@ private fun SettingsBentoScreen(
     val navigation = remember(selectedCard, navLevel, enterCardSignal) { CardNavigation(touchEntry) }
     SideEffect { onBindNavigation(navigation.takeIf { inside && !inDialog && !subBackActive }) }
     val cardRequesters = remember { settingsRegistry.cards.associateWith { FocusRequester() } }
+    val paneInset = PmdDimen.stroke0xs
+    val paneInsetPx = with(density) { paneInset.roundToPx() }
     val lookaheadPadPx = with(density) { PmdDimen.space0md.toPx() }
     val noOpBringIntoViewSpec = remember {
         object : BringIntoViewSpec {
@@ -1094,7 +1096,7 @@ private fun SettingsBentoScreen(
 
                         Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(vScroll)) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = PmdDimen.stroke0xs),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = paneInset),
                             verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                         ) {
                             paneCards.forEach { cardId ->
@@ -1110,7 +1112,9 @@ private fun SettingsBentoScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .then(if (isSelected) Modifier.onGloballyPositioned(navigation::placeCard) else Modifier)
+                                        .then(if (isSelected) Modifier.onGloballyPositioned {
+                                            navigation.placeCard(it, paneInsetPx)
+                                        } else Modifier)
                                         .focusRequester(requester)
                                         .onFocusChanged { state ->
                                             if (allowInnerFocus) cardHasFocus = state.hasFocus

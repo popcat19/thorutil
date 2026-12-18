@@ -57,9 +57,10 @@ internal class CardNavigation(touchEntry: Boolean = false) {
     var controlBounds by mutableStateOf<VerticalBounds?>(null)
         private set
 
-    fun placeCard(layout: LayoutCoordinates) {
+    fun placeCard(layout: LayoutCoordinates, contentInset: Int) {
         card = layout
-        bounds = VerticalBounds(layout.positionInParent().y.roundToInt(), layout.size.height)
+        // positionInParent starts inside the column's padding, scroll offsets include it.
+        bounds = VerticalBounds(contentInset + layout.positionInParent().y.roundToInt(), layout.size.height)
         measureControl()
     }
 
