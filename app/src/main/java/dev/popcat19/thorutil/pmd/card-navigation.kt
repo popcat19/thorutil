@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 // Purpose: Bind the selected card's measured focus target to one scroll owner and one Select action.
@@ -88,9 +89,15 @@ internal class CardNavigation(touchEntry: Boolean = false) {
     }
 
     fun select(): Boolean {
-        val action = focused?.select ?: return false
-        action()
-        return true
+        val control = focused ?: return false
+        val scope = control.slider?.level?.scope ?: NavScope.INSIDE
+        return when (scope.action(NavIntent.ACTIVATE, control.select != null)) {
+            NavAction.SELECT, NavAction.OPEN_SLIDER, NavAction.EDIT_VALUE, NavAction.FINISH -> {
+                control.select?.invoke() ?: return false
+                true
+            }
+            else -> false
+        }
     }
 }
 
@@ -131,7 +138,7 @@ internal fun RevealSettingsCard(
     val control = navigation.controlBounds
     val viewport = scroll.viewportSize
     val max = scroll.maxValue
-    val margin = with(LocalDensity.current) { (if (inside) PmdDimen.space0md else PmdDimen.stroke0xs).roundToPx() }
+    val margin = with(LocalDensity.current) { (if (inside) NavPolicy.focusMargin else NavPolicy.cardMargin).dp.roundToPx() }
     // Never key on scroll.value: dragging or right-stick scrolling must not trigger a reveal.
     LaunchedEffect(navigation, card, navigation.focused, control, viewport, max, index, count, margin, inDialog) {
         if (inDialog || viewport <= 0 || max == Int.MAX_VALUE) return@LaunchedEffect

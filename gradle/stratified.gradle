@@ -1,0 +1,79 @@
+// Purpose: Compile portable PMD navigation data to typed Kotlin in the atom generation task.
+
+ext.generateStratified = { spec ->
+    def nav = spec.stratified
+    if (nav?.version != 1) throw new GradleException('Expected PMD Stratified version 1')
+    def name = { value ->
+        if (!(value ==~ /[a-z][a-zA-Z]*/)) throw new GradleException("Invalid navigation name: $value")
+        value.replaceAll(/([a-z])([A-Z])/, '$1_$2').toUpperCase(Locale.ROOT)
+    }
+    def label = { value ->
+        if (!(value ==~ /[A-Za-z][A-Za-z ]*/)) throw new GradleException("Invalid navigation label: $value")
+        value
+    }
+    def positive = { value ->
+        if (!(value instanceof Integer) || value < 1) throw new GradleException("Invalid navigation length: $value")
+        value
+    }
+    def wrap = { value ->
+        if (!(value in ['wrap', 'clamp'])) throw new GradleException("Unknown edge rule: $value")
+        value == 'wrap'
+    }
+    if (nav.cards.columnLanding != 'first' || nav.cards.skipEmpty != true) {
+        throw new GradleException('Unsupported PMD column traversal')
+    }
+    if (!(nav.stick.threshold instanceof Number) || nav.stick.threshold <= 0 || nav.stick.threshold > 1) {
+        throw new GradleException('Invalid PMD stick threshold')
+    }
+    def directions = nav.directions.collect { key, value ->
+        if (!(value.delta in [-1, 1]) || !(value.axis in ['row', 'column'])) throw new GradleException("Invalid direction: $key")
+        "    ${name(key)}(${value.axis == 'row'}, ${value.delta}),"
+    }
+    def actions = nav.labels.collect { key, value -> "    ${name(key)}(\"${label(value)}\")," }
+    def scopes = nav.scopes.collect { key, value ->
+        "    ${name(key)}(NavAction.${name(value.activate)}, NavAction.${name(value.back)}),"
+    }
+    def bindings = nav.bindings.collect { key, value ->
+        name(key)
+        "    val $key = NavIntent.${name(value)}"
+    }
+    def levels = spec.rail.navigation.collect { key, value ->
+        def effects = value.collect { input, effect ->
+            "        SliderInput.${name(input)} to RailEffect.${name(effect)},"
+        }
+        "    ${name(key)}(NavScope.${name(key)}, mapOf(\n${effects.join('\n')}\n    )),"
+    }
+    """// Purpose: Provide offline transitions and navigation constants from the pinned PMD contract.
+package dev.popcat19.thorutil.pmd
+
+enum class PmdDirection(val vertical: Boolean, val delta: Int) {
+${directions.join('\n')}
+}
+
+internal enum class NavAction(val label: String) {
+${actions.join('\n')}
+}
+
+internal enum class NavScope(val activate: NavAction, val back: NavAction) {
+${scopes.join('\n')}
+}
+
+internal enum class SliderLevel(val scope: NavScope, val transitions: Map<SliderInput, RailEffect>) {
+${levels.join('\n')}
+}
+
+internal object NavPolicy {
+    const val skipEmpty = ${nav.cards.skipEmpty}
+    const val firstRow = ${nav.cards.columnLanding == 'first'}
+    const val freshWrap = ${wrap(nav.cards.fresh)}
+    const val repeatWrap = ${wrap(nav.cards.repeat)}
+    const val cardMargin = ${positive(nav.scroll.cardMargin)}
+    const val focusMargin = ${positive(nav.scroll.focusMargin)}
+    const val peekDivisor = ${positive(nav.scroll.peekDivisor)}
+    const val threshold = ${nav.stick.threshold}f
+    const val repeatDelayMs = ${positive(nav.stick.repeatDelayMs)}L
+    const val repeatIntervalMs = ${positive(nav.stick.repeatIntervalMs)}L
+${bindings.join('\n')}
+}
+"""
+}

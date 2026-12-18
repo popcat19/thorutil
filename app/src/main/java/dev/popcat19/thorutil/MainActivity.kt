@@ -81,6 +81,13 @@ import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.onboarding.ProfileAction
 import dev.popcat19.thorutil.onboarding.ProfileDialog
 import dev.popcat19.thorutil.onboarding.ProfileState
+import dev.popcat19.thorutil.pmd.NavAction
+import dev.popcat19.thorutil.pmd.NavIntent
+import dev.popcat19.thorutil.pmd.NavPolicy
+import dev.popcat19.thorutil.pmd.NavScope
+import dev.popcat19.thorutil.pmd.Stratified
+import dev.popcat19.thorutil.pmd.action
+import dev.popcat19.thorutil.pmd.scope
 import dev.popcat19.thorutil.pmd.CardActivation
 import dev.popcat19.thorutil.pmd.CardNavigation
 import dev.popcat19.thorutil.pmd.LocalCardNavigation
@@ -165,8 +172,8 @@ class MainActivity : ComponentActivity() {
     private var visibleCards: Set<SettingsCardId> = settingsRegistry.visible(false)
 
     companion object {
-        private const val REPEAT_DELAY_MS = 280L
-        private const val REPEAT_MS = 90L
+        private const val REPEAT_DELAY_MS = NavPolicy.repeatDelayMs
+        private const val REPEAT_MS = NavPolicy.repeatIntervalMs
         private const val RSTICK_DEADZONE = 0.25f
         private const val RSTICK_TICK_MS = 16L
     }
@@ -258,12 +265,7 @@ class MainActivity : ComponentActivity() {
                     LocalPmdSubBack provides subBackRegistry,
                     LocalPmdQuickActions provides quickActionRegistry,
                 ) {
-                    BackHandler(enabled = navLevel.value == SettingsNavLevel.INSIDE) {
-                        if (!subBackRegistry.consume()) {
-                            navLevel.value = SettingsNavLevel.CARDS
-                            exitCardSignal.intValue++
-                        }
-                    }
+                    BackHandler(enabled = navLevel.value == SettingsNavLevel.INSIDE) { backInSettings() }
                     SettingsBentoScreen(
                     openChangelogSignal = openChangelogSignal.intValue,
                     uiActive = uiActive.value,
@@ -343,14 +345,7 @@ class MainActivity : ComponentActivity() {
                     onSyncExperimentalShell = {
                         experimentalShell = Prefs.experimentalShell(ctx)
                     },
-                    onBackAction = {
-                        if (navLevel.value == SettingsNavLevel.INSIDE) {
-                            if (!subBackRegistry.consume()) {
-                                navLevel.value = SettingsNavLevel.CARDS
-                                exitCardSignal.intValue++
-                            }
-                        }
-                    },
+                    onBackAction = { backInSettings() },
                     onExitToCards = {
                         if (navLevel.value == SettingsNavLevel.INSIDE) {
                             drainSubBack()
@@ -404,7 +399,7 @@ class MainActivity : ComponentActivity() {
         val r = object : Runnable {
             override fun run() {
                 if (keyRepeatCode != code || navLevel.value != SettingsNavLevel.CARDS) return stopKeyRepeat()
-                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = false)
+                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = NavPolicy.repeatWrap)
                 repeatHandler.postDelayed(this, REPEAT_MS)
             }
         }
@@ -429,7 +424,7 @@ class MainActivity : ComponentActivity() {
             override fun run() {
                 if (stickHeldDir != dir) return stopStickRepeat()
                 if (navLevel.value == SettingsNavLevel.CARDS) {
-                    selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = false)
+                    selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = NavPolicy.repeatWrap)
                 } else {
                     dispatchStickDpad(dir)
                 }
@@ -438,6 +433,24 @@ class MainActivity : ComponentActivity() {
         }
         stickRepeatTask = r
         repeatHandler.postDelayed(r, REPEAT_DELAY_MS)
+    }
+
+    private fun backInSettings(): Boolean {
+        val slider = activeNavigation?.focused?.slider
+        val scope = when {
+            slider?.open == true -> slider.level.scope
+            subBackRegistry.hasActive -> NavScope.EDITOR
+            else -> slider?.level?.scope ?: navLevel.value.scope
+        }
+        return when (scope.back) {
+            NavAction.CLOSE_CARD -> {
+                navLevel.value = SettingsNavLevel.CARDS
+                exitCardSignal.intValue++
+                false
+            }
+            NavAction.CLOSE_NUMBER, NavAction.CLOSE_SLIDER, NavAction.FINISH -> subBackRegistry.consume()
+            else -> false
+        }
     }
 
     private fun drainSubBack() {
@@ -499,13 +512,13 @@ class MainActivity : ComponentActivity() {
         // Let modal dialogs (ChangelogDialog, AutoLaunch picker) handle keys unobstructed.
         if (subBackRegistry.inDialog) return false
 
-        // L1 / R1 always jump panes and return to parent card level.
-        if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
+        val intent = Stratified.intent(code)
+        if (intent == NavIntent.PREVIOUS || intent == NavIntent.NEXT) {
             if (isDown && event.repeatCount == 0) {
                 stopKeyRepeat()
                 stopStickRepeat()
                 drainSubBack()
-                val delta = if (code == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
+                val delta = if (intent == NavIntent.PREVIOUS) -1 else 1
                 val prevCard = selectedCard.value
                 val nextCard = SettingsNav.stepPane(prevCard, delta, visibleCards)
                 selectedCard.value = nextCard
@@ -525,16 +538,12 @@ class MainActivity : ComponentActivity() {
 
         // B / Escape first backs out of any active text field / numstep editor; only pops INSIDE -> CARDS when none is active.
         // In CARDS mode, consume B / Escape cleanly so an accidental double-B never exits ThorUtil (KEYCODE_BACK still exits).
-        if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_ESCAPE) {
+        if (intent == NavIntent.BACK && code != KeyEvent.KEYCODE_BACK) {
             if (navLevel.value == SettingsNavLevel.INSIDE) {
                 if (isDown && event.repeatCount == 0) {
                     stopKeyRepeat()
                     stopStickRepeat()
-                    val consumedSub = subBackRegistry.consume()
-                    if (!consumedSub) {
-                        navLevel.value = SettingsNavLevel.CARDS
-                        exitCardSignal.intValue++
-                    }
+                    val consumedSub = backInSettings()
                     swallowedUpKeyCode = code
                     DiagLog.log(
                         "settings",
@@ -552,17 +561,24 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
-        if (code == KeyEvent.KEYCODE_BUTTON_A && (isDown || isUp) && cardActivation.handle(
-                isDown, event.repeatCount, navLevel.value == SettingsNavLevel.INSIDE, subBackRegistry.hasActive, activeNavigation,
-            )
-        ) return true
+        if (intent == NavIntent.ACTIVATE && KeyEvent.isGamepadButton(code) && (isDown || isUp)) {
+            if (cardActivation.handle(isDown, event.repeatCount, navLevel.value == SettingsNavLevel.INSIDE,
+                    subBackRegistry.hasActive, activeNavigation)) return true
+            if (subBackRegistry.hasActive && NavScope.EDITOR.activate == NavAction.FINISH) {
+                if (isDown && event.repeatCount == 0) {
+                    swallowedUpKeyCode = code
+                    backInSettings()
+                }
+                return true
+            }
+        }
 
         // Focused-card quick actions (X / Y / Start) & global Select dispatch directly without leaking unbalanced UP/DOWN events.
         if (!subBackRegistry.hasActive) {
-            val quickGlyph = when (code) {
-                KeyEvent.KEYCODE_BUTTON_X -> PromptGlyph.X
-                KeyEvent.KEYCODE_BUTTON_Y -> PromptGlyph.Y
-                KeyEvent.KEYCODE_BUTTON_START -> PromptGlyph.START
+            val quickGlyph = when {
+                intent == NavIntent.QUICK -> PromptGlyph.X
+                intent == NavIntent.EXPAND -> PromptGlyph.Y
+                code == KeyEvent.KEYCODE_BUTTON_START -> PromptGlyph.START
                 else -> null
             }
             if (quickGlyph != null) {
@@ -597,17 +613,11 @@ class MainActivity : ComponentActivity() {
         }
 
         if (navLevel.value == SettingsNavLevel.CARDS) {
-            val dir = when (code) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> SettingsNavDir.LEFT
-                KeyEvent.KEYCODE_DPAD_RIGHT -> SettingsNavDir.RIGHT
-                KeyEvent.KEYCODE_DPAD_UP -> SettingsNavDir.UP
-                KeyEvent.KEYCODE_DPAD_DOWN -> SettingsNavDir.DOWN
-                else -> null
-            }
+            val dir = Stratified.direction(code)
             if (dir != null) {
                 if (isDown && event.repeatCount == 0) {
                     val prev = selectedCard.value
-                    val next = SettingsNav.stepCard(prev, dir, visibleCards, wrap = true)
+                    val next = SettingsNav.stepCard(prev, dir, visibleCards)
                     selectedCard.value = next
                     startKeyRepeat(code, dir)
                     DiagLog.log(
@@ -619,11 +629,7 @@ class MainActivity : ComponentActivity() {
                 }
                 return true
             }
-            if (code == KeyEvent.KEYCODE_BUTTON_A ||
-                code == KeyEvent.KEYCODE_DPAD_CENTER ||
-                code == KeyEvent.KEYCODE_ENTER ||
-                code == KeyEvent.KEYCODE_NUMPAD_ENTER
-            ) {
+            if (NavScope.CARDS.action(intent, selectedCard.value in visibleCards) == NavAction.ENTER) {
                 if (isDown && event.repeatCount == 0) {
                     stopKeyRepeat()
                     stopStickRepeat()
@@ -680,7 +686,7 @@ class MainActivity : ComponentActivity() {
         stickHeldDir = dir
         if (dir != null) {
             if (navLevel.value == SettingsNavLevel.CARDS) {
-                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards, wrap = true)
+                selectedCard.value = SettingsNav.stepCard(selectedCard.value, dir, visibleCards)
             } else {
                 dispatchStickDpad(dir)
             }
@@ -763,9 +769,9 @@ private fun SettingsBentoScreen(
     val slider = navigation.focused?.slider?.takeIf { inside && !inDialog && (!subBackActive || it.open) }
     SideEffect { onBindNavigation(navigation.takeIf { inside && !inDialog }) }
     val cardRequesters = remember { settingsRegistry.cards.associateWith { FocusRequester() } }
-    val paneInset = PmdDimen.stroke0xs
+    val paneInset = NavPolicy.cardMargin.dp
     val paneInsetPx = with(density) { paneInset.roundToPx() }
-    val lookaheadPadPx = with(density) { PmdDimen.space0md.toPx() }
+    val lookaheadPadPx = with(density) { NavPolicy.focusMargin.dp.toPx() }
     val noOpBringIntoViewSpec = remember {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
@@ -1174,22 +1180,23 @@ private fun SettingsBentoScreen(
             focusedNav = {
                 if (navLevel == SettingsNavLevel.CARDS) {
                     PmdPromptChip(
-                        glyph = PromptGlyph.A,
-                        label = "Enter",
+                        glyph = Stratified.glyph(NavIntent.ACTIVATE),
+                        label = NavScope.CARDS.activate.label,
+                        enabled = NavScope.CARDS.action(NavIntent.ACTIVATE, selectedCard in visibleCards) == NavAction.ENTER,
                         onClick = { onSelectCard(selectedCard, true) },
                     )
                 } else if (slider != null) {
-                    SliderPrompts(slider, onBackAction)
+                    SliderPrompts(slider, { navigation.select() }, onBackAction)
                 } else {
                     PmdPromptChip(
-                        glyph = PromptGlyph.A,
-                        label = if (subBackActive) "Confirm" else "Select",
+                        glyph = Stratified.glyph(NavIntent.ACTIVATE),
+                        label = if (subBackActive) NavScope.EDITOR.activate.label else NavScope.INSIDE.activate.label,
                         enabled = !inDialog && (subBackActive || navigation.focused?.select != null),
-                        onClick = if (subBackActive) null else ({ navigation.select() }),
+                        onClick = { if (subBackActive) onBackAction() else navigation.select() },
                     )
                     PmdPromptChip(
-                        glyph = PromptGlyph.B,
-                        label = if (subBackActive) "Done" else "Cards",
+                        glyph = Stratified.glyph(NavIntent.BACK),
+                        label = if (subBackActive) NavScope.EDITOR.back.label else NavScope.INSIDE.back.label,
                         onClick = onBackAction,
                     )
                 }

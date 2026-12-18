@@ -3,12 +3,15 @@
 import groovy.json.JsonSlurper
 import java.security.MessageDigest
 
+final File navigationGenerator = rootProject.file('gradle/stratified.gradle')
+apply from: navigationGenerator
+final def navigationSource = project.ext.generateStratified
 final File snapshot = file('pmd/pmd-components.json')
 final File pin = file('pmd/pmd-components.sha256')
 final def generated = layout.buildDirectory.dir('generated/pmd_controls')
 
 final def generatePmdControls = tasks.register('generatePmdControls') {
-    inputs.files(snapshot, pin)
+    inputs.files(snapshot, pin, navigationGenerator)
     outputs.dir(generated)
     doLast {
         def digest = MessageDigest.getInstance('SHA-256').digest(snapshot.bytes).encodeHex().toString()
@@ -87,6 +90,7 @@ ${paints(spec.field.states)}
         project.delete(generated)
         destination.parentFile.mkdirs()
         destination.setText(text, 'UTF-8')
+        generated.get().file('stratified-policy.kt').asFile.setText(navigationSource(spec), 'UTF-8')
     }
 }
 

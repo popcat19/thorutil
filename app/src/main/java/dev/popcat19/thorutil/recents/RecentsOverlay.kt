@@ -65,6 +65,9 @@ import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdPromptFooterBar
 import dev.popcat19.thorutil.pmd.PmdPromptItem
 import dev.popcat19.thorutil.pmd.PmdPrompts
+import dev.popcat19.thorutil.pmd.NavPolicy
+import dev.popcat19.thorutil.pmd.PmdDirection
+import dev.popcat19.thorutil.pmd.Stratified
 import dev.popcat19.thorutil.pmd.PmdScroll
 import dev.popcat19.thorutil.pmd.PmdSearchShell
 import dev.popcat19.thorutil.pmd.resolvePmdInputArgb
@@ -83,12 +86,13 @@ enum class RecentsTab(val label: String) {
 
 internal object RecentsOverlay : RecentsPort {
     private const val TAG = "ThorUtil/Recents"
-    private const val REPEAT_DELAY_MS = 280L
-    private const val REPEAT_MS = 90L
+    private const val REPEAT_DELAY_MS = NavPolicy.repeatDelayMs
+    private const val REPEAT_MS = NavPolicy.repeatIntervalMs
+    private const val VOLUME_REPEAT_DELAY_MS = 280L
     private const val CLEAR_CONFIRM_MS = 2_500L
     private const val OUTSIDE_TAP_GRACE_MS = 450L
     private const val HAT_THRESH = 0.5f
-    private const val STICK_ENTER = 0.55f
+    private const val STICK_ENTER = NavPolicy.threshold
     private const val STICK_EXIT = 0.30f
     private const val STICK_X_ENTER = 0.72f
     private const val STICK_X_DOMINANCE = 1.4f
@@ -557,18 +561,18 @@ internal object RecentsOverlay : RecentsPort {
                     backModifierConsumed = true
                     startMotionVolRepeat(ctx, NavDir.UP, 1)
                 } else {
-                    moveSelection(-1, wrap = true, instantScroll = false)
-                    startMotionRepeat(NavDir.UP, -1)
+                    moveSelection(PmdDirection.UP.delta, wrap = NavPolicy.freshWrap, instantScroll = false)
+                    startMotionRepeat(NavDir.UP, PmdDirection.UP.delta)
                 }
                 NavDir.DOWN -> if (modVol) {
                     backModifierConsumed = true
                     startMotionVolRepeat(ctx, NavDir.DOWN, -1)
                 } else {
-                    moveSelection(1, wrap = true, instantScroll = false)
-                    startMotionRepeat(NavDir.DOWN, 1)
+                    moveSelection(PmdDirection.DOWN.delta, wrap = NavPolicy.freshWrap, instantScroll = false)
+                    startMotionRepeat(NavDir.DOWN, PmdDirection.DOWN.delta)
                 }
-                NavDir.LEFT -> if (!imeActive && !modVol) stepTab(-1)
-                NavDir.RIGHT -> if (!imeActive && !modVol) stepTab(1)
+                NavDir.LEFT -> if (!imeActive && !modVol) stepTab(PmdDirection.LEFT.delta)
+                NavDir.RIGHT -> if (!imeActive && !modVol) stepTab(PmdDirection.RIGHT.delta)
                 NavDir.NONE -> Unit
             }
         }
@@ -632,22 +636,19 @@ internal object RecentsOverlay : RecentsPort {
     }
 
     private fun handleKeyDownOnMain(ctx: Context, key: InputKey) {
-        val code = key.keyCode
+        val code = Stratified.logicalCode(key.keyCode)
         val wasPending = clearConfirmPending
         if (code != KeyEvent.KEYCODE_BUTTON_R2 && code != KeyEvent.KEYCODE_BUTTON_THUMBR) {
             cancelClearConfirm()
         }
         when (code) {
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                moveSelection(-1, wrap = true, instantScroll = false)
-                startKeyRepeat(key, -1)
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                val delta = checkNotNull(Stratified.direction(code)).delta
+                moveSelection(delta, wrap = NavPolicy.freshWrap, instantScroll = false)
+                startKeyRepeat(key, delta)
             }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                moveSelection(1, wrap = true, instantScroll = false)
-                startKeyRepeat(key, 1)
-            }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1 -> stepTab(-1)
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1 -> stepTab(1)
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1 -> stepTab(PmdDirection.LEFT.delta)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1 -> stepTab(PmdDirection.RIGHT.delta)
             KeyEvent.KEYCODE_BUTTON_L2 -> {
                 val wasPressed = l2DigitalDown || l2AnalogDown
                 l2DigitalDown = true
@@ -871,7 +872,7 @@ internal object RecentsOverlay : RecentsPort {
         val r = object : Runnable {
             override fun run() {
                 if (!openFlag || keyRepeatKey != key) return stopKeyRepeat()
-                moveSelection(delta, wrap = false, instantScroll = true)
+                moveSelection(delta, wrap = NavPolicy.repeatWrap, instantScroll = true)
                 main.postDelayed(this, REPEAT_MS)
             }
         }
@@ -896,7 +897,7 @@ internal object RecentsOverlay : RecentsPort {
             }
         }
         volRepeatTask = r
-        main.postDelayed(r, REPEAT_DELAY_MS)
+        main.postDelayed(r, VOLUME_REPEAT_DELAY_MS)
     }
 
     private fun stopVolRepeat() {
@@ -945,7 +946,7 @@ internal object RecentsOverlay : RecentsPort {
         val r = object : Runnable {
             override fun run() {
                 if (!openFlag || motionDir != dir) return stopMotionRepeat()
-                moveSelection(delta, wrap = false, instantScroll = true)
+                moveSelection(delta, wrap = NavPolicy.repeatWrap, instantScroll = true)
                 main.postDelayed(this, REPEAT_MS)
             }
         }
@@ -964,7 +965,7 @@ internal object RecentsOverlay : RecentsPort {
             }
         }
         motionRepeatTask = r
-        main.postDelayed(r, REPEAT_DELAY_MS)
+        main.postDelayed(r, VOLUME_REPEAT_DELAY_MS)
     }
 
     private fun stopMotionRepeat() {
@@ -2076,7 +2077,7 @@ internal object RecentsOverlay : RecentsPort {
         fun toPrompt(item: RecentsFooterItem): PmdPromptItem {
             val isPassive = item.kind == RecentsFooterKind.NAVIGATE
             return PmdPromptItem(
-                glyph = item.glyph,
+                glyph = Stratified.boundGlyph(item.glyph),
                 label = item.label,
                 enabled = !item.muted,
                 style = if (item.danger) PmdButtonStyle.DANGER else PmdButtonStyle.STANDARD,
@@ -2113,12 +2114,10 @@ internal object RecentsOverlay : RecentsPort {
             val row = rowHolders.getOrNull(selectedIndex)?.root ?: return@post
             val contentH = scroller.getChildAt(0)?.height ?: return@post
             val maxScroll = (contentH - scroller.height).coerceAtLeast(0)
-            val pad = dp(scroller.context, 10)
+            val pad = dp(scroller.context, NavPolicy.focusMargin)
             val animRunning = scrollAnim?.isRunning == true
             val refTop = if (!instant && animRunning) (scrollTargetY ?: scroller.scrollY) else scroller.scrollY
-            val target = PmdScroll.lookaheadTarget(
-                index = selectedIndex,
-                count = rowHolders.size,
+            val target = PmdScroll.focusTarget(
                 itemStart = row.top,
                 itemSize = row.height,
                 viewportSize = scroller.height,
@@ -2162,6 +2161,7 @@ internal object RecentsOverlay : RecentsPort {
     }
 
     private fun triggerPrimary(ctx: Context, item: RecentsItem) {
+        if (!RecentsState.canActivate(item in shownItems)) return
         when (item) {
             is RecentsItem.TaskItem -> triggerOpen(ctx, item.task)
             is RecentsItem.AppItem -> triggerLaunchApp(ctx, item.app, launchTargetDisplay())

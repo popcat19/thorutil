@@ -2,7 +2,99 @@
 	"schemaVersion": 2,
 	"source": {
 		"repo": "https://dawn.wine/popcat19/project-minimalist-design.git",
-		"revision": "5bce9d10ffc0fe03fe7ecffcc32358b458718dd5"
+		"revision": "8f2c8e44de3571c2b6b6f1a511778b215681d236"
+	},
+	"stratified": {
+		"version": 1,
+		"directions": {
+			"up": {
+				"axis": "row",
+				"delta": -1
+			},
+			"down": {
+				"axis": "row",
+				"delta": 1
+			},
+			"left": {
+				"axis": "column",
+				"delta": -1
+			},
+			"right": {
+				"axis": "column",
+				"delta": 1
+			}
+		},
+		"cards": {
+			"fresh": "wrap",
+			"repeat": "clamp",
+			"columnLanding": "first",
+			"skipEmpty": true
+		},
+		"scopes": {
+			"cards": {
+				"activate": "enter",
+				"back": "deselect"
+			},
+			"inside": {
+				"activate": "select",
+				"back": "closeCard"
+			},
+			"editor": {
+				"activate": "finish",
+				"back": "finish"
+			},
+			"modal": {
+				"activate": "select",
+				"back": "dismiss"
+			},
+			"list": {
+				"activate": "select",
+				"back": "parent"
+			},
+			"row": {
+				"activate": "openSlider",
+				"back": "closeCard"
+			},
+			"rail": {
+				"activate": "editValue",
+				"back": "closeSlider"
+			},
+			"number": {
+				"activate": "finish",
+				"back": "closeNumber"
+			}
+		},
+		"labels": {
+			"enter": "Enter",
+			"deselect": "Deselect",
+			"select": "Activate",
+			"closeCard": "Close card",
+			"finish": "Done",
+			"dismiss": "Close",
+			"parent": "Back",
+			"openSlider": "Open slider",
+			"editValue": "Edit value",
+			"closeSlider": "Back to slider",
+			"closeNumber": "Back to rail"
+		},
+		"bindings": {
+			"south": "activate",
+			"east": "back",
+			"west": "quick",
+			"north": "expand",
+			"leftShoulder": "previous",
+			"rightShoulder": "next"
+		},
+		"scroll": {
+			"cardMargin": 2,
+			"focusMargin": 8,
+			"peekDivisor": 3
+		},
+		"stick": {
+			"threshold": 0.55,
+			"repeatDelayMs": 320,
+			"repeatIntervalMs": 100
+		}
 	},
 	"stroke": 2,
 	"spacing": {

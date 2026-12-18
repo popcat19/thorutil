@@ -1,20 +1,9 @@
 package dev.popcat19.thorutil.pmd
 
-import kotlin.math.abs
+// Purpose: Map settings identities and pane layouts to Stratified navigation.
 
-// Purpose: Define settings identities and traverse arbitrary card and pane sets.
-
-enum class SettingsNavLevel {
-    CARDS,
-    INSIDE,
-}
-
-enum class SettingsNavDir {
-    LEFT,
-    RIGHT,
-    UP,
-    DOWN,
-}
+typealias SettingsNavLevel = CardLevel
+typealias SettingsNavDir = PmdDirection
 
 enum class SettingsPaneWidth {
     WIDE,
@@ -74,8 +63,6 @@ data class SettingsCardId(
     }
 }
 
-// Pure stratified parent-card traversal for the horizontal Niri bento settings strip.
-// Fresh directional taps wrap cleanly; held key/stick repeat passes wrap=false so it stops at edges.
 object SettingsNav {
     fun resolvePaneWidth(pane: SettingsPane, maxWidthDp: Float): Float = when {
         maxWidthDp < 600f -> (maxWidthDp - 16f).coerceAtLeast(280f)
@@ -101,93 +88,21 @@ object SettingsNav {
     fun initialCard(available: Set<SettingsCardId>): SettingsCardId =
         available.minWith(compareBy({ it.pane.col }, { it.row }))
 
+    private fun columns(available: Set<SettingsCardId>) =
+        availablePanes(available).map { cardsInPane(it, available) }
+
     fun stepCard(
-        current: SettingsCardId,
-        dir: SettingsNavDir,
-        available: Set<SettingsCardId>,
-        wrap: Boolean = true,
-    ): SettingsCardId {
-        if (available.isEmpty()) return current
-        val panes = availablePanes(available)
-        val curPaneIdx = panes.indexOf(current.pane).coerceAtLeast(0)
-        return when (dir) {
-            SettingsNavDir.UP, SettingsNavDir.DOWN -> {
-                val col = cardsInPane(current.pane, available)
-                val idx = col.indexOf(current)
-                if (idx < 0) return col.firstOrNull() ?: current
-                val delta = if (dir == SettingsNavDir.UP) -1 else 1
-                val next = if (wrap) (idx + delta).mod(col.size) else (idx + delta).coerceIn(0, col.lastIndex)
-                col[next]
-            }
-            SettingsNavDir.LEFT, SettingsNavDir.RIGHT -> {
-                val delta = if (dir == SettingsNavDir.LEFT) -1 else 1
-                val targetIdx = if (wrap) {
-                    (curPaneIdx + delta).mod(panes.size)
-                } else {
-                    (curPaneIdx + delta).coerceIn(0, panes.lastIndex)
-                }
-                if (targetIdx == curPaneIdx && !wrap) return current
-                val targetPane = panes[targetIdx]
-                val col = cardsInPane(targetPane, available)
-                col.firstOrNull() ?: current
-            }
-        }
-    }
+        current: SettingsCardId, dir: SettingsNavDir, available: Set<SettingsCardId>, wrap: Boolean = NavPolicy.freshWrap,
+    ): SettingsCardId = Stratified.move(current, columns(available), dir, wrap)
 
-    fun stepPane(
-        current: SettingsCardId,
-        delta: Int,
-        available: Set<SettingsCardId>,
-    ): SettingsCardId {
-        val panes = availablePanes(available)
-        if (panes.isEmpty()) return current
-        val curIdx = panes.indexOf(current.pane).coerceAtLeast(0)
-        val nextPane = panes[(curIdx + delta).mod(panes.size)]
-        val col = cardsInPane(nextPane, available)
-        return col.firstOrNull() ?: current
-    }
+    fun stepPane(current: SettingsCardId, delta: Int, available: Set<SettingsCardId>): SettingsCardId =
+        Stratified.pane(current, columns(available), delta)
 
-    // Left stick & hat directional resolver with 0.55 enter / 0.30 exit thresholds and 0.7x
-    // axis-dominance hysteresis so slight diagonal drift while holding never flips axes.
-    fun resolveStickDir(
-        hx: Float,
-        hy: Float,
-        lx: Float,
-        ly: Float,
-        prev: SettingsNavDir?,
-    ): SettingsNavDir? {
-        val ahx = abs(hx)
-        val ahy = abs(hy)
-        if (ahy >= 0.5f || ahx >= 0.5f) {
-            return if (ahy >= ahx) {
-                if (hy < 0f) SettingsNavDir.UP else SettingsNavDir.DOWN
-            } else {
-                if (hx < 0f) SettingsNavDir.LEFT else SettingsNavDir.RIGHT
-            }
-        }
-        val ax = abs(lx)
-        val ay = abs(ly)
-        when (prev) {
-            SettingsNavDir.UP -> if (ly <= -0.30f && ay >= ax * 0.7f) return SettingsNavDir.UP
-            SettingsNavDir.DOWN -> if (ly >= 0.30f && ay >= ax * 0.7f) return SettingsNavDir.DOWN
-            SettingsNavDir.LEFT -> if (lx <= -0.30f && ax >= ay * 0.7f) return SettingsNavDir.LEFT
-            SettingsNavDir.RIGHT -> if (lx >= 0.30f && ax >= ay * 0.7f) return SettingsNavDir.RIGHT
-            null -> Unit
-        }
-        if (ax < 0.55f && ay < 0.55f) return null
-        return if (ay >= ax) {
-            if (ly < 0f) SettingsNavDir.UP else SettingsNavDir.DOWN
-        } else {
-            if (lx < 0f) SettingsNavDir.LEFT else SettingsNavDir.RIGHT
-        }
-    }
+    fun resolveStickDir(hx: Float, hy: Float, lx: Float, ly: Float, prev: SettingsNavDir?): SettingsNavDir? =
+        Stratified.stick(hx, hy, lx, ly, prev)
 }
 
-// Endstop-first scroll positioning with symmetric 1/3 lookahead peek in both directions
-// so wraparound endstops stay unmistakable whether scrolling down/right or up/left.
 object PmdScroll {
-    const val DEFAULT_LOOKAHEAD_FRACTION: Float = 1f / 3f
-
     fun lookaheadTarget(
         index: Int,
         count: Int,
@@ -196,8 +111,7 @@ object PmdScroll {
         viewportSize: Int,
         currentScroll: Int,
         maxScroll: Int,
-        margin: Int = 12,
-        lookaheadFraction: Float = DEFAULT_LOOKAHEAD_FRACTION,
+        margin: Int = NavPolicy.cardMargin,
     ): Int {
         val clampedMax = maxScroll.coerceAtLeast(0)
         if (count <= 1 || clampedMax == 0 || viewportSize <= 0) return 0
@@ -205,7 +119,7 @@ object PmdScroll {
         val size = itemSize.coerceAtLeast(0)
         if (index <= 0) return 0
         if (index >= count - 1 && size < viewportSize - 2 * safeMargin) return clampedMax
-        return focusTarget(itemStart, size, viewportSize, currentScroll, clampedMax, safeMargin, lookaheadFraction)
+        return focusTarget(itemStart, size, viewportSize, currentScroll, clampedMax, safeMargin)
     }
 
     internal fun openTarget(
@@ -231,7 +145,6 @@ object PmdScroll {
         currentScroll: Int,
         maxScroll: Int,
         margin: Int,
-        lookaheadFraction: Float = DEFAULT_LOOKAHEAD_FRACTION,
     ): Int {
         if (viewportSize <= 0 || maxScroll <= 0) return 0
         val clampedMax = maxScroll
@@ -245,10 +158,8 @@ object PmdScroll {
             return (itemStart - safeMargin).coerceIn(0, clampedMax)
         }
 
-        // Reserve 1/3 viewport lookahead in BOTH scroll directions (up/left and down/right).
-        // When item > 1/3 viewport, cap symmetric peek to (viewport - size) / 2 so leading
-        // and trailing bands never overlap or oscillate.
-        val rawPeek = (viewportSize * lookaheadFraction).toInt()
+        // Cap the peek so leading and trailing bands never overlap or oscillate.
+        val rawPeek = viewportSize / NavPolicy.peekDivisor
         val maxSymmetricPeek = ((viewportSize - size) / 2).coerceAtLeast(safeMargin)
         val peek = minOf(rawPeek, maxSymmetricPeek).coerceAtLeast(safeMargin)
 

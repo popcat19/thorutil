@@ -32,6 +32,7 @@ if (spec.schemaVersion !== 1 || JSON.stringify(componentContract()) !== JSON.str
 	throw new Error("Expected the generated PMD component contract at schema 1");
 }
 
+if (spec.stratified?.version !== 1) throw new Error("Expected PMD Stratified version 1");
 const { minHeight, radius, hover, focus } = spec.choiceRow;
 const { height, minWidth, block, shell, label } = spec.field.geometry;
 const { bar, gap, knob, outer } = spec.rail.geometry;
@@ -49,6 +50,7 @@ const pressed = (name: string) => {
 const snapshot = {
 	schemaVersion: 2,
 	source: { repo: "https://dawn.wine/popcat19/project-minimalist-design.git", revision },
+	stratified: spec.stratified,
 	stroke: spec.stroke,
 	spacing: spec.spacing,
 	stencil: { height: minHeight, radius, hover, focus },
@@ -65,7 +67,11 @@ const snapshot = {
 };
 const json = `${JSON.stringify(snapshot, null, "\t")}\n`;
 const digest = `${createHash("sha256").update(json).digest("hex")}\n`;
-for (const [name, content] of [["pmd-components.json", json], ["pmd-components.sha256", digest]]) {
+const files = [["pmd-components.json", json], ["pmd-components.sha256", digest]];
+for (const fixture of ["stratified-navigation.json", "stratified-scroll.json"]) {
+	files.push([`../src/test/resources/${fixture}`, await Bun.file(resolve(upstream, "test", fixture)).text()]);
+}
+for (const [name, content] of files) {
 	const path = resolve(dirname(Bun.main), name);
 	if (mode === "--check") {
 		if (await Bun.file(path).text() !== content) throw new Error(`Projection drift: ${name}`);

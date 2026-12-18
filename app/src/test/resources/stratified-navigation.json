@@ -1,0 +1,33 @@
+{
+	"schemaVersion": 1,
+	"cards": [
+		{ "name": "advance row", "counts": [3, 1], "col": 0, "row": 0, "input": "down", "repeat": false, "expected": { "col": 0, "row": 1 } },
+		{ "name": "wrap up", "counts": [3, 1], "col": 0, "row": 0, "input": "up", "repeat": false, "expected": { "col": 0, "row": 2 } },
+		{ "name": "held up clamps", "counts": [3, 1], "col": 0, "row": 0, "input": "up", "repeat": true, "expected": { "col": 0, "row": 0 } },
+		{ "name": "wrap down", "counts": [3, 1], "col": 0, "row": 2, "input": "down", "repeat": false, "expected": { "col": 0, "row": 0 } },
+		{ "name": "held down clamps", "counts": [3, 1], "col": 0, "row": 2, "input": "down", "repeat": true, "expected": { "col": 0, "row": 2 } },
+		{ "name": "skip empty pane", "counts": [2, 0, 1], "col": 0, "row": 1, "input": "right", "repeat": false, "expected": { "col": 2, "row": 0 } },
+		{ "name": "held left skips empties", "counts": [2, 0, 0, 3], "col": 3, "row": 2, "input": "left", "repeat": true, "expected": { "col": 0, "row": 0 } },
+		{ "name": "held horizontal retains row at edge", "counts": [1, 2, 0], "col": 1, "row": 1, "input": "right", "repeat": true, "expected": { "col": 1, "row": 1 } },
+		{ "name": "wrap left from first", "counts": [2, 1, 0], "col": 0, "row": 1, "input": "left", "repeat": false, "expected": { "col": 1, "row": 0 } },
+		{ "name": "retain row in only populated column", "counts": [0, 3, 0], "col": 1, "row": 2, "input": "right", "repeat": false, "expected": { "col": 1, "row": 2 } },
+		{ "name": "no cards", "counts": [], "col": 0, "row": 0, "input": "left", "repeat": false, "expected": { "col": 0, "row": 0 } }
+	],
+	"actions": [
+		{ "name": "enter selected card", "scope": "cards", "input": "activate", "enabled": true, "expected": "enter" },
+		{ "name": "unavailable card", "scope": "cards", "input": "activate", "enabled": false, "expected": null },
+		{ "name": "leave selection", "scope": "cards", "input": "back", "enabled": true, "expected": "deselect" },
+		{ "name": "invoke control", "scope": "inside", "input": "activate", "enabled": true, "expected": "select" },
+		{ "name": "disabled control", "scope": "inside", "input": "activate", "enabled": false, "expected": null },
+		{ "name": "leave empty card", "scope": "inside", "input": "back", "enabled": false, "expected": "closeCard" },
+		{ "name": "finish editor", "scope": "editor", "input": "back", "enabled": true, "expected": "finish" },
+		{ "name": "dismiss modal", "scope": "modal", "input": "back", "enabled": false, "expected": "dismiss" },
+		{ "name": "leave list", "scope": "list", "input": "back", "enabled": true, "expected": "parent" },
+		{ "name": "open paired rail", "scope": "row", "input": "activate", "enabled": true, "expected": "openSlider" },
+		{ "name": "disabled pair", "scope": "row", "input": "activate", "enabled": false, "expected": null },
+		{ "name": "edit paired number", "scope": "rail", "input": "activate", "enabled": true, "expected": "editValue" },
+		{ "name": "number to rail", "scope": "number", "input": "back", "enabled": true, "expected": "closeNumber" },
+		{ "name": "rail to row", "scope": "rail", "input": "back", "enabled": true, "expected": "closeSlider" },
+		{ "name": "row to cards", "scope": "row", "input": "back", "enabled": true, "expected": "closeCard" }
+	]
+}

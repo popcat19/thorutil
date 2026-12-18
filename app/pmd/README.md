@@ -1,6 +1,6 @@
 # PMD atom contract
 
-ThorUtil projects the atoms it uses from canonical Project Minimalist Design [`5bce9d10ffc0fe03fe7ecffcc32358b458718dd5`](https://dawn.wine/popcat19/project-minimalist-design/commit/5bce9d10ffc0fe03fe7ecffcc32358b458718dd5). `pmd-components.json` is ThorUtil’s schema 2 projection. `pmd-components.sha256` pins its bytes.
+ThorUtil projects the atoms it uses from canonical Project Minimalist Design [`8f2c8e44de3571c2b6b6f1a511778b215681d236`](https://dawn.wine/popcat19/project-minimalist-design/commit/8f2c8e44de3571c2b6b6f1a511778b215681d236). `pmd-components.json` is ThorUtil’s schema 2 projection. `pmd-components.sha256` pins its bytes.
 
 The extractor reads PMD’s schema 1 `dist/pmd-components.json`. It checks the component contract, numeric tokens and playground atom CSS against their generators. `doc/components.md`, `doc/effects.md`, and `doc/spacing.md` describe the geometry, surface hierarchy, and touch targets.
 
@@ -12,4 +12,16 @@ bun app/pmd/project-atoms.ts /path/to/project-minimalist-design --check
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-Gradle verifies the digest and generates Kotlin using only files tracked in ThorUtil. The native bindings resolve Base16 roles against the live palette. JVM tests compare paired slider behavior to all `rail.navigation` transitions in the same pinned projection. Modal pickers retain their existing presentation and use the shared action paint for their options.
+Gradle verifies the digest and generates Kotlin from tracked files. `gradle/stratified.gradle` projects `stratified.version` 1 and `rail.navigation` into `stratified-policy.kt` alongside the atom tokens. The extractor also pins `stratified-navigation.json` and `stratified-scroll.json` in `app/src/test/resources`. JVM tests use those upstream cases and the pinned rail table offline.
+
+## Stratified mapping
+
+| Surface | Shared navigation | Native responsibility |
+| --- | --- | --- |
+| Settings | Filtered panes and cards, enter, activate, Back, dock, paired sliders, measured card and focus reveal | Compose finds enabled controls and keeps text input, standalone number steps and touch editing. Controller Back at the root is consumed; Android Back exits. |
+| Home and Secondary Home | Same cards, directions, repeat, activation and dock policy, linear lists and scroll targets | Host selects initial favorites, preserves app/task identity, handles incomplete grid rows, media, launching and display routing. Open, Restore and Trigger identify the actual action. The clock is passive. |
+| Home search and menus | Modal and editor Back, menu selection, linear movement and focus reveal | Menu, keyboard and query take precedence over closing the card. EditText owns typing. Select stays unbound at Home root for the mouse shortcut. |
+| Recents | List and tab stepping, binding glyphs, activation, focused row reveal and Back | The overlay has no card grid. Confirmation, keyboard and query precede dismissal. Task locks, volume modifier, horizontal stick filtering and session ownership stay local. |
+| Settings dialogs | Modal dismissal, quick prompts and nested editor Back | Android owns the dialog focus window. Explicit confirm, cancel and app-specific labels remain local. |
+
+Calibration, pattern display, HID keyboard, capture consent, trackpad overlays and the Wayland companion have no Stratified card hierarchy. They keep native input. Analog hat priority, stick release hysteresis, system shortcuts, animation and display scaling are Android adapters. Manual scrolling never changes the active scope.

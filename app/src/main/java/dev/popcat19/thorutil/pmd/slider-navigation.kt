@@ -9,9 +9,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
@@ -19,7 +17,6 @@ import dev.popcat19.thorutil.R
 
 // Purpose: Keep one controller focus stop per paired slider and route its nested actions.
 
-internal enum class SliderLevel { ROW, RAIL, NUMBER }
 internal enum class SliderInput { ACTIVATE, BACK, UP, DOWN, LEFT, RIGHT }
 
 internal class SliderNavigation(
@@ -51,21 +48,12 @@ internal class SliderNavigation(
 
     fun handle(input: SliderInput, repeat: Boolean = false): Boolean {
         if (!focused) return false
-        when (input) {
-            SliderInput.ACTIVATE -> if (!repeat) {
-                enter(if (level == SliderLevel.RAIL) SliderLevel.NUMBER else SliderLevel.RAIL)
-            }
-            SliderInput.BACK -> {
-                if (!open) return false
-                if (!repeat) enter(if (level == SliderLevel.NUMBER) SliderLevel.RAIL else SliderLevel.ROW)
-            }
-            else -> {
-                if (!open) return false
-                val vertical = input == SliderInput.UP || input == SliderInput.DOWN
-                if (!vertical || level == SliderLevel.NUMBER) {
-                    step(if (input == SliderInput.LEFT || input == SliderInput.DOWN) -1 else 1)
-                }
-            }
+        when (val effect = level.transitions.getValue(input)) {
+            RailEffect.PARENT, RailEffect.BROWSE -> return false
+            RailEffect.STAY -> Unit
+            RailEffect.DECREASE -> step(-1)
+            RailEffect.INCREASE -> step(1)
+            RailEffect.ROW, RailEffect.RAIL, RailEffect.NUMBER -> if (!repeat) enter(SliderLevel.valueOf(effect.name))
         }
         return true
     }
@@ -88,33 +76,21 @@ internal fun Modifier.sliderControl(slider: SliderNavigation, enabled: Boolean):
         .onPreviewKeyEvent { event ->
             // A touch-opened text editor is a descendant and owns its own keys.
             if (!slider.focused || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            val input = when (event.key) {
-                Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> SliderInput.ACTIVATE
-                Key.ButtonB, Key.Escape, Key.Back -> SliderInput.BACK
-                Key.DirectionUp -> SliderInput.UP
-                Key.DirectionDown -> SliderInput.DOWN
-                Key.DirectionLeft -> SliderInput.LEFT
-                Key.DirectionRight -> SliderInput.RIGHT
-                else -> return@onPreviewKeyEvent false
+            val code = event.nativeKeyEvent.keyCode
+            val input = when (Stratified.intent(code)) {
+                NavIntent.ACTIVATE -> SliderInput.ACTIVATE
+                NavIntent.BACK -> SliderInput.BACK
+                else -> Stratified.direction(code)?.let { SliderInput.valueOf(it.name) } ?: return@onPreviewKeyEvent false
             }
             slider.handle(input, repeat = event.nativeKeyEvent.repeatCount > 0)
         }
 }
 
 @Composable
-internal fun SliderPrompts(slider: SliderNavigation, onBack: () -> Unit) {
-    val action = when (slider.level) {
-        SliderLevel.ROW -> "Open slider"
-        SliderLevel.RAIL -> "Edit value"
-        SliderLevel.NUMBER -> "Done"
-    }
-    val back = when (slider.level) {
-        SliderLevel.ROW -> "Cards"
-        SliderLevel.RAIL -> "Back to slider"
-        SliderLevel.NUMBER -> "Back to rail"
-    }
-    PmdPromptChip(PromptGlyph.A, action, onClick = { slider.handle(SliderInput.ACTIVATE) })
-    PmdPromptChip(PromptGlyph.B, back, onClick = onBack)
+internal fun SliderPrompts(slider: SliderNavigation, onActivate: () -> Unit, onBack: () -> Unit) {
+    val scope = slider.level.scope
+    PmdPromptChip(Stratified.glyph(NavIntent.ACTIVATE), scope.activate.label, onClick = onActivate)
+    PmdPromptChip(Stratified.glyph(NavIntent.BACK), scope.back.label, onClick = onBack)
     if (slider.open) {
         PmdIconButton(painterResource(R.drawable.ic_tabler_minus), "Decrease value",
             onClick = { slider.handle(SliderInput.LEFT) }, focusable = false)

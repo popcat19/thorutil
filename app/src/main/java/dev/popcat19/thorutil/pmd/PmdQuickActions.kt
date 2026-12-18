@@ -303,7 +303,7 @@ fun PmdPromptBar(
                 Spacer(Modifier.width(PmdDimen.space0sm))
                 focusedActions.forEach { act ->
                     PmdPromptChip(
-                        glyph = act.glyph,
+                        glyph = Stratified.boundGlyph(act.glyph),
                         label = act.label,
                         enabled = act.enabled,
                         style = act.style,

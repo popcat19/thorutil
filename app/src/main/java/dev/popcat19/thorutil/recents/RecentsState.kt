@@ -1,7 +1,13 @@
 package dev.popcat19.thorutil.recents
 
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.pmd.NavAction
+import dev.popcat19.thorutil.pmd.NavIntent
+import dev.popcat19.thorutil.pmd.NavPolicy
+import dev.popcat19.thorutil.pmd.NavScope
 import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.pmd.Stratified
+import dev.popcat19.thorutil.pmd.action
 
 enum class RecentsActionId {
     PRIMARY,
@@ -81,18 +87,13 @@ object RecentsState {
 
     fun stepTab(current: RecentsTab, delta: Int): RecentsTab {
         val tabs = RecentsTab.entries
-        return tabs[(tabs.indexOf(current) + delta).mod(tabs.size)]
+        return tabs[Stratified.linear(tabs.indexOf(current), tabs.size, delta, NavPolicy.freshWrap)]
     }
 
-    fun stepIndex(current: Int, count: Int, delta: Int, wrap: Boolean): Int {
-        if (count <= 1) return 0
-        val clamped = current.coerceIn(0, count - 1)
-        return if (wrap) {
-            (clamped + delta).mod(count)
-        } else {
-            (clamped + delta).coerceIn(0, count - 1)
-        }
-    }
+    fun stepIndex(current: Int, count: Int, delta: Int, wrap: Boolean): Int =
+        Stratified.linear(current, count, delta, wrap)
+
+    internal fun canActivate(enabled: Boolean) = NavScope.LIST.action(NavIntent.ACTIVATE, enabled) == NavAction.SELECT
 
     fun initialSelectionIndex(
         items: List<RecentsItem>,
@@ -133,10 +134,11 @@ object RecentsState {
         imeActive: Boolean,
         hasQuery: Boolean,
     ): RecentsBackOutcome = when {
-        clearConfirmPending -> RecentsBackOutcome.CANCEL_CLEAR_CONFIRM
-        imeActive -> RecentsBackOutcome.EXIT_IME
+        clearConfirmPending && NavScope.MODAL.back == NavAction.DISMISS -> RecentsBackOutcome.CANCEL_CLEAR_CONFIRM
+        imeActive && NavScope.EDITOR.back == NavAction.FINISH -> RecentsBackOutcome.EXIT_IME
         hasQuery -> RecentsBackOutcome.CLEAR_QUERY
-        else -> RecentsBackOutcome.DISMISS
+        NavScope.LIST.back == NavAction.PARENT -> RecentsBackOutcome.DISMISS
+        else -> error("Unsupported Recents parent action")
     }
 
     fun resolveControls(
@@ -169,7 +171,7 @@ object RecentsState {
                     label = if (task.pinned) "Restore PiP" else "Switch",
                     compactLabel = if (task.pinned) "Restore" else "Switch",
                     tone = if (onLocked) RecentsButtonTone.DISABLED else RecentsButtonTone.CTA,
-                    enabled = !onLocked,
+                    enabled = canActivate(!onLocked),
                 )
                 secondary = listOf(
                     RecentsAction(
@@ -221,7 +223,7 @@ object RecentsState {
                     label = "Launch on $primaryName",
                     compactLabel = "Open $primaryShort",
                     tone = if (primaryBlocked) RecentsButtonTone.DISABLED else RecentsButtonTone.CTA,
-                    enabled = !primaryBlocked,
+                    enabled = canActivate(!primaryBlocked),
                 )
                 secondary = listOf(
                     RecentsAction(
@@ -284,11 +286,11 @@ object RecentsState {
             )
         }
 
-        val backLabel = when {
-            confirmActive -> "Cancel"
-            imeActive -> "Hide KB"
-            hasQuery -> "Clear"
-            else -> "Back"
+        val backLabel = when (resolveBack(confirmActive, imeActive, hasQuery)) {
+            RecentsBackOutcome.CANCEL_CLEAR_CONFIRM -> "Cancel"
+            RecentsBackOutcome.EXIT_IME -> "Hide KB"
+            RecentsBackOutcome.CLEAR_QUERY -> "Clear"
+            RecentsBackOutcome.DISMISS -> NavScope.LIST.back.label
         }
 
         val footerFocused = if (confirmActive) {
@@ -302,7 +304,7 @@ object RecentsState {
                 RecentsFooterItem(
                     kind = RecentsFooterKind.BACK,
                     glyph = PromptGlyph.B,
-                    label = "Cancel",
+                    label = backLabel,
                 ),
             )
         } else {

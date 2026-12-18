@@ -1,11 +1,20 @@
 package dev.popcat19.thorutil.launcher
 
+import dev.popcat19.thorutil.pmd.CardLevel
+import dev.popcat19.thorutil.pmd.NavAction
+import dev.popcat19.thorutil.pmd.NavIntent
+import dev.popcat19.thorutil.pmd.NavPolicy
+import dev.popcat19.thorutil.pmd.NavScope
+import dev.popcat19.thorutil.pmd.PmdDirection
+import dev.popcat19.thorutil.pmd.Stratified
+import dev.popcat19.thorutil.pmd.action
+import dev.popcat19.thorutil.pmd.scope
 import kotlin.math.abs
 
-enum class NavLevel {
-    CARDS,
-    INSIDE,
-}
+// Purpose: Map available Home cards, app grids and native overlays onto Stratified navigation.
+
+typealias NavLevel = CardLevel
+typealias NavDir = PmdDirection
 
 enum class BentoCard(val col: Int, val row: Int, val title: String) {
     MEDIA(0, 0, "Media"),
@@ -15,174 +24,81 @@ enum class BentoCard(val col: Int, val row: Int, val title: String) {
     ALL_APPS(2, 0, "All apps"),
 }
 
-enum class NavDir {
-    UP,
-    DOWN,
-    LEFT,
-    RIGHT,
-}
+enum class HomeSelectAction { NONE, APP_INFO }
+enum class TouchScrollAxis { NONE, HORIZONTAL, VERTICAL }
 
-enum class HomeSelectAction {
-    NONE,
-    APP_INFO,
-}
-
-enum class TouchScrollAxis {
-    NONE,
-    HORIZONTAL,
-    VERTICAL,
-}
+internal enum class HomeBack { DISMISS_MENU, HIDE_IME, CLEAR_QUERY, CLOSE_CARD, HOST }
 
 object LauncherNav {
     const val TOUCH_HORIZONTAL_DOMINANCE = 1.25f
+    val INITIAL_ORDER = listOf(BentoCard.FAVORITES, BentoCard.FREQUENT, BentoCard.RUNNING, BentoCard.MEDIA, BentoCard.ALL_APPS)
 
-    val INITIAL_ORDER = listOf(
-        BentoCard.FAVORITES,
-        BentoCard.FREQUENT,
-        BentoCard.RUNNING,
-        BentoCard.MEDIA,
-        BentoCard.ALL_APPS,
-    )
-
-    // SELECT stays unbound at parent card level so double-press SELECT (thor-mouse toggle)
-    // never launches ThorUtil Settings from Home; inside a card it still opens App Info.
+    // Keep Select unbound on cards for the system double-press mouse toggle.
     fun selectAction(navLevel: NavLevel): HomeSelectAction = when (navLevel) {
         NavLevel.CARDS -> HomeSelectAction.NONE
         NavLevel.INSIDE -> HomeSelectAction.APP_INFO
     }
 
-    // Directional lock for nested horizontal strip vs vertical card scrolling.
-    // Favors vertical scroll on slightly diagonal thumb drags unless horizontal motion clearly wins.
+    internal fun activate(level: NavLevel, hasItem: Boolean, searchable: Boolean): NavAction? =
+        level.scope.action(NavIntent.ACTIVATE, hasItem || (level == NavLevel.CARDS && searchable))
+
+    internal fun back(level: NavLevel, menu: Boolean, ime: Boolean, query: Boolean): HomeBack = when {
+        menu && NavScope.MODAL.back == NavAction.DISMISS -> HomeBack.DISMISS_MENU
+        ime && NavScope.EDITOR.back == NavAction.FINISH -> HomeBack.HIDE_IME
+        query -> HomeBack.CLEAR_QUERY
+        level.scope.back == NavAction.CLOSE_CARD -> HomeBack.CLOSE_CARD
+        else -> HomeBack.HOST
+    }
+
     fun resolveTouchAxis(
-        dx: Float,
-        dy: Float,
-        touchSlop: Float,
-        horizontalDominance: Float = TOUCH_HORIZONTAL_DOMINANCE,
+        dx: Float, dy: Float, touchSlop: Float, horizontalDominance: Float = TOUCH_HORIZONTAL_DOMINANCE,
     ): TouchScrollAxis {
         val slop = touchSlop.coerceAtLeast(1f)
         val ax = abs(dx)
         val ay = abs(dy)
-        if (ax < slop && ay < slop) return TouchScrollAxis.NONE
-        return if (ax > ay * horizontalDominance && ax >= slop) {
-            TouchScrollAxis.HORIZONTAL
-        } else if (ay >= slop) {
-            TouchScrollAxis.VERTICAL
-        } else {
-            TouchScrollAxis.NONE
+        return when {
+            ax > ay * horizontalDominance && ax >= slop -> TouchScrollAxis.HORIZONTAL
+            ay >= slop -> TouchScrollAxis.VERTICAL
+            else -> TouchScrollAxis.NONE
         }
     }
 
     fun initialCard(available: Set<BentoCard>): BentoCard =
         INITIAL_ORDER.firstOrNull { it in available } ?: BentoCard.ALL_APPS
 
-    // Moves between parent bento cards: UP/DOWN stays in column; LEFT/RIGHT moves across columns
-    // resetting to the start (top) card of the target column. Wraps on fresh press (wrap=true), clamps on repeat (wrap=false).
-    fun stepCard(
-        current: BentoCard,
-        dir: NavDir,
-        available: Set<BentoCard>,
-        wrap: Boolean = true,
-    ): BentoCard {
-        if (available.isEmpty()) return current
-        val cur = if (current in available) current else initialCard(available)
-        return when (dir) {
-            NavDir.UP, NavDir.DOWN -> {
-                val colCards = BentoCard.entries.filter { it.col == cur.col && it in available }
-                val idx = colCards.indexOf(cur)
-                if (idx < 0) return cur
-                val delta = if (dir == NavDir.UP) -1 else 1
-                val next = if (wrap) (idx + delta).mod(colCards.size) else (idx + delta).coerceIn(0, colCards.lastIndex)
-                colCards[next]
-            }
-            NavDir.LEFT, NavDir.RIGHT -> {
-                val availCols = (0..2).filter { c -> BentoCard.entries.any { it.col == c && it in available } }
-                if (availCols.isEmpty()) return cur
-                val curIdx = availCols.indexOf(cur.col).coerceAtLeast(0)
-                val delta = if (dir == NavDir.LEFT) -1 else 1
-                val targetIdx = if (wrap) {
-                    (curIdx + delta).mod(availCols.size)
-                } else {
-                    (curIdx + delta).coerceIn(0, availCols.lastIndex)
-                }
-                if (targetIdx == curIdx && !wrap) return cur
-                val targetCol = availCols[targetIdx]
-                val colCards = BentoCard.entries.filter { it.col == targetCol && it in available }
-                colCards.firstOrNull() ?: cur
-            }
-        }
+    private fun columns(available: Set<BentoCard>) = BentoCard.entries.groupBy { it.col }.toSortedMap().values.map { column ->
+        column.filter { it in available }.sortedBy { it.row }
     }
 
-    // Wraps across columns (used by L1/R1 pane stepping), resetting to the start card of the target column.
+    fun stepCard(current: BentoCard, dir: NavDir, available: Set<BentoCard>, wrap: Boolean = NavPolicy.freshWrap): BentoCard {
+        if (available.isEmpty()) return current
+        return Stratified.move(current.takeIf { it in available } ?: initialCard(available), columns(available), dir, wrap)
+    }
+
     fun stepPane(current: BentoCard, delta: Int, available: Set<BentoCard>): BentoCard {
         if (available.isEmpty()) return current
-        val cur = if (current in available) current else initialCard(available)
-        if (delta == 0) return cur
-        val stepDir = if (delta > 0) 1 else -1
-        var col = (cur.col + delta).mod(3)
-        repeat(3) {
-            val colCards = BentoCard.entries.filter { it.col == col && it in available }
-            if (colCards.isNotEmpty()) {
-                return colCards.first()
-            }
-            col = (col + stepDir).mod(3)
-        }
-        return cur
+        return Stratified.pane(current.takeIf { it in available } ?: initialCard(available), columns(available), delta)
     }
 
-    // Strict 2D grid step inside [0, count - 1]. Never escapes outer card.
-    // Wraps within the row/column on fresh press (wrap=true), clamps on held repeat (wrap=false).
-    fun stepGrid(index: Int, count: Int, cols: Int, dir: NavDir, wrap: Boolean = true): Int {
+    // A short final app row lands on its last cell when the requested column is missing.
+    fun stepGrid(index: Int, count: Int, cols: Int, dir: NavDir, wrap: Boolean = NavPolicy.freshWrap): Int {
         if (count <= 0) return 0
         val c = cols.coerceAtLeast(1)
-        val last = count - 1
-        val cur = index.coerceIn(0, last)
+        val cur = index.coerceIn(0, count - 1)
         val row = cur / c
         val col = cur % c
-        val rowStart = row * c
-        val rowEnd = minOf(rowStart + c - 1, last)
-        val lastRow = last / c
-        return when (dir) {
-            NavDir.LEFT -> when {
-                cur > rowStart -> cur - 1
-                wrap -> rowEnd
-                else -> cur
-            }
-            NavDir.RIGHT -> when {
-                cur < rowEnd -> cur + 1
-                wrap -> rowStart
-                else -> cur
-            }
-            NavDir.UP -> when {
-                cur >= c -> cur - c
-                wrap -> {
-                    val target = lastRow * c + col
-                    if (target <= last) target else last
-                }
-                else -> cur
-            }
-            NavDir.DOWN -> when {
-                cur + c <= last -> cur + c
-                row < lastRow -> last
-                wrap -> col.coerceAtMost(last)
-                else -> cur
-            }
+        if (dir.vertical) {
+            val next = Stratified.linear(row, (count - 1) / c + 1, dir.delta, wrap)
+            return minOf(next * c + col, count - 1)
         }
+        val start = row * c
+        return start + Stratified.linear(col, minOf(c, count - start), dir.delta, wrap)
     }
 
-    // Strict 1D linear step inside [0, count - 1]. Wraps on fresh press, clamps on held repeat.
-    fun stepLinear(index: Int, count: Int, delta: Int, wrap: Boolean = true): Int {
-        if (count <= 0) return 0
-        val cur = index.coerceIn(0, count - 1)
-        return if (wrap) (cur + delta).mod(count) else (cur + delta).coerceIn(0, count - 1)
-    }
+    fun stepLinear(index: Int, count: Int, delta: Int, wrap: Boolean = NavPolicy.freshWrap): Int =
+        Stratified.linear(index, count, delta, wrap)
 
-    // Preserves selection by item identity across list refreshes; falls back to clamped previous index.
-    fun <T, K> remapSelectionIndex(
-        oldItems: List<T>,
-        oldIndex: Int,
-        newItems: List<T>,
-        keySelector: (T) -> K,
-    ): Int {
+    fun <T, K> remapSelectionIndex(oldItems: List<T>, oldIndex: Int, newItems: List<T>, keySelector: (T) -> K): Int {
         if (newItems.isEmpty()) return 0
         val prev = oldItems.getOrNull(oldIndex)
         if (prev != null) {
@@ -193,31 +109,6 @@ object LauncherNav {
         return oldIndex.coerceIn(0, newItems.lastIndex)
     }
 
-    // Resolves hat + left-stick input with hysteresis to prevent diagonal jitter.
-    fun resolveStickDir(hatX: Float, hatY: Float, sx: Float, sy: Float, prev: NavDir?): NavDir? {
-        val ahx = abs(hatX)
-        val ahy = abs(hatY)
-        if (ahy >= 0.5f || ahx >= 0.5f) {
-            return if (ahy >= ahx) {
-                if (hatY < 0f) NavDir.UP else NavDir.DOWN
-            } else {
-                if (hatX < 0f) NavDir.LEFT else NavDir.RIGHT
-            }
-        }
-        val ax = abs(sx)
-        val ay = abs(sy)
-        when (prev) {
-            NavDir.UP -> if (sy <= -0.30f && ay >= ax * 0.7f) return NavDir.UP
-            NavDir.DOWN -> if (sy >= 0.30f && ay >= ax * 0.7f) return NavDir.DOWN
-            NavDir.LEFT -> if (sx <= -0.30f && ax >= ay * 0.7f) return NavDir.LEFT
-            NavDir.RIGHT -> if (sx >= 0.30f && ax >= ay * 0.7f) return NavDir.RIGHT
-            null -> Unit
-        }
-        if (ax < 0.55f && ay < 0.55f) return null
-        return if (ay >= ax) {
-            if (sy < 0f) NavDir.UP else NavDir.DOWN
-        } else {
-            if (sx < 0f) NavDir.LEFT else NavDir.RIGHT
-        }
-    }
+    fun resolveStickDir(hatX: Float, hatY: Float, sx: Float, sy: Float, prev: NavDir?): NavDir? =
+        Stratified.stick(hatX, hatY, sx, sy, prev)
 }

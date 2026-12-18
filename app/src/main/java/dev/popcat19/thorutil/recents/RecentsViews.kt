@@ -30,6 +30,7 @@ import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdPrompts
 import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.pmd.Stratified
 import dev.popcat19.thorutil.pmd.pmdRailFractionAt
 import dev.popcat19.thorutil.pmd.pmdRailRole
 import dev.popcat19.thorutil.pmd.pmdRailSegments
@@ -376,7 +377,7 @@ internal object RecentsViews {
             addView(
                 PmdPrompts.buildGlyphBadge(
                     ctx = ctx,
-                    glyph = action.glyph,
+                    glyph = Stratified.boundGlyph(action.glyph),
                     pmd = pmd,
                     compact = true,
                     interactable = true,
@@ -414,7 +415,7 @@ internal object RecentsViews {
             addView(
                 PmdPrompts.buildGlyphBadge(
                     ctx = ctx,
-                    glyph = action.glyph,
+                    glyph = Stratified.boundGlyph(action.glyph),
                     pmd = pmd,
                     compact = true,
                     interactable = true,

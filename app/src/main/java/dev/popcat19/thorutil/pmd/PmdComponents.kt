@@ -677,7 +677,7 @@ fun PmdDialog(
     confirmButton: (@Composable () -> Unit)? = null,
     dismissButton: (@Composable () -> Unit)? = null,
     quickActions: List<PmdQuickAction> = emptyList(),
-    dismissLabel: String = "Close",
+    dismissLabel: String = NavScope.MODAL.back.label,
     onDismissAction: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -687,6 +687,14 @@ fun PmdDialog(
     val shape = RoundedCornerShape(PmdDimen.radius0xl)
     val dialogSubBack = remember { PmdSubBackRegistry() }
     val handleDismiss = onDismissAction ?: onDismissRequest
+    fun back(dismiss: () -> Unit) {
+        val scope = if (dialogSubBack.hasActive) NavScope.EDITOR else NavScope.MODAL
+        when (scope.back) {
+            NavAction.FINISH -> dialogSubBack.consume()
+            NavAction.DISMISS -> if (!dialogSubBack.wasBackRecentlyConsumed()) dismiss()
+            else -> Unit
+        }
+    }
     val contentFocusRequester = remember { FocusRequester() }
     var swallowedKey by remember { mutableIntStateOf(0) }
 
@@ -707,11 +715,7 @@ fun PmdDialog(
         LocalPmdSubBack provides dialogSubBack,
     ) {
         Dialog(
-            onDismissRequest = {
-                if (!dialogSubBack.consume() && !dialogSubBack.wasBackRecentlyConsumed()) {
-                    onDismissRequest()
-                }
-            },
+            onDismissRequest = { back(onDismissRequest) },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Column(
@@ -722,19 +726,19 @@ fun PmdDialog(
                     .background(p.base01, shape)
                     .border(PmdDimen.stroke0xs, p.base06, shape)
                     .onPreviewKeyEvent { ev ->
-                        val code = ev.nativeKeyEvent.keyCode
+                        val code = Stratified.logicalCode(ev.nativeKeyEvent.keyCode)
                         val isDown = ev.type == KeyEventType.KeyDown
                         val isUp = ev.type == KeyEventType.KeyUp
                         if (isUp && code == swallowedKey && swallowedKey != 0) {
                             swallowedKey = 0
                             return@onPreviewKeyEvent true
                         }
-                        if (code == AndroidKeyEvent.KEYCODE_BUTTON_B || code == AndroidKeyEvent.KEYCODE_ESCAPE) {
+                        val finishEditor = code == AndroidKeyEvent.KEYCODE_BUTTON_A && dialogSubBack.hasActive &&
+                            NavScope.EDITOR.activate == NavAction.FINISH
+                        if (finishEditor || code == AndroidKeyEvent.KEYCODE_BUTTON_B || code == AndroidKeyEvent.KEYCODE_ESCAPE) {
                             if (isDown && ev.nativeKeyEvent.repeatCount == 0) {
                                 swallowedKey = code
-                                if (!dialogSubBack.consume() && !dialogSubBack.wasBackRecentlyConsumed()) {
-                                    handleDismiss()
-                                }
+                                back(handleDismiss)
                             }
                             return@onPreviewKeyEvent true
                         }
@@ -784,15 +788,15 @@ fun PmdDialog(
                         horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
                     ) {
                         PmdPromptChip(
-                            glyph = PromptGlyph.B,
-                            label = dismissLabel,
-                            onClick = handleDismiss,
+                            glyph = Stratified.glyph(NavIntent.BACK),
+                            label = if (dialogSubBack.hasActive) NavScope.EDITOR.back.label else dismissLabel,
+                            onClick = { back(handleDismiss) },
                         )
                         if (quickActions.isNotEmpty()) {
                             Spacer(Modifier.width(PmdDimen.space0sm))
                             quickActions.forEach { act ->
                                 PmdPromptChip(
-                                    glyph = act.glyph,
+                                    glyph = Stratified.boundGlyph(act.glyph),
                                     label = act.label,
                                     enabled = act.enabled,
                                     style = act.style,
