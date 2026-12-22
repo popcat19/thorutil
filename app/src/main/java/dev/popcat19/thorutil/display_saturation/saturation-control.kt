@@ -42,6 +42,11 @@ internal class SaturationControl(
         return SaturationState(before.original, before.original, false)
     }
 
+    fun optInLevel(current: Int): Int = when {
+        current != 100 -> current
+        else -> target.takeIf { it in 0..100 } ?: DEFAULT_LEVEL
+    }
+
     @Synchronized
     fun auto(enabled: Boolean): SaturationState? {
         if (!enabled) {
@@ -49,9 +54,12 @@ internal class SaturationControl(
             return null
         }
         val current = inspect()
-        require(current.level in 0..100)
-        prefs.edit().putInt("target", current.level).putInt("original", current.original).putBoolean("auto", true).apply()
-        return current.copy(automatic = true)
+        check(preview == null)
+        val level = optInLevel(current.level)
+        require(level in 0..100)
+        display.change(current.level, level)
+        prefs.edit().putInt("target", level).putInt("original", current.original).putBoolean("auto", true).apply()
+        return current.copy(level = level, automatic = true)
     }
 
     @Synchronized
@@ -78,6 +86,7 @@ internal class SaturationControl(
     }
 
     companion object {
+        const val DEFAULT_LEVEL = 70
         private var instance: SaturationControl? = null
 
         @Synchronized

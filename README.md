@@ -45,9 +45,9 @@ The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorut
 
 ## Display saturation
 
-On AYN Thor Android 13, open **Display → Display saturation** with both screens on. Requires root Shizuku or su. The presets and 1% slider adjust both screens together. **Stock** sets 100%. Try 80% for less vivid SDR colors. This is a saturation adjustment, not a measured sRGB profile.
+On AYN Thor Android 13, open **Display → Display saturation** with both screens on. Requires root Shizuku or su. The presets and 1% slider adjust both screens together. **Stock** sets 100%. Starting from stock, turning on **Apply automatically** applies 70% unless you already chose a level. Opening the card leaves both screens unchanged. This is a saturation adjustment, not a measured sRGB profile.
 
-Hold **Y** or the **Hold to compare** prompt to see the original level. Release to return to your adjustment. **Restore original** returns to the level detected before the first change and turns off auto-apply. ThorUtil checks both screen transforms and reports levels to the nearest percent. It leaves the system's saved saturation property alone. Enable **Apply automatically** to reapply the chosen level at boot or when Shizuku connects. Avoid running a second saturation utility.
+Hold **Y** or the **Hold to compare** prompt to see the original level. Release to return to your adjustment. **Restore original** returns to the level detected before the first change and turns off auto-apply. ThorUtil checks both screen transforms and reports levels to the nearest percent. It leaves the system's saved saturation property alone. With auto-apply on, ThorUtil reapplies the chosen level at boot or when Shizuku connects. Avoid running a second saturation utility.
 
 ## AMOLED calibration
 

@@ -84,20 +84,23 @@ internal fun SaturationCard(uiActive: Boolean) {
             Text(editor.message.ifEmpty { "Checking both screens…" }, style = MaterialTheme.typography.bodySmall)
             if (editor.message.isNotEmpty()) PmdActionRow { PmdButton("Check again", editor::refresh) }
         } else {
-            val presets = listOf(70, 80, 90, 100)
+            val presets = listOf(SaturationControl.DEFAULT_LEVEL, 80, 90, 100)
             Text(
                 if (editor.comparing) "Comparing original · ${current.original}%"
                 else "Both screens · ${current.level}% · Original ${current.original}%",
                 style = MaterialTheme.typography.bodySmall,
             )
-            PmdSegmentedRow(listOf("70%", "80%", "90%", "Stock"), presets.indexOf(current.level),
+            PmdSegmentedRow(presets.map { if (it == 100) "Stock" else "$it%" }, presets.indexOf(current.level),
                 { editor.change(presets[it]) })
             NumberSetting("Saturation", current.level.coerceAtMost(100).toFloat(), 0f..100f, 1f, 0, "%") {
                 editor.change(it.roundToInt())
             }
             PmdActionRow { PmdButton("Restore original", editor::restore) }
         }
-        SwitchRow("Apply automatically", editor.automatic, "Reapply at boot or when Shizuku connects.",
+        val subtitle = if (!editor.automatic && ready && current.level <= 100) {
+            "Apply ${control.optInLevel(current.level)}% now, at boot and when Shizuku connects."
+        } else "Reapply at boot or when Shizuku connects."
+        SwitchRow("Apply automatically", editor.automatic, subtitle,
             enabled = editor.automatic || (ready && current.level <= 100), onCheckedChange = editor::toggleAutomatic)
     }
 }

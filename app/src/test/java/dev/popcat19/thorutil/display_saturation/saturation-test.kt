@@ -99,6 +99,43 @@ class SaturationTest {
         assertEquals(110, shell.level)
     }
 
+    @Test fun stockStaysUntouchedUntilOptInAndRestoreDisablesAuto() {
+        assertEquals(SaturationState(100, 100, false), control.inspect())
+        assertEquals(70, control.optInLevel(100))
+        control.reapply()
+        assertTrue(shell.writes.isEmpty())
+        assertEquals(SaturationState(70, 100, true), control.auto(true))
+        assertEquals(70, shell.level)
+        shell.level = 100
+        SaturationControl(prefs, shell.display).reapply()
+        assertEquals(70, shell.level)
+        assertEquals(SaturationState(100, 100, false), control.restore())
+        control.reapply()
+        assertEquals(listOf(70, 70, 100), shell.writes)
+    }
+
+    @Test fun optingInRespectsCustomAndExplicitStockSelections() {
+        shell.level = 87
+        assertEquals(SaturationState(87, 87, true), control.auto(true))
+        assertTrue(shell.writes.isEmpty())
+        control.auto(false)
+        for (level in listOf(0, 79, 100)) {
+            control.apply(level)
+            shell.level = 100
+            assertEquals(level, control.auto(true)?.level)
+            assertEquals(level, shell.level)
+            control.auto(false)
+        }
+    }
+
+    @Test fun failedOptInDoesNotEnableAutoOrSaveAnUnverifiedTarget() {
+        shell.denied = true
+        assertThrows(IllegalStateException::class.java) { control.auto(true) }
+        assertFalse(control.automatic)
+        assertTrue(prefs.all.isEmpty())
+        assertEquals(100, shell.level)
+    }
+
     @Test fun onlyVerifiedExplicitTargetsReturnAfterBoot() {
         control.apply(80)
         shell.level = 100
