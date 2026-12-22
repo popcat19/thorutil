@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.NumberSetting
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDialog
@@ -39,10 +40,11 @@ import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
 import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.pmd.controlNest
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 @Composable
 internal fun StickRgbCard(canWrite: Boolean, uiActive: Boolean) {
@@ -110,6 +112,7 @@ internal fun StickRgbCard(canWrite: Boolean, uiActive: Boolean) {
             }
             val color = current.colors.color(side)
             Row(
+                modifier = Modifier.fillMaxWidth().controlNest(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
             ) {
@@ -123,10 +126,12 @@ internal fun StickRgbCard(canWrite: Boolean, uiActive: Boolean) {
         NumberSetting("Brightness for both sticks", brightness.toFloat(), 0f..100f, 1f, 0, "%", enabled = editable) {
             brightness = it.roundToInt()
         }
-        PmdButton("Apply brightness", enabled = editable && brightness != savedBrightness, style = PmdButtonStyle.CTA, onClick = {
-            val percent = brightness
-            update { StickRgbSettings.setBrightness(ctx, percent) }
-        })
+        PmdActionRow {
+            PmdButton("Apply brightness", enabled = editable && brightness != savedBrightness, style = PmdButtonStyle.CTA, onClick = {
+                val percent = brightness
+                update { StickRgbSettings.setBrightness(ctx, percent) }
+            })
+        }
     }
 
     val side = colorSide

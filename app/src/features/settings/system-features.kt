@@ -2,7 +2,6 @@ package dev.popcat19.thorutil.features
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import dev.popcat19.thorutil.*
@@ -49,7 +48,7 @@ internal val systemFeatures = listOf(
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+                PmdActionRow {
                     PmdButton("Request Shizuku", onClick = onRequestShizuku)
                     PmdButton("Recheck", onClick = onRecheckPriv)
                 }
@@ -134,7 +133,7 @@ internal val systemFeatures = listOf(
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+                PmdActionRow {
                     PmdButton(
                         text = if (pendingCount > 0) "Review changes" else "Open changelog",
                         style = if (pendingCount > 0) PmdButtonStyle.CTA else PmdButtonStyle.STANDARD,

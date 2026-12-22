@@ -2,7 +2,7 @@
 	"schemaVersion": 2,
 	"source": {
 		"repo": "https://dawn.wine/popcat19/project-minimalist-design.git",
-		"revision": "8f2c8e44de3571c2b6b6f1a511778b215681d236"
+		"revision": "0c1ea3627e3b7ad46443de8b9ec586e4747a6c86"
 	},
 	"stratified": {
 		"version": 1,
@@ -23,6 +23,11 @@
 				"axis": "column",
 				"delta": 1
 			}
+		},
+		"controls": {
+			"vertical": "firstEnabledInRow",
+			"horizontal": "withinRow",
+			"skipDisabled": true
 		},
 		"cards": {
 			"fresh": "wrap",
@@ -95,6 +100,16 @@
 			"repeatDelayMs": 320,
 			"repeatIntervalMs": 100
 		}
+	},
+	"interactionRow": {
+		"onBase01": "base00",
+		"onBase00": "base01",
+		"radius": 8,
+		"padding": 4
+	},
+	"glyphPress": {
+		"badgeScale": 0.8,
+		"repeatActivation": false
 	},
 	"settings": {
 		"inset": {

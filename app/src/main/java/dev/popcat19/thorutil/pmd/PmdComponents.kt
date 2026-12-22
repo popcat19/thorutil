@@ -414,11 +414,13 @@ fun PmdPillToggle(
     val focused = rawFocused && allowFocus
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val paint = PmdControlInput(enabled, hovered, focused, pressed).toggle(checked)
+    val input = PmdControlInput(enabled, hovered, focused, pressed)
+    val paint = input.toggle(checked)
     val fill = paint.fill.color(p)
     val ring = paint.outline?.color(p)
     val shape = RoundedCornerShape(PmdAtomTokens.toggleRadius.dp)
     val interactive = if (externalInteraction == null) {
+        val outline = input.stencil()?.color(p)
         Modifier
             .cardControl(allowFocus && enabled) { onCheckedChange(!checked) }
             .focusProperties { canFocus = allowFocus && enabled }
@@ -431,7 +433,9 @@ fun PmdPillToggle(
                 indication = null,
                 onValueChange = onCheckedChange,
             )
+            .then(if (outline != null) Modifier.border(PmdDimen.stroke0xs, outline, RoundedCornerShape(PmdDimen.radius0md)) else Modifier)
             .minimumInteractiveComponentSize()
+            .padding(horizontal = PmdSettingsMeasures.rowPadding.dp)
     } else {
         Modifier
     }
@@ -509,7 +513,6 @@ internal fun PmdChoiceRow(
     spaceBetween: Boolean,
     modifier: Modifier,
     onCheckedChange: (Boolean) -> Unit,
-    surfaced: Boolean = false,
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
@@ -517,7 +520,6 @@ internal fun PmdChoiceRow(
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(PmdAtomTokens.stencilRadius.dp)
     val ring = PmdControlInput(enabled, hovered, focused && allowFocus, pressed).stencil()?.color(p)
     val gap = PmdAtomTokens.spacingCompact.dp
     Box(
@@ -540,9 +542,7 @@ internal fun PmdChoiceRow(
             modifier = Modifier
                 .then(if (spaceBetween) Modifier.fillMaxWidth() else Modifier)
                 .defaultMinSize(minHeight = PmdAtomTokens.stencilHeight.dp)
-                .then(if (surfaced) Modifier.background(p.base00, shape) else Modifier)
-                .then(if (ring != null) Modifier.border(PmdAtomTokens.stroke.dp, ring, shape) else Modifier)
-                .padding(if (surfaced) PmdDimen.space0md else gap),
+                .controlSurface(ring, PmdDimen.space0md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
@@ -686,6 +686,7 @@ fun PmdDialog(
     val focusManager = LocalFocusManager.current
     val shape = RoundedCornerShape(PmdDimen.radius0xl)
     val dialogSubBack = remember { PmdSubBackRegistry() }
+    val promptPress = remember { PromptPress() }
     val handleDismiss = onDismissAction ?: onDismissRequest
     fun back(dismiss: () -> Unit) {
         val scope = if (dialogSubBack.hasActive) NavScope.EDITOR else NavScope.MODAL
@@ -713,11 +714,13 @@ fun PmdDialog(
         LocalPmdAllowFocus provides true,
         LocalCardNavigation provides null,
         LocalPmdSubBack provides dialogSubBack,
+        LocalPromptPress provides promptPress,
     ) {
         Dialog(
             onDismissRequest = { back(onDismissRequest) },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
+            WatchPromptWindow(promptPress)
             Column(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
@@ -726,6 +729,7 @@ fun PmdDialog(
                     .background(p.base01, shape)
                     .border(PmdDimen.stroke0xs, p.base06, shape)
                     .onPreviewKeyEvent { ev ->
+                        promptPress.observe(ev.nativeKeyEvent)
                         val code = Stratified.logicalCode(ev.nativeKeyEvent.keyCode)
                         val isDown = ev.type == KeyEventType.KeyDown
                         val isUp = ev.type == KeyEventType.KeyUp

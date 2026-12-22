@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -28,7 +27,7 @@ internal class SettingsScroll {
 @Composable
 private fun SettingsBar(content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(LocalPmdPalette.current.base01, RoundedCornerShape(PmdDimen.radius0xl))
+        Modifier.fillMaxWidth()
             .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
         horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
         verticalAlignment = Alignment.CenterVertically,
@@ -115,6 +114,7 @@ internal fun SettingsFrame(
                         SettingsCard(
                             column.prefix(id), if (current) activeSummary else summary(id),
                             focus, navigation.takeIf { current }, requester,
+                            dimmed = inside && !current,
                             onFocus = { hasFocus = it },
                             onRefocus = { refocus++ },
                             onToggle = { if (current && inside) onClose() else onOpen(id) },

@@ -1,6 +1,6 @@
 # PMD atom contract
 
-ThorUtil projects the atoms it uses from canonical Project Minimalist Design [`8f2c8e44de3571c2b6b6f1a511778b215681d236`](https://dawn.wine/popcat19/project-minimalist-design/commit/8f2c8e44de3571c2b6b6f1a511778b215681d236). `pmd-components.json` is ThorUtil’s schema 2 projection. `pmd-components.sha256` pins its bytes.
+ThorUtil projects the atoms it uses from canonical Project Minimalist Design [`0c1ea3627e3b7ad46443de8b9ec586e4747a6c86`](https://dawn.wine/popcat19/project-minimalist-design/commit/0c1ea3627e3b7ad46443de8b9ec586e4747a6c86). `pmd-components.json` is ThorUtil’s schema 2 projection. `pmd-components.sha256` pins its bytes.
 
 The extractor reads PMD’s schema 1 `dist/pmd-components.json`. It checks the component contract, numeric tokens and playground atom CSS against their generators. `doc/components.md`, `doc/effects.md`, and `doc/spacing.md` describe the geometry, surface hierarchy, and touch targets.
 
@@ -16,9 +16,11 @@ Gradle verifies the digest and generates Kotlin from tracked files. `gradle/stra
 
 ## Settings hierarchy
 
-The projector uses the pinned [Electron ruler](https://dawn.wine/popcat19/project-minimalist-design/src/commit/8f2c8e44de3571c2b6b6f1a511778b215681d236/doc/electrons.md) at a one-pixel quantum. Gradle verifies the ranks and emits measured values as `PmdSettingsMeasures`. These values are logical dp (sp for labels), never snapped device pixels. The asymmetric widths are ThorUtil policy from PMD's bento guidance. Below 600dp, subtract two 8dp floor insets once. At 600–959dp, medium and wide share 360dp. At 960dp, they split to 344dp and 408dp. Narrow columns stay at 296dp above compact.
+The projector uses the pinned [Electron ruler](https://dawn.wine/popcat19/project-minimalist-design/src/commit/0c1ea3627e3b7ad46443de8b9ec586e4747a6c86/doc/electrons.md) at a one-pixel quantum. Gradle verifies the ranks and emits measured values as `PmdSettingsMeasures`. These values are logical dp (sp for labels), never snapped device pixels. The asymmetric widths are ThorUtil policy from PMD's bento guidance. Below 600dp, subtract two 8dp floor insets once. At 600–959dp, medium and wide share 360dp. At 960dp, they split to 344dp and 408dp. Narrow columns stay at 296dp above compact.
 
 Compose atoms supply the controls. `settings-microns.kt` combines them into headings and disclosures. `settings-macros.kt` owns tabs, columns and focus groups. `settings-frame.kt` hosts those groups and the dock. The Android adapter in `settings-screen.kt` supplies summaries, shortcuts and live bodies. Features supply body content only, with the shared heading taken from the summary. Display numbers follow the filtered registry order and never identify saved settings.
+
+The projection includes `interactionRow`, `glyphPress` and `stratified.controls`. Up and Down move to the first enabled control in the adjacent rendered row. Left and Right stay in that row. Editors and open sliders handle their own directions first. The controller test dispatches Android key events through Settings and verifies focus, activation and the held Test badge. ThorUtil dims sibling cards to 72% while a card is open, a local override of PMD's opaque default.
 
 ## Stratified mapping
 

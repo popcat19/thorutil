@@ -56,6 +56,8 @@ android {
         jvmTarget = "17"
     }
 
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     buildFeatures {
         compose = true
     }
@@ -75,6 +77,7 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 // The daemon is a static musl binary, packaged as a "lib" so it is extracted executable.

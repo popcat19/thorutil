@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,8 +44,9 @@ import dev.popcat19.thorutil.pmd.PmdListRow
 import dev.popcat19.thorutil.pmd.PmdPillToggle
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
-import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.pmd.controlNest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,7 +65,8 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
     var link by remember(epoch) { mutableStateOf(Prefs.volumeLink(ctx)) }
     var offset by remember(epoch) { mutableIntStateOf(Prefs.volumeOffset(ctx)) }
     var shizukuOk by remember { mutableStateOf(AppVolumeController.isShizukuAvailable()) }
-    var snapshots by remember(epoch) { mutableStateOf<List<AppAudioSnapshot>>(emptyList()) }
+    // Preference writes change epoch. Keep the focused row mounted during the async refresh.
+    var snapshots by remember { mutableStateOf<List<AppAudioSnapshot>>(emptyList()) }
     var audioTick by remember { mutableIntStateOf(0) }
     var showPicker by remember { mutableStateOf(false) }
 
@@ -134,6 +137,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader(
             title = "Per-app volume",
+            modifier = Modifier.controlNest(),
             trailing = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -189,25 +193,26 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
                 style = MaterialTheme.typography.bodySmall,
             )
         } else {
-            snapshots.forEachIndexed { idx, snap ->
-                if (idx > 0) PmdDivider()
-                AppVolumeRow(
-                    snap = snap,
-                    enabled = appVolEnabled,
-                    onPercentChange = { pct ->
-                        val next = AppVolumeController.setPercent(ctx, snap.pkg, pct)
-                        snapshots = snapshots.map { if (it.pkg == snap.pkg) it.copy(entry = next) else it }
-                    },
-                    onToggleMute = {
-                        val next = AppVolumeController.toggleMute(ctx, snap.pkg)
-                        snapshots = snapshots.map { if (it.pkg == snap.pkg) it.copy(entry = next) else it }
-                    },
-                    onReset = {
-                        AppVolumeController.resetPackage(ctx, snap.pkg)
-                        audioTick++
-                        cardRefocus?.invoke()
-                    },
-                )
+            snapshots.forEach { snap ->
+                key(snap.pkg) {
+                    AppVolumeRow(
+                        snap = snap,
+                        enabled = appVolEnabled,
+                        onPercentChange = { pct ->
+                            val next = AppVolumeController.setPercent(ctx, snap.pkg, pct)
+                            snapshots = snapshots.map { if (it.pkg == snap.pkg) it.copy(entry = next) else it }
+                        },
+                        onToggleMute = {
+                            val next = AppVolumeController.toggleMute(ctx, snap.pkg)
+                            snapshots = snapshots.map { if (it.pkg == snap.pkg) it.copy(entry = next) else it }
+                        },
+                        onReset = {
+                            AppVolumeController.resetPackage(ctx, snap.pkg)
+                            audioTick++
+                            cardRefocus?.invoke()
+                        },
+                    )
+                }
             }
         }
 
@@ -306,7 +311,7 @@ private fun AppVolumeRow(
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().controlNest(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
         ) {

@@ -7,8 +7,6 @@ import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +30,7 @@ import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdCardHeader
@@ -42,7 +41,6 @@ import dev.popcat19.thorutil.pmd.PmdTextField
 import kotlin.math.roundToInt
 
 // Purpose: Configure and start relative Trackpad or Absolute aim from Controls.
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TrackpadCard(epoch: Int) {
     val ctx = LocalContext.current
@@ -91,16 +89,18 @@ internal fun TrackpadCard(epoch: Int) {
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader("Trackpad controls")
-        PmdButton(
-            text = when {
-                active -> "Return to passthrough"
-                starting -> "Starting trackpad…"
-                else -> "Start trackpad"
-            },
-            style = PmdButtonStyle.CTA,
-            enabled = !starting,
-            onClick = { if (active) TrackpadSession.stop() else TrackpadSession.start(ctx, palette) },
-        )
+        PmdActionRow {
+            PmdButton(
+                text = when {
+                    active -> "Return to passthrough"
+                    starting -> "Starting trackpad…"
+                    else -> "Start trackpad"
+                },
+                style = PmdButtonStyle.CTA,
+                enabled = !starting,
+                onClick = { if (active) TrackpadSession.stop() else TrackpadSession.start(ctx, palette) },
+            )
+        }
         TrackpadSession.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = body) }
         Text("Swipe to move. Tap with one, two, or three fingers for left, right, or middle click. Tap, then touch and hold to drag. A bottom-right tap also right-clicks. Swipe with two fingers to scroll. Tap with four fingers for passthrough.", style = body)
 
@@ -162,10 +162,7 @@ internal fun TrackpadCard(epoch: Int) {
 
         if (canStart) {
             PmdDivider()
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-                verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-            ) {
+            PmdActionRow {
                 PmdButton("Start standard pointer", onClick = { TrackpadSession.start(ctx, palette, flat = false) })
                 PmdButton("Start absolute aim", onClick = { TrackpadSession.startAbsolute(ctx, palette) })
             }
@@ -241,7 +238,7 @@ internal fun TrackpadCard(epoch: Int) {
                 gyro = it
                 Prefs.setTrackpadAimGyro(ctx, it)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+            PmdActionRow {
                 PmdButton("Reset aim layout", enabled = geometry != defaults, onClick = {
                     previousGeometry = geometry
                     undo.checkpoint()
@@ -339,9 +336,8 @@ internal fun TrackpadCard(epoch: Int) {
                 Triple("R2", Prefs.TRACKPAD_AIM_R2_ROLE, if (leftHanded) AimInputRole.TAP else AimInputRole.DISABLED),
             )
             roleControls.forEach { (label, key, default) ->
-                Text(label, style = body)
                 val role = roleOverrides[key] ?: Prefs.trackpadAimRole(ctx, key, default)
-                PmdSegmentedRow(AimInputRole.entries.map { it.label }, AimInputRole.entries.indexOf(role), enabled = canStart, onSelect = {
+                PmdSegmentedRow(AimInputRole.entries.map { it.label }, AimInputRole.entries.indexOf(role), label = label, enabled = canStart, onSelect = {
                     roleOverrides = roleOverrides + (key to AimInputRole.entries[it])
                     Prefs.setTrackpadAimRole(ctx, key, AimInputRole.entries[it])
                 })
@@ -350,7 +346,6 @@ internal fun TrackpadCard(epoch: Int) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SoftkeyEditor(epoch: Int) {
     val ctx = LocalContext.current
@@ -358,7 +353,7 @@ private fun SoftkeyEditor(epoch: Int) {
     var draft by remember(saved) { mutableStateOf(saved) }
     var editing by remember(ctx, epoch) { mutableStateOf(false) }
     if (!editing) {
-        PmdButton("Edit softkeys", onClick = { editing = true })
+        PmdActionRow { PmdButton("Edit softkeys", onClick = { editing = true }) }
         return
     }
     val error = remember(draft) {
@@ -374,7 +369,7 @@ private fun SoftkeyEditor(epoch: Int) {
     PmdTextField(draft, { draft = it }, maxLines = 4, monospace = true, isError = error != null)
     if (error != null) Text(error, color = MaterialTheme.colorScheme.error, style = body)
     Text("M1/M2: mouse buttons. CTRL SHIFT ALT META SPACE ESC TAB ENTER BS DEL INS HOME END PGUP PGDN LEFT RIGHT UP DOWN. Also F1 to F12, single letters, digits and US symbols.", style = body)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+    PmdActionRow {
         PmdButton("Save", enabled = error == null, onClick = {
             Prefs.setTrackpadSoftkeys(ctx, draft)
             saved = draft.trim()

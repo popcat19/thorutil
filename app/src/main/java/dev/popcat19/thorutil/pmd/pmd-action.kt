@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -97,9 +99,18 @@ fun PmdSegmentedRow(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    label: String? = null,
 ) {
+    Column(modifier.fillMaxWidth().controlNest(), verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+        if (label != null) Text(label, style = MaterialTheme.typography.labelLarge)
+        Segments(items, selectedIndex, enabled, onSelect)
+    }
+}
+
+@Composable
+private fun Segments(items: List<String>, selectedIndex: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
     Row(
-        modifier = modifier.fillMaxWidth().selectableGroup(),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
     ) {
         items.forEachIndexed { index, label ->

@@ -27,14 +27,14 @@ import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
-import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdInlineChoice
 import dev.popcat19.thorutil.pmd.PmdListRow
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
 import dev.popcat19.thorutil.pmd.PmdTileSpan
-import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.pmd.controlNest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,10 +82,10 @@ fun AutoLaunchCard(epoch: Int = 0) {
         if (apps.isEmpty()) {
             Text("No managed apps yet.", style = MaterialTheme.typography.bodySmall)
         } else {
-            apps.forEachIndexed { idx, app ->
-                if (idx > 0) PmdDivider()
+            apps.forEach { app ->
                 Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth().controlNest(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                     ) {

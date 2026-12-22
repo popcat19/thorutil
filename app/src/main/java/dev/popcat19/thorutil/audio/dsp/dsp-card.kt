@@ -5,19 +5,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.NumberSetting
 import dev.popcat19.thorutil.SwitchRow
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdCardHeader
-import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDialog
+import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -115,28 +115,30 @@ internal fun DspCard() {
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         Text("Requires the standalone JamesDSP backend. Pause playback or lower volume before applying changes: sound level can jump. No automatic media mute.", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+        PmdActionRow {
             PmdButton("Import APO", onClick = { choose(Editor.APO) }, enabled = editable)
             PmdButton("Edit APO", onClick = { edit(Editor.APO, draft.personal.orEmpty()) }, enabled = editable)
         }
-        PmdButton(
-            "Stage bundled APO",
-            enabled = editable && draft.personal?.trim() != DspPreset.personalSeed,
-            onClick = {
-                stage(Editor.APO, DspPreset.personalSeed)
-                notes = listOf("Bundled APO staged disabled. Turn on Personal EQ and confirm Apply to use it.")
-            },
-        )
+        PmdActionRow {
+            PmdButton(
+                "Stage bundled APO",
+                enabled = editable && draft.personal?.trim() != DspPreset.personalSeed,
+                onClick = {
+                    stage(Editor.APO, DspPreset.personalSeed)
+                    notes = listOf("Bundled APO staged disabled. Turn on Personal EQ and confirm Apply to use it.")
+                },
+            )
+        }
         SwitchRow("Personal EQ", draft.personalEnabled, if (draft.personal == null) "No preset loaded" else "Supported media routes", enabled = editable && draft.personal != null) {
             draft = draft.copy(personalEnabled = it)
         }
         PmdCardHeader("Speaker bundle")
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+        PmdActionRow {
             PmdButton("Import", onClick = { choose(Editor.BUNDLE) }, enabled = editable)
             PmdButton("Export", onClick = { export.launch("thorutil-speaker.json") }, enabled = editable)
             PmdButton("Edit JSON", onClick = { edit(Editor.BUNDLE, draft.speaker.json()) }, enabled = editable)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+        PmdActionRow {
             PmdButton("Import GraphicEQ", onClick = { choose(Editor.GRAPHIC) }, enabled = editable)
             PmdButton("Edit curve", onClick = { edit(Editor.GRAPHIC, draft.speaker.graphic) }, enabled = editable)
             PmdButton("Reset", onClick = { draft = draft.copy(speaker = SpeakerBundle.seed, speakerEnabled = false) }, enabled = editable)
@@ -156,25 +158,27 @@ internal fun DspCard() {
             draft = draft.copy(speaker = draft.speaker.copy(wide = it))
         }
         notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+        PmdActionRow {
             PmdButton("Apply", onClick = { isUndo = false; confirm = draft; error = null }, enabled = editable && draft != applied)
             PmdButton("Discard", onClick = { draft = applied; notes = emptyList(); error = null }, enabled = editable && draft != applied)
             PmdButton("Undo", onClick = { isUndo = true; confirm = previous; error = null }, enabled = editable && previous != null && draft == applied)
         }
         if (draft != applied) Text("Unapplied changes", style = MaterialTheme.typography.bodySmall)
         if (status.startsWith("DSP stopped") && applied.requested) {
-            if (DspController.canStopJamesDsp(status)) {
-                PmdButton("Stop JamesDSP & retry", onClick = {
-                    busy = true
-                    scope.launch {
-                        try {
-                            if (withContext(Dispatchers.IO) { DspController.stopJamesDsp() }) KeeperService.sync(ctx)
-                            else error = "Could not stop JamesDSP (james.dsp)."
-                        } finally { busy = false }
-                    }
-                }, enabled = editable)
+            PmdActionRow {
+                if (DspController.canStopJamesDsp(status)) {
+                    PmdButton("Stop JamesDSP & retry", onClick = {
+                        busy = true
+                        scope.launch {
+                            try {
+                                if (withContext(Dispatchers.IO) { DspController.stopJamesDsp() }) KeeperService.sync(ctx)
+                                else error = "Could not stop JamesDSP (james.dsp)."
+                            } finally { busy = false }
+                        }
+                    }, enabled = editable)
+                }
+                PmdButton("Retry DSP", onClick = { KeeperService.sync(ctx) }, enabled = editable)
             }
-            PmdButton("Retry DSP", onClick = { KeeperService.sync(ctx) }, enabled = editable)
         }
         Text(if (supported) status else "Available on AYN Thor Android 13", style = MaterialTheme.typography.bodySmall)
         if (editor == null && confirm == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

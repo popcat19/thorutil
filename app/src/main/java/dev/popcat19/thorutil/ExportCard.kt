@@ -1,13 +1,10 @@
 package dev.popcat19.thorutil
 
-import dev.popcat19.thorutil.features.assembly
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -27,7 +23,9 @@ import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.audio.AppVolumeStore
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.features.assembly
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
@@ -36,8 +34,8 @@ import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
-import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.pmd.SettingsCardId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,7 +175,7 @@ fun ExportCard(
             "Select sections to include when backing up or restoring ThorUtil preferences.",
             style = MaterialTheme.typography.bodySmall,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
+        PmdActionRow {
             PmdButton(
                 "Select all",
                 enabled = picked.size < allSections.size,

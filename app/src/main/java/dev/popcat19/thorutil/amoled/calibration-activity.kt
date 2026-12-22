@@ -31,14 +31,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdTheme
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 internal fun Context.bothOn(): Boolean {
     val manager = getSystemService(DisplayManager::class.java)
@@ -58,11 +59,13 @@ internal fun CalibrationCard() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Preview upper-screen shadow tint for five minutes. Requires root or root Shizuku on Thor .377.")
         ProfileLibrary()
-        PmdButton("Start calibration", enabled = Build.DISPLAY == FIRMWARE, onClick = {
-            if (ctx.launchTask(CalibrationActivity::class.java, AynActions.BOTTOM) && ctx.display?.displayId == AynActions.TOP) {
-                (ctx as? Activity)?.moveTaskToBack(true)
-            }
-        })
+        PmdActionRow {
+            PmdButton("Start calibration", enabled = Build.DISPLAY == FIRMWARE, onClick = {
+                if (ctx.launchTask(CalibrationActivity::class.java, AynActions.BOTTOM) && ctx.display?.displayId == AynActions.TOP) {
+                    (ctx as? Activity)?.moveTaskToBack(true)
+                }
+            })
+        }
     }
 }
 

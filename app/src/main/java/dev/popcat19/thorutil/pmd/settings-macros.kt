@@ -10,10 +10,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -113,19 +117,21 @@ internal fun SettingsCard(
     focus: PmdCardFocus,
     navigation: CardNavigation?,
     requester: FocusRequester,
+    dimmed: Boolean,
     onFocus: (Boolean) -> Unit,
     onRefocus: () -> Unit,
     onToggle: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val open = focus == PmdCardFocus.CARD_ACTIVE
-    val inset = with(LocalDensity.current) { NavPolicy.cardMargin.dp.roundToPx() }
+    val density = LocalDensity.current
+    val inset = with(density) { NavPolicy.cardMargin.dp.roundToPx() }
     var placement by remember { mutableStateOf<LayoutCoordinates?>(null) }
     LaunchedEffect(navigation, placement, inset) {
         placement?.takeIf { it.isAttached }?.let { navigation?.placeCard(it, inset) }
     }
     Box(
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().alpha(if (dimmed) 0.72f else 1f)
             .onGloballyPositioned {
                 placement = it
                 navigation?.placeCard(it, inset)
@@ -134,6 +140,11 @@ internal fun SettingsCard(
             .focusProperties {
                 enter = { if (open) FocusRequester.Default else FocusRequester.Cancel }
                 exit = { if (open) FocusRequester.Cancel else FocusRequester.Default }
+            }
+            .onKeyEvent { event ->
+                if (!open || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val dir = Stratified.direction(event.nativeKeyEvent.keyCode) ?: return@onKeyEvent false
+                navigation?.move(dir, density.density) == true
             }
             .focusGroup(),
     ) {

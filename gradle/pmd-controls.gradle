@@ -52,6 +52,10 @@ final def generatePmdControls = tasks.register('generatePmdControls') {
                 "        \"$key\" to PmdControlPaint(${role(value.fill)}, ${role(value.text)}, ${role(value.ring ?: value.outline)}$weight),"
             }.join('\n')
         }
+        if (spec.glyphPress?.repeatActivation != false || !(spec.glyphPress.badgeScale instanceof Number) ||
+                spec.glyphPress.badgeScale <= 0 || spec.glyphPress.badgeScale >= 1) {
+            throw new GradleException('Unsupported PMD glyph hold behavior')
+        }
         def measures = spec.settings.collect { key, entry ->
             def value = length(entry.value)
             if (entry.rank == null || [8, 4, 2, 10].find { value % it == 0 } != entry.rank) {
@@ -64,6 +68,11 @@ package dev.popcat19.thorutil.pmd
 
 internal object PmdSettingsMeasures {
 ${measures}
+    val rowOnCard = ${role(spec.interactionRow.onBase01)}
+    val rowOnFloor = ${role(spec.interactionRow.onBase00)}
+    const val rowRadius = ${length(spec.interactionRow.radius)}
+    const val rowPadding = ${length(spec.interactionRow.padding)}
+    const val heldBadgeScale = ${spec.glyphPress.badgeScale}f
 }
 
 internal object PmdAtomTokens {

@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.SwitchRow
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import kotlinx.coroutines.Dispatchers
@@ -95,11 +96,13 @@ internal fun GesturePillCard(uiActive: Boolean) {
                 "AYN also hides the bottom home bar. To show it, turn it on under Gesture navigation bottom home bar settings.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            PmdButton("Open AYN Settings", enabled = !busy, onClick = {
-                settingsFailed = runCatching {
-                    ctx.startActivity(Intent().setClassName("com.odin.settings", "com.ro.settings.activity.MainSettingsActivity"))
-                }.isFailure
-            })
+            PmdActionRow {
+                PmdButton("Open AYN Settings", enabled = !busy, onClick = {
+                    settingsFailed = runCatching {
+                        ctx.startActivity(Intent().setClassName("com.odin.settings", "com.ro.settings.activity.MainSettingsActivity"))
+                    }.isFailure
+                })
+            }
             if (settingsFailed) Text("Could not open AYN Settings.", style = MaterialTheme.typography.bodySmall)
         }
     }

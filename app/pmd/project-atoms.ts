@@ -72,6 +72,8 @@ const snapshot = {
 	schemaVersion: 2,
 	source: { repo: "https://dawn.wine/popcat19/project-minimalist-design.git", revision },
 	stratified: spec.stratified,
+	interactionRow: spec.interactionRow,
+	glyphPress: spec.glyphPress,
 	settings,
 	stroke: spec.stroke,
 	spacing: spec.spacing,

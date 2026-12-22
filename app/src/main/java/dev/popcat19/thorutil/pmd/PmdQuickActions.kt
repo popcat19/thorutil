@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -98,10 +99,13 @@ fun PmdPromptChip(
     val p = LocalPmdPalette.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val pressed by interaction.collectIsPressedAsState()
+    val pointerDown by interaction.collectIsPressedAsState()
     val chipShape = RoundedCornerShape(PmdAtomTokens.actionRadius.dp)
     val interactable = onClick != null
     val clickable = enabled && interactable
+    val pressed = clickable && pointerDown
+    val held = pressed || (clickable && LocalPromptPress.current?.contains(glyph) == true)
+    val badge = Modifier.scale(if (held) PmdSettingsMeasures.heldBadgeScale else 1f)
 
     val btnColors: PmdButtonColors? = if (interactable) {
         resolvePmdButtonColors(
@@ -164,7 +168,7 @@ fun PmdPromptChip(
     ) {
         if (glyph.face) {
             Box(
-                modifier = Modifier
+                modifier = badge
                     .size(PmdSettingsMeasures.glyphSize.dp)
                     .clip(CircleShape)
                     .background(glyphBg, CircleShape),
@@ -182,7 +186,7 @@ fun PmdPromptChip(
         } else {
             val pillShape = RoundedCornerShape(PmdDimen.radiusPill)
             Box(
-                modifier = Modifier
+                modifier = badge
                     .height(PmdSettingsMeasures.glyphSize.dp)
                     .clip(pillShape)
                     .background(glyphBg, pillShape)

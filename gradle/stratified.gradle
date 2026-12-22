@@ -19,6 +19,9 @@ ext.generateStratified = { spec ->
         if (!(value in ['wrap', 'clamp'])) throw new GradleException("Unknown edge rule: $value")
         value == 'wrap'
     }
+    if (nav.controls?.vertical != 'firstEnabledInRow' || nav.controls.horizontal != 'withinRow' || nav.controls.skipDisabled != true) {
+        throw new GradleException('Unsupported PMD control traversal')
+    }
     if (nav.cards.columnLanding != 'first' || nav.cards.skipEmpty != true) {
         throw new GradleException('Unsupported PMD column traversal')
     }

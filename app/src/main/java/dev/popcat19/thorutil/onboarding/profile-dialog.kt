@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.Prefs
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdDialog
@@ -30,7 +31,9 @@ import dev.popcat19.thorutil.pmd.PmdSegmentedRow
 internal fun ProfileCard(state: ProfileState, onReview: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         Text(state.label, style = MaterialTheme.typography.bodySmall)
-        PmdButton("Review profiles", onClick = onReview)
+        PmdActionRow {
+            PmdButton("Review profiles", onClick = onReview)
+        }
     }
 }
 

@@ -27,6 +27,9 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
 
+      - name: Test settings and controller navigation
+        run: nix develop -c ./gradlew --no-daemon :app:testDebugUnitTest
+
       - name: Decode keystore
         if: github.event_name != 'pull_request'
         env:

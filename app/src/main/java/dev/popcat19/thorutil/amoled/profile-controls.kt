@@ -19,8 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.controlNest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -122,7 +124,7 @@ internal fun ProfileLibrary(load: ((GammaProfile) -> Unit)? = null) {
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().controlNest(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Profiles", style = MaterialTheme.typography.titleMedium)
             PmdButton("Import JSON", { open.launch(arrayOf("application/json", "text/plain")) })
         }
@@ -132,7 +134,7 @@ internal fun ProfileLibrary(load: ((GammaProfile) -> Unit)? = null) {
             val enabled = active == profile.name
             val c = profile.curve
             Text("${profile.name} · RGB ${c.red}/${c.green}/${c.blue}% · cutoff ${c.cutoff} · fade ${profile.fade.full}% to ${profile.fade.off}%")
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            PmdActionRow {
                 if (load != null) PmdButton("Load", { load(profile) })
                 PmdButton(if (enabled) "Disable" else "Enable", {
                     ProfileStore.select(ctx, if (enabled) null else profile.name)

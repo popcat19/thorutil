@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil.pmd
 
 import android.view.KeyEvent
+import androidx.compose.ui.geometry.Rect
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dev.popcat19.thorutil.launcher.BentoCard
@@ -43,6 +44,42 @@ class StratifiedTest {
             val layout = SettingsLayout(columns.flatten().reversed())
             val next = layout.stepCard(columns[current.col][current.row], direction, wrap)
             assertEquals(name, columns[expected.col][expected.row], next)
+        }
+    }
+
+    @Test
+    fun everyStepInThePmdMixerTraceReachesTheRightEnabledControl() {
+        val trace = resource("stratified-navigation").getAsJsonObject("reachability")
+        val disabled = trace.getAsJsonArray("disabled").map { it.asString }
+        val stops = trace.getAsJsonArray("rows").flatMapIndexed { row, items ->
+            items.asJsonArray.mapIndexedNotNull { col, item ->
+                val id = item.asString
+                if (id in disabled) return@mapIndexedNotNull null
+                val top = row * 48f
+                val left = col * 56f
+                val inset = if (col % 2 == 0) 0f else 6f
+                val width = if (items.asJsonArray.size() == 1) 300f else 52f
+                RowStop(id, Rect(left, top + inset, left + width, top + 40f - inset))
+            }
+        }.reversed()
+        var current = trace.get("start").asString
+        val slider = SliderNavigation(null, {}, {}).also { it.focus(true) }
+        for (step in trace.getAsJsonArray("steps")) {
+            val row = step.asJsonObject
+            val input = row.get("input").asString.uppercase()
+            val dir = PmdDirection.entries.firstOrNull { it.name == input }
+            if (dir != null) {
+                current = rowTarget(stops, current, dir) ?: current
+            } else {
+                val volume = current.startsWith("volume")
+                val scope = if (volume) slider.level.scope else NavScope.INSIDE
+                val action = scope.action(NavIntent.valueOf(input))
+                assertEquals(row.get("action").asString.enumName(), action?.name)
+                if (volume) assertTrue(slider.handle(SliderInput.valueOf(input)))
+                if (action == NavAction.CLOSE_CARD) current = "card"
+            }
+            val suffix = if (slider.open) ".${slider.level.name.lowercase()}" else ""
+            assertEquals(input, row.get("expected").asString, current + suffix)
         }
     }
 

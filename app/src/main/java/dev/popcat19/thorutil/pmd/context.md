@@ -12,6 +12,9 @@
 - `settings-macros.kt` Purpose: Keep tab and column reveal in sync and limit inner focus to the open disclosure.
 - `settings-frame.kt` Purpose: Host the PMD settings macros, independent scroll owners and contextual controller dock.
 - `card-navigation.kt` Purpose: Bind the selected card's measured focus target to one scroll owner and one Select action.
+- `control-nest.kt` Purpose: Show interactive row bounds at rest without adding a second controller stop.
+- `prompt-press.kt` Purpose: Mirror held physical bindings onto visible prompts without dispatching a second action.
+- `row-navigation.kt` Purpose: Navigate enabled controls by rendered row, including wrapped actions of unequal height.
 - `pmd-action.kt` Purpose: Render ordinary, selected, and danger actions with the pinned PMD states.
 - `pmd-atom-contract.kt` Purpose: Resolve native atom geometry and paint against the active PMD palette.
 - `pmd-field.kt` Purpose: Paint the PMD field shell and placeholder and manage native editing.

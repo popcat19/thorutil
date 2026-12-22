@@ -32,6 +32,7 @@ import dev.popcat19.thorutil.pmd.CardActivation
 import dev.popcat19.thorutil.pmd.CardNavigation
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.LocalPmdSubBack
+import dev.popcat19.thorutil.pmd.LocalPromptPress
 import dev.popcat19.thorutil.pmd.NavAction
 import dev.popcat19.thorutil.pmd.NavIntent
 import dev.popcat19.thorutil.pmd.NavPolicy
@@ -42,10 +43,12 @@ import dev.popcat19.thorutil.pmd.PmdQuickActionRegistry
 import dev.popcat19.thorutil.pmd.PmdSubBackRegistry
 import dev.popcat19.thorutil.pmd.PmdTheme
 import dev.popcat19.thorutil.pmd.PromptGlyph
+import dev.popcat19.thorutil.pmd.PromptPress
 import dev.popcat19.thorutil.pmd.SettingsNav
 import dev.popcat19.thorutil.pmd.SettingsNavDir
 import dev.popcat19.thorutil.pmd.SettingsNavLevel
 import dev.popcat19.thorutil.pmd.Stratified
+import dev.popcat19.thorutil.pmd.WatchPromptWindow
 import dev.popcat19.thorutil.pmd.action
 import dev.popcat19.thorutil.pmd.scope
 import kotlin.math.abs
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private val touchEntry = mutableStateOf(false)
     private var activeNavigation: CardNavigation? = null
     private val cardActivation = CardActivation()
+    private val promptPress = PromptPress()
     private val subBackRegistry = PmdSubBackRegistry()
     private val quickActionRegistry = PmdQuickActionRegistry()
     private var quickActionDispatch: ((PromptGlyph) -> Boolean)? = null
@@ -121,6 +125,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        promptPress.clear()
         uiActive.value = false
         stopKeyRepeat()
         stopStickRepeat()
@@ -183,9 +188,11 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(LocalDensity provides effectiveDensity) {
                 PmdTheme(palette) {
+                    WatchPromptWindow(promptPress)
                     CompositionLocalProvider(
                         LocalPmdSubBack provides subBackRegistry,
                         LocalPmdQuickActions provides quickActionRegistry,
+                        LocalPromptPress provides promptPress,
                     ) {
                         BackHandler(enabled = navLevel.value == SettingsNavLevel.INSIDE) { backInSettings() }
                         SettingsBentoScreen(
@@ -426,6 +433,7 @@ class MainActivity : ComponentActivity() {
         val isDown = event.action == KeyEvent.ACTION_DOWN
         val isUp = event.action == KeyEvent.ACTION_UP
 
+        promptPress.observe(event)
         if (isUp && code == keyRepeatCode) stopKeyRepeat()
         if (code == swallowedUpKeyCode && swallowedUpKeyCode != 0) {
             if (isUp) swallowedUpKeyCode = 0

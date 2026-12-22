@@ -1,8 +1,7 @@
 package dev.popcat19.thorutil
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -10,6 +9,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -63,19 +63,22 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdAllowFocus
-import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
-import dev.popcat19.thorutil.pmd.SliderLevel
-import dev.popcat19.thorutil.pmd.SliderNavigation
-import dev.popcat19.thorutil.pmd.rememberSliderNavigation
-import dev.popcat19.thorutil.pmd.sliderControl
+import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.PmdControlCorners
+import dev.popcat19.thorutil.pmd.PmdControlInput
+import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdIconButton
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.SliderLevel
+import dev.popcat19.thorutil.pmd.SliderNavigation
 import dev.popcat19.thorutil.pmd.cardControl
+import dev.popcat19.thorutil.pmd.controlSurface
 import dev.popcat19.thorutil.pmd.pmdRailFractionAt
 import dev.popcat19.thorutil.pmd.pmdRailSegments
+import dev.popcat19.thorutil.pmd.rememberSliderNavigation
 import dev.popcat19.thorutil.pmd.resolvePmdSliderArgb
+import dev.popcat19.thorutil.pmd.sliderControl
 import kotlin.math.roundToInt
 
 // Purpose: Render paired slider rows and standalone numeric editors with native touch input.
@@ -114,8 +117,10 @@ fun NumberSetting(
     var fieldEditing by remember { mutableStateOf(false) }
     var editSignal by remember { mutableIntStateOf(0) }
     var restoreClusterSignal by remember { mutableIntStateOf(0) }
-    val clusterFocused = clusterRawFocused && allowFocus && enabled && !fieldEditing
-    val clusterShape = RoundedCornerShape(PmdAtomTokens.stencilRadius.dp)
+    val clusterHovered by clusterInteraction.collectIsHoveredAsState()
+    val clusterPressed by clusterInteraction.collectIsPressedAsState()
+    val clusterRing = PmdControlInput(enabled && !fieldEditing, clusterHovered, clusterRawFocused && allowFocus, clusterPressed)
+        .stencil()?.color(p)
 
     LaunchedEffect(restoreClusterSignal) {
         if (restoreClusterSignal > 0 && allowFocus && enabled && !fieldEditing) {
@@ -149,7 +154,7 @@ fun NumberSetting(
                     else -> false
                 }
             }
-            .focusable(enabled = true, interactionSource = clusterInteraction)
+            .clickable(interactionSource = clusterInteraction, indication = null) { editSignal++ }
     } else {
         Modifier
     }
@@ -159,10 +164,7 @@ fun NumberSetting(
 
     val editor: @Composable () -> Unit = {
         Row(
-            modifier = Modifier
-                .then(if (clusterFocused) Modifier.border(PmdAtomTokens.stroke.dp, p.base06, clusterShape) else Modifier)
-                .then(clusterFocusMod)
-                .then(if (!standaloneField) Modifier.padding(PmdAtomTokens.spacingCompact.dp) else Modifier),
+            modifier = if (slider && !standaloneField) Modifier.padding(PmdAtomTokens.spacingCompact.dp) else Modifier,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
         ) {
@@ -233,9 +235,7 @@ fun NumberSetting(
                         .focusRequester(clusterRequester)
                         .sliderControl(pair, enabled && allowFocus)
                         .focusable(enabled = enabled && allowFocus)
-                        .background(p.base00, clusterShape)
-                        .sliderOutline(outline)
-                        .padding(PmdAtomTokens.spacingPair.dp),
+                        .controlSurface(outline, PmdDimen.space0md),
                     verticalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
                 ) {
                     caption(Modifier)
@@ -264,7 +264,8 @@ fun NumberSetting(
         ) { onChange(snap(it)) }
     } else {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(clusterFocusMod)
+                .controlSurface(clusterRing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             caption(Modifier.weight(1f).padding(start = PmdAtomTokens.spacingCompact.dp, end = PmdAtomTokens.spacingPair.dp))
@@ -272,10 +273,6 @@ fun NumberSetting(
         }
     }
 }
-
-private fun Modifier.sliderOutline(outline: Color?): Modifier = if (outline == null) this else border(
-    PmdAtomTokens.stroke.dp, outline, RoundedCornerShape(PmdAtomTokens.stencilRadius.dp),
-)
 
 @Composable
 private fun PmdFlatSlider(

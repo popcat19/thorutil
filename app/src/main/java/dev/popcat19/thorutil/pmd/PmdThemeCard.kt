@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -81,10 +79,7 @@ fun PmdThemeCard(
             },
         )
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-            verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-        ) {
+        PmdActionRow {
             PmdColor.presets.forEach { preset ->
                 val swatchColor = Color(PmdColor.oklchToArgb(0.72, 0.14, preset.hue.toDouble()))
                 PmdHueSwatch(

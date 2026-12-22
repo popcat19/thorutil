@@ -29,5 +29,41 @@
 		{ "name": "number to rail", "scope": "number", "input": "back", "enabled": true, "expected": "closeNumber" },
 		{ "name": "rail to row", "scope": "rail", "input": "back", "enabled": true, "expected": "closeSlider" },
 		{ "name": "row to cards", "scope": "row", "input": "back", "enabled": true, "expected": "closeCard" }
-	]
+	],
+	"reachability": {
+		"rows": [
+			["channel1"],
+			["arm1", "mute1", "solo1"],
+			["volume1"],
+			["channel2"],
+			["mute2", "arm2", "solo2"],
+			["volume2"]
+		],
+		"disabled": ["arm1", "arm2"],
+		"start": "channel1",
+		"steps": [
+			{ "input": "down", "expected": "mute1" },
+			{ "input": "activate", "expected": "mute1", "action": "select" },
+			{ "input": "right", "expected": "solo1" },
+			{ "input": "right", "expected": "solo1" },
+			{ "input": "left", "expected": "mute1" },
+			{ "input": "left", "expected": "mute1" },
+			{ "input": "down", "expected": "volume1" },
+			{ "input": "activate", "expected": "volume1.rail", "action": "openSlider" },
+			{ "input": "activate", "expected": "volume1.number", "action": "editValue" },
+			{ "input": "back", "expected": "volume1.rail", "action": "closeNumber" },
+			{ "input": "back", "expected": "volume1", "action": "closeSlider" },
+			{ "input": "down", "expected": "channel2" },
+			{ "input": "down", "expected": "mute2" },
+			{ "input": "right", "expected": "solo2" },
+			{ "input": "activate", "expected": "solo2", "action": "select" },
+			{ "input": "down", "expected": "volume2" },
+			{ "input": "up", "expected": "mute2" },
+			{ "input": "up", "expected": "channel2" },
+			{ "input": "up", "expected": "volume1" },
+			{ "input": "up", "expected": "mute1" },
+			{ "input": "up", "expected": "channel1" },
+			{ "input": "back", "expected": "card", "action": "closeCard" }
+		]
+	}
 }

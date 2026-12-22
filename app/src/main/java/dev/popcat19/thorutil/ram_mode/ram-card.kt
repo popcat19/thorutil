@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.AutoLaunch
 import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.SwitchRow
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
@@ -52,7 +53,9 @@ internal fun RamModeCard(onChange: () -> Unit) {
             onChange()
         }
         Text(label ?: selected ?: "No app selected", style = MaterialTheme.typography.bodyLarge)
-        PmdButton(if (selected == null) "Choose app" else "Change app", onClick = { showPicker = true })
+        PmdActionRow {
+            PmdButton(if (selected == null) "Choose app" else "Change app", onClick = { showPicker = true })
+        }
         Text(
             when {
                 !supported -> "RAM mode is limited to Thor Max firmware 1.0.0.377."

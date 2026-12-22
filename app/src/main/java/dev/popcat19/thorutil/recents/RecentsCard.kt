@@ -30,6 +30,7 @@ import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.SettingsCardId
+import dev.popcat19.thorutil.pmd.controlNest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -132,7 +133,7 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
             for (pkg in locked) {
                 val label = remember(pkg) { RecentsTasks.appLabel(ctx, pkg) }
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().controlNest(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
                 ) {

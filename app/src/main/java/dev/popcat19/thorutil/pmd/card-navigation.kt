@@ -12,11 +12,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -45,13 +49,38 @@ internal class CardActivation {
 
 internal class CardControl(val slider: SliderNavigation?, val select: (() -> Unit)?) {
     constructor(select: (() -> Unit)?) : this(null, select)
+    val requester = FocusRequester()
     var layout: LayoutCoordinates? = null
 }
 
 internal class CardNavigation(val touchEntry: Boolean = false) {
+    private val controls = mutableSetOf<CardControl>()
     private var card: LayoutCoordinates? = null
     private var initialTouchFocus = touchEntry
     private var followControl = !touchEntry
+
+    fun register(control: CardControl) { controls.add(control) }
+
+    fun unregister(control: CardControl) {
+        controls.remove(control)
+        blur(control)
+    }
+
+    fun move(direction: PmdDirection, layoutDensity: Float): Boolean {
+        val source = focused ?: return false
+        if (source.slider?.open == true || source.select == null) return false
+        // Unclipped coordinates include the next stop even when it is outside the pane viewport.
+        val stops = controls.mapNotNull { control ->
+            val layout = control.layout?.takeIf { it.isAttached } ?: return@mapNotNull null
+            if (layout.size.width == 0 || layout.size.height == 0) return@mapNotNull null
+            val origin = layout.positionInRoot() / layoutDensity
+            RowStop(control, Rect(origin.x, origin.y, origin.x + layout.size.width / layoutDensity,
+                origin.y + layout.size.height / layoutDensity))
+        }
+        rowTarget(stops, source, direction)?.requester?.requestFocus()
+        return true
+    }
+
     var focused by mutableStateOf<CardControl?>(null)
         private set
     var bounds by mutableStateOf<VerticalBounds?>(null)
@@ -114,9 +143,10 @@ internal fun Modifier.cardControl(enabled: Boolean, slider: SliderNavigation?, o
         CardControl(slider, if (onSelect == null) null else ({ latest?.invoke() }))
     }
     DisposableEffect(control) {
-        onDispose { navigation.blur(control) }
+        navigation.register(control)
+        onDispose { navigation.unregister(control) }
     }
-    return onGloballyPositioned {
+    return focusRequester(control.requester).onGloballyPositioned {
         control.layout = it
         if (navigation.focused === control) navigation.measureControl()
     }.onFocusChanged {

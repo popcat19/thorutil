@@ -2,19 +2,14 @@ package dev.popcat19.thorutil
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdSegmentedRow
@@ -65,12 +60,14 @@ fun RotationCard(epoch: Int) {
             Prefs.setRotationReverseInCycle(ctx, it)
         }
         if (!overlay) {
-            PmdButton("Grant overlay", onClick = {
-                scope.launch {
-                    withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                    overlay = Rotation.canOverlay(ctx)
-                }
-            })
+            PmdActionRow {
+                PmdButton("Grant overlay", onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
+                        overlay = Rotation.canOverlay(ctx)
+                    }
+                })
+            }
         }
     }
 }
