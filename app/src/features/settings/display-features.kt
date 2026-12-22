@@ -205,4 +205,14 @@ internal val displayFeatures = listOf(
         },
         content = { dev.popcat19.thorutil.amoled.CalibrationCard() },
     ),
+    SettingsFeature(
+        card = SettingsCardId.SATURATION,
+        summary = {
+            PmdCardSummary(
+                title = "Display saturation",
+                peek = "Adjust color intensity on both screens",
+            )
+        },
+        content = { dev.popcat19.thorutil.display_saturation.SaturationCard(uiActive) },
+    ),
 )

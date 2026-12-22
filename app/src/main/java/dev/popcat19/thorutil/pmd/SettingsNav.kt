@@ -46,6 +46,7 @@ data class SettingsCardId(
         val GESTURE_PILL = SettingsCardId("GESTURE_PILL", SettingsPane.DISPLAY, 5, "Gesture pill")
         val DSP = SettingsCardId("DSP", SettingsPane.DISPLAY, 6, "DSP")
         val AMOLED = SettingsCardId("AMOLED", SettingsPane.DISPLAY, 7, "AMOLED calibration")
+        val SATURATION = SettingsCardId("SATURATION", SettingsPane.DISPLAY, 8, "Display saturation")
         val AYN = SettingsCardId("AYN", SettingsPane.CONTROLS, 0, "AYN Combos")
         val MOUSE = SettingsCardId("MOUSE", SettingsPane.CONTROLS, 1, "Mouse & Trackpad")
         val MOUSE_MAP = SettingsCardId("MOUSE_MAP", SettingsPane.CONTROLS, 2, "Mouse Map")

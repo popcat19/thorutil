@@ -13,10 +13,14 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import dev.popcat19.thorutil.audio.AppVolumeStore
+import dev.popcat19.thorutil.display_saturation.PanelShell
+import dev.popcat19.thorutil.display_saturation.SaturationControl
 import dev.popcat19.thorutil.onboarding.ProfileAction
 import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.PromptPress
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +30,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 
 // Purpose: Exercise the real settings focus tree and controller bindings through Android key dispatch.
 @RunWith(RobolectricTestRunner::class)
@@ -196,11 +201,69 @@ class SettingsGamepadTest {
         assertFalse(glyph in keys)
     }
 
+    private fun settleDisplay() {
+        settle()
+        val drained = CountDownLatch(1)
+        Bg.post { drained.countDown() }
+        assertTrue(drained.await(3, TimeUnit.SECONDS))
+        settle()
+    }
+
+    private fun checkSaturation(shell: PanelShell) {
+        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_BUTTON_A)
+        settleDisplay()
+        focused("70%")
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        focused("80%")
+        key(KeyEvent.KEYCODE_BUTTON_A)
+        settleDisplay()
+        assertEquals(80, shell.level)
+        send(KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.ACTION_DOWN)
+        settleDisplay()
+        assertEquals(87, shell.level)
+        send(KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.ACTION_UP)
+        settleDisplay()
+        assertEquals(80, shell.level)
+        val prompt = nodes().single { "Hold to compare" in it.labels() }.boundsInRoot.center
+        val down = android.os.SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, prompt.x, prompt.y, 0)
+            activity.dispatchTouchEvent(event)
+            event.recycle()
+            settleDisplay()
+            assertEquals(if (action == MotionEvent.ACTION_DOWN) 87 else 80, shell.level)
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_BUTTON_A)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        settleDisplay()
+        assertEquals(79, shell.level)
+        send(KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.ACTION_DOWN)
+        settleDisplay()
+        assertEquals(87, shell.level)
+        send(KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.ACTION_UP)
+        settleDisplay()
+        assertEquals(79, shell.level)
+        key(KeyEvent.KEYCODE_BUTTON_B)
+        send(KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.ACTION_DOWN)
+        settleDisplay()
+        assertEquals(87, shell.level)
+        key(KeyEvent.KEYCODE_BUTTON_B)
+        settleDisplay()
+        assertEquals(79, shell.level)
+        send(KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.ACTION_UP)
+        assertEquals(listOf(80, 87, 80, 87, 80, 79, 87, 79, 87, 79), shell.writes)
+    }
+
     @Test fun settingsControllerRoute() {
         Prefs.updateProfile(ctx, ProfileAction.NOT_NOW)
         Prefs.setAppVolumeEnabled(ctx, true)
         Prefs.setAppVolumeLevels(ctx, """{"one.player":60,"two.player":80}""")
         AutoLaunch.save(ctx, listOf(ManagedApp("one.player", "One"), ManagedApp("two.player", "Two")))
+        val shell = PanelShell(87)
+        val prefs = ctx.getSharedPreferences("gamepad-display", 0)
+        ReflectionHelpers.setStaticField(SaturationControl::class.java, "instance", SaturationControl(prefs, shell.display))
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {
             controller.windowFocusChanged(true)
@@ -208,11 +271,13 @@ class SettingsGamepadTest {
             frame = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             settle()
             checkMute()
+            checkSaturation(shell)
             checkControllerInputs()
             checkFeedback()
             checkBootApps()
         } finally {
             controller.pause().stop().destroy()
+            ReflectionHelpers.setStaticField(SaturationControl::class.java, "instance", null)
         }
     }
 }

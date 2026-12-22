@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -34,7 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Purpose: Register settings shortcuts and render prompt chips.
+// Purpose: Register settings shortcuts and render press and hold prompt chips.
 
 @Immutable
 data class PmdCardSummary(
@@ -55,6 +56,7 @@ data class PmdQuickAction(
     val label: String,
     val enabled: Boolean = true,
     val style: PmdButtonStyle = PmdButtonStyle.STANDARD,
+    val onHold: ((Boolean) -> Unit)? = null,
     val onTrigger: () -> Unit,
 )
 
@@ -94,6 +96,7 @@ fun PmdPromptChip(
     enabled: Boolean = true,
     style: PmdButtonStyle = PmdButtonStyle.STANDARD,
     selected: Boolean = false,
+    onHold: ((Boolean) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val p = LocalPmdPalette.current
@@ -105,6 +108,12 @@ fun PmdPromptChip(
     val clickable = enabled && interactable
     val pressed = clickable && pointerDown
     val held = pressed || (clickable && LocalPromptPress.current?.contains(glyph) == true)
+    if (held && onHold != null) {
+        DisposableEffect(onHold) {
+            onHold(true)
+            onDispose { onHold(false) }
+        }
+    }
     val badge = Modifier.scale(if (held) PmdSettingsMeasures.heldBadgeScale else 1f)
 
     val btnColors: PmdButtonColors? = if (interactable) {

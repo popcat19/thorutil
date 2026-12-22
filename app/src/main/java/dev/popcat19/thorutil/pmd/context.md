@@ -5,7 +5,7 @@
 - `PmdDisplayScale.kt` Purpose: Apply PMD display scaling to native UI contexts.
 - `PmdFonts.kt` Purpose: Provide Fredoka and Fira Code in Compose and native Views.
 - `PmdPrompts.kt` Purpose: Render native View actions, controller prompts, and search shell state from PMD paint.
-- `PmdQuickActions.kt` Purpose: Register settings shortcuts and render prompt chips.
+- `PmdQuickActions.kt` Purpose: Register settings shortcuts and render press and hold prompt chips.
 - `PmdThemeCard.kt` Purpose: Expose theme preferences and display palette samples.
 - `SettingsNav.kt` Purpose: Map settings identities and pane layouts to Stratified navigation.
 - `settings-microns.kt` Purpose: Compose numbered headings, counts and disclosure states from shared PMD atoms.

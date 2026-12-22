@@ -804,6 +804,7 @@ fun PmdDialog(
                                     label = act.label,
                                     enabled = act.enabled,
                                     style = act.style,
+                                    onHold = act.onHold,
                                     onClick = act.onTrigger,
                                 )
                             }

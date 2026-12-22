@@ -286,11 +286,11 @@ internal fun SettingsBentoScreen(
                     }
                 }
             }
-            if (slider?.open != true && !subBackActive) {
-                focusedQuickActions.forEach { action ->
+            focusedQuickActions.forEach { action ->
+                if (!subBackActive || (slider?.open == true && action.onHold != null)) {
                     PmdPromptChip(
                         Stratified.boundGlyph(action.glyph), action.label,
-                        enabled = action.enabled, style = action.style, onClick = action.onTrigger,
+                        enabled = action.enabled, style = action.style, onHold = action.onHold, onClick = action.onTrigger,
                     )
                 }
             }

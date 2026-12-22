@@ -43,6 +43,12 @@ Release cert SHA-256: `31bbf3ecf29910736b3e7c65cc16cb8b47f24c6d92044a358dff439a5
 
 The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorutil-mouse.state` (`<active> <pid>`). `kill -USR1 <pid>` toggles mouse mode. While `/data/local/tmp/thorutil-mouse.suspend` exists the pad is released and the hotkey is ignored; `kill -USR2 <pid>` makes the daemon re-read it. The app creates the file while the lockscreen is up ("Off on lockscreen", on by default).
 
+## Display saturation
+
+On AYN Thor Android 13, open **Display → Display saturation** with both screens on. Requires root Shizuku or su. The presets and 1% slider adjust both screens together. **Stock** sets 100%. Try 80% for less vivid SDR colors. This is a saturation adjustment, not a measured sRGB profile.
+
+Hold **Y** or the **Hold to compare** prompt to see the original level. Release to return to your adjustment. **Restore original** returns to the level detected before the first change and turns off auto-apply. ThorUtil checks both screen transforms and reports levels to the nearest percent. It leaves the system's saved saturation property alone. Enable **Apply automatically** to reapply the chosen level at boot or when Shizuku connects. Avoid running a second saturation utility.
+
 ## AMOLED calibration
 
 On rooted Thor firmware `Thor_V1.0.0.377_20260206_165408_user`, open **Display → AMOLED calibration → Start calibration** with both screens on. The gray pattern opens above the controls. Use **Hide pattern**, Prev or Recents to switch back to Termux without interrupting calibration.
