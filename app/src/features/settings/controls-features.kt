@@ -81,7 +81,6 @@ internal val controlsFeatures = listOf(
         },
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
-                PmdCardHeader("Mouse mapping")
                 Text("Left stick → pointer, right stick → scroll", style = MaterialTheme.typography.bodySmall)
                 Text("A → left, X → right, R3 → middle, B → back, Y → forward", style = MaterialTheme.typography.bodySmall)
                 Text("Hold R3 + left stick → middle-drag pan", style = MaterialTheme.typography.bodySmall)

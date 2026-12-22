@@ -22,11 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdBentoGrid
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
@@ -77,12 +75,6 @@ fun AutoLaunchCard(epoch: Int = 0) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader(
-            title = "Boot & background apps",
-            trailing = if (apps.isNotEmpty()) {
-                { PmdBadge("${apps.size}") }
-            } else null,
-        )
         Text(
             "Whitelists battery/standby, launches at boot then returns home, and watches keep-alive apps (equalizers, proxies, VPNs).",
             style = MaterialTheme.typography.bodySmall,

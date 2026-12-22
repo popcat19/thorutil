@@ -52,8 +52,19 @@ final def generatePmdControls = tasks.register('generatePmdControls') {
                 "        \"$key\" to PmdControlPaint(${role(value.fill)}, ${role(value.text)}, ${role(value.ring ?: value.outline)}$weight),"
             }.join('\n')
         }
+        def measures = spec.settings.collect { key, entry ->
+            def value = length(entry.value)
+            if (entry.rank == null || [8, 4, 2, 10].find { value % it == 0 } != entry.rank) {
+                throw new GradleException("PMD Electron rank mismatch for settings.$key")
+            }
+            "    const val $key = $value"
+        }.join('\n')
         def text = """// Purpose: Holds generated atom data from app/pmd/pmd-components.json.
 package dev.popcat19.thorutil.pmd
+
+internal object PmdSettingsMeasures {
+${measures}
+}
 
 internal object PmdAtomTokens {
     const val stroke = ${length(spec.stroke)}

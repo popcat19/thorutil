@@ -89,7 +89,7 @@ internal fun Modifier.sliderControl(slider: SliderNavigation, enabled: Boolean):
 @Composable
 internal fun SliderPrompts(slider: SliderNavigation, onActivate: () -> Unit, onBack: () -> Unit) {
     val scope = slider.level.scope
-    PmdPromptChip(Stratified.glyph(NavIntent.ACTIVATE), scope.activate.label, onClick = onActivate)
+    PmdPromptChip(Stratified.glyph(NavIntent.ACTIVATE), scope.activate.label, style = PmdButtonStyle.CTA, onClick = onActivate)
     PmdPromptChip(Stratified.glyph(NavIntent.BACK), scope.back.label, onClick = onBack)
     if (slider.open) {
         PmdIconButton(painterResource(R.drawable.ic_tabler_minus), "Decrease value",

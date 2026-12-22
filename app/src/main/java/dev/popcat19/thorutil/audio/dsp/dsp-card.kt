@@ -114,7 +114,6 @@ internal fun DspCard() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader("DSP")
         Text("Requires the standalone JamesDSP backend. Pause playback or lower volume before applying changes: sound level can jump. No automatic media mute.", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
             PmdButton("Import APO", onClick = { choose(Editor.APO) }, enabled = editable)

@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdSegmentedRow
@@ -35,7 +34,6 @@ fun RotationCard(epoch: Int) {
     var revCycle by remember(epoch) { mutableStateOf(Prefs.rotationReverseInCycle(ctx)) }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader("Display rotation")
         PmdSegmentedRow(
             items = RotationMode.entries.map { it.shortLabel },
             selectedIndex = RotationMode.entries.indexOf(mode).coerceAtLeast(0),

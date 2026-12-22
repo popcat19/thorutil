@@ -48,7 +48,7 @@ internal class CardControl(val slider: SliderNavigation?, val select: (() -> Uni
     var layout: LayoutCoordinates? = null
 }
 
-internal class CardNavigation(touchEntry: Boolean = false) {
+internal class CardNavigation(val touchEntry: Boolean = false) {
     private var card: LayoutCoordinates? = null
     private var initialTouchFocus = touchEntry
     private var followControl = !touchEntry

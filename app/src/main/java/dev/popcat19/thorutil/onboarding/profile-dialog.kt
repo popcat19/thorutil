@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
@@ -30,7 +29,6 @@ import dev.popcat19.thorutil.pmd.PmdSegmentedRow
 @Composable
 internal fun ProfileCard(state: ProfileState, onReview: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader("Setup profile")
         Text(state.label, style = MaterialTheme.typography.bodySmall)
         PmdButton("Review profiles", onClick = onReview)
     }

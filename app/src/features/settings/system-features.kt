@@ -41,19 +41,6 @@ internal val systemFeatures = listOf(
         },
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-                PmdCardHeader(
-                    title = "Privilege",
-                    trailing = {
-                        PmdBadge(
-                            text = when (backend) {
-                                Priv.Backend.SHIZUKU -> "✓ SHIZUKU"
-                                Priv.Backend.ROOT -> "✓ ROOT"
-                                Priv.Backend.NONE -> "✗ NONE"
-                            },
-                            critical = backend == Priv.Backend.NONE,
-                        )
-                    },
-                )
                 Text(
                     when (backend) {
                         Priv.Backend.SHIZUKU -> "Persistent Shizuku shell active."
@@ -139,12 +126,6 @@ internal val systemFeatures = listOf(
         },
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-                PmdCardHeader(
-                    title = "Preference changelog",
-                    trailing = if (pendingCount > 0) {
-                        { PmdBadge("$pendingCount NEW") }
-                    } else null,
-                )
                 Text(
                     if (pendingCount > 0) {
                         "Legacy defaults stay intact until opted in. Review and cherry-pick any new behaviors."

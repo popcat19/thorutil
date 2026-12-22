@@ -63,40 +63,43 @@ data class SettingsCardId(
     }
 }
 
+internal class SettingsSection(val number: Int, val pane: SettingsPane, val cards: List<SettingsCardId>) {
+    fun prefix(card: SettingsCardId): String {
+        val index = cards.indexOf(card)
+        require(index >= 0)
+        return "$number.${index + 1}"
+    }
+}
+
+internal class SettingsLayout(available: Collection<SettingsCardId>) {
+    val cards = available.sortedWith(compareBy({ it.pane.col }, { it.row }))
+    val sections = cards.groupBy { it.pane }.entries.mapIndexed { index, (pane, items) ->
+        SettingsSection(index + 1, pane, items)
+    }
+    private val columns = sections.map { it.cards }
+    val first = cards.first()
+
+    fun section(pane: SettingsPane) = sections.first { it.pane == pane }
+
+    fun browse(current: SettingsCardId, selected: Boolean, dir: SettingsNavDir) =
+        if (!selected && dir.vertical) section(current.pane).cards.first() else stepCard(current, dir)
+
+    fun stepCard(current: SettingsCardId, dir: SettingsNavDir, wrap: Boolean = NavPolicy.freshWrap) =
+        Stratified.move(current, columns, dir, wrap)
+
+    fun stepPane(current: SettingsCardId, delta: Int) = Stratified.pane(current, columns, delta)
+}
+
 object SettingsNav {
-    fun resolvePaneWidth(pane: SettingsPane, maxWidthDp: Float): Float = when {
-        maxWidthDp < 600f -> (maxWidthDp - 16f).coerceAtLeast(280f)
-        maxWidthDp < 960f -> when (pane.widthTier) {
-            SettingsPaneWidth.WIDE, SettingsPaneWidth.MEDIUM -> 360f
-            SettingsPaneWidth.NARROW -> 296f
-        }
-        else -> when (pane.widthTier) {
-            SettingsPaneWidth.WIDE -> 408f
-            SettingsPaneWidth.MEDIUM -> 344f
-            SettingsPaneWidth.NARROW -> 296f
+    fun resolvePaneWidth(pane: SettingsPane, maxWidthDp: Float): Float = with(PmdSettingsMeasures) {
+        when {
+            maxWidthDp < handheld -> (maxWidthDp - 2 * inset).coerceAtLeast(minColumn.toFloat())
+            pane.widthTier == SettingsPaneWidth.NARROW -> narrow.toFloat()
+            maxWidthDp < desktop -> landscape.toFloat()
+            pane.widthTier == SettingsPaneWidth.WIDE -> wide.toFloat()
+            else -> medium.toFloat()
         }
     }
-
-    fun cardsInPane(pane: SettingsPane, available: Set<SettingsCardId>): List<SettingsCardId> =
-        available
-            .filter { it.pane == pane }
-            .sortedBy { it.row }
-
-    fun availablePanes(available: Set<SettingsCardId>): List<SettingsPane> =
-        available.map { it.pane }.distinct().sortedBy { it.col }
-
-    fun initialCard(available: Set<SettingsCardId>): SettingsCardId =
-        available.minWith(compareBy({ it.pane.col }, { it.row }))
-
-    private fun columns(available: Set<SettingsCardId>) =
-        availablePanes(available).map { cardsInPane(it, available) }
-
-    fun stepCard(
-        current: SettingsCardId, dir: SettingsNavDir, available: Set<SettingsCardId>, wrap: Boolean = NavPolicy.freshWrap,
-    ): SettingsCardId = Stratified.move(current, columns(available), dir, wrap)
-
-    fun stepPane(current: SettingsCardId, delta: Int, available: Set<SettingsCardId>): SettingsCardId =
-        Stratified.pane(current, columns(available), delta)
 
     fun resolveStickDir(hx: Float, hy: Float, lx: Float, ly: Float, prev: SettingsNavDir?): SettingsNavDir? =
         Stratified.stick(hx, hy, lx, ly, prev)

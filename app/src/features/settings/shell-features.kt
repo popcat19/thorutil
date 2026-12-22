@@ -74,10 +74,6 @@ internal val shellFeatures = listOf(
             val activeHome = remember(prefsEpoch) { Prefs.launcherHome(context) }
             val activeRecents = remember(prefsEpoch) { Prefs.recentsOverlay(context) }
             Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-                PmdCardHeader(
-                    title = "Experimental shell",
-                    trailing = { PmdBadge("WIP") },
-                )
                 SwitchRow(
                     title = "Show WIP Home & Recents",
                     subtitle = "Unlocks the experimental Gamepad Home screen and per-screen Recents overlay cards below. Both are still work-in-progress; hiding them keeps any saved preferences intact.",

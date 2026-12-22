@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdBadge
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
@@ -138,12 +137,7 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader(
-            title = "Fan curve",
-            trailing = live?.takeIf { it.guarded }?.let {
-                { PmdBadge(text = "GUARD", critical = true) }
-            },
-        )
+        if (live?.guarded == true) PmdBadge(text = "GUARD", critical = true)
         SwitchRow(
             title = "Smoothed Smart curve",
             subtitle = "Drives fan from board soak (xo-therm) when Smart is active; Quiet/Sport/Off go to Odin",

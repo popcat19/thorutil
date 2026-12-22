@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdSegmentedRow
@@ -31,7 +30,6 @@ fun PipCard(epoch: Int) {
     var overlay by remember { mutableStateOf(Rotation.canOverlay(ctx)) }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader("Bottom screen PiP")
         Text(
             when (mode) {
                 PipFixMode.OFF -> "Stock Android 13 ignores taps on bottom-screen PiP windows."

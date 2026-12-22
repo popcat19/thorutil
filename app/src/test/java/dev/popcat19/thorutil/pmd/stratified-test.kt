@@ -40,7 +40,8 @@ class StratifiedTest {
                 val pane = SettingsPane("pane$col", col, "Column", SettingsPaneWidth.MEDIUM)
                 List(count) { i -> SettingsCardId("$col:$i", pane, i * 2, "Card") }
             }
-            val next = SettingsNav.stepCard(columns[current.col][current.row], direction, columns.flatten().reversed().toSet(), wrap)
+            val layout = SettingsLayout(columns.flatten().reversed())
+            val next = layout.stepCard(columns[current.col][current.row], direction, wrap)
             assertEquals(name, columns[expected.col][expected.row], next)
         }
     }

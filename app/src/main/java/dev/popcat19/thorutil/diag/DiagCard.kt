@@ -21,8 +21,6 @@ import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
-import dev.popcat19.thorutil.pmd.PmdBadge
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
@@ -135,10 +133,6 @@ fun DiagCard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader(
-            title = "Diagnostics",
-            trailing = { PmdBadge(if (enabled) "ON" else "OFF") },
-        )
         SwitchRow(
             title = "Debug telemetry",
             subtitle = "Logs IME summoning, gamepad/touch component interaction, and layout/scroll transitions to local JSONL + logcat (ThorDiag).",

@@ -3,28 +3,19 @@ package dev.popcat19.thorutil.pmd
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -39,11 +30,10 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Purpose: Registers settings shortcuts and renders collapsed summaries and prompt chips.
+// Purpose: Register settings shortcuts and render prompt chips.
 
 @Immutable
 data class PmdCardSummary(
@@ -91,44 +81,6 @@ class PmdQuickActionRegistry {
 
 val LocalPmdQuickActions = compositionLocalOf<PmdQuickActionRegistry?> { null }
 
-// Uniform collapsed card shell: header (title + status badges) + single-line peek summary.
-@Composable
-fun PmdCollapsedCardBody(
-    summary: PmdCardSummary,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalPmdPalette.current
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-        ) {
-            Text(
-                text = summary.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = p.base06,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            summary.badges.forEach { b ->
-                PmdBadge(text = b.text, critical = b.critical, cardStatus = true)
-            }
-        }
-        Text(
-            text = summary.peek,
-            style = MaterialTheme.typography.bodySmall,
-            color = p.base04,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
 // Unified gamepad glyph prompt chip for the bottom bar and modal action bars.
 // Every interactable chip (onClick != null) renders as a canonical PMD pill button via
 // resolvePmdButtonColors (STANDARD / CTA / DANGER / DISABLED); passive hints (onClick == null)
@@ -137,11 +89,11 @@ fun PmdCollapsedCardBody(
 fun PmdPromptChip(
     glyph: PromptGlyph,
     label: String,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     style: PmdButtonStyle = PmdButtonStyle.STANDARD,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     val p = LocalPmdPalette.current
     val interaction = remember { MutableInteractionSource() }
@@ -213,7 +165,7 @@ fun PmdPromptChip(
         if (glyph.face) {
             Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(PmdSettingsMeasures.glyphSize.dp)
                     .clip(CircleShape)
                     .background(glyphBg, CircleShape),
                 contentAlignment = Alignment.Center,
@@ -222,7 +174,7 @@ fun PmdPromptChip(
                     text = glyph.label,
                     color = glyphFg,
                     fontFamily = PmdFonts.fredoka,
-                    fontSize = 10.sp,
+                    fontSize = PmdSettingsMeasures.glyphLabel.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
@@ -231,17 +183,17 @@ fun PmdPromptChip(
             val pillShape = RoundedCornerShape(PmdDimen.radiusPill)
             Box(
                 modifier = Modifier
-                    .height(18.dp)
+                    .height(PmdSettingsMeasures.glyphSize.dp)
                     .clip(pillShape)
                     .background(glyphBg, pillShape)
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = PmdSettingsMeasures.glyphInset.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = glyph.label,
                     color = glyphFg,
                     fontFamily = PmdFonts.fredoka,
-                    fontSize = 10.sp,
+                    fontSize = PmdSettingsMeasures.glyphLabel.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
@@ -256,68 +208,5 @@ fun PmdPromptChip(
             lineHeight = (PmdAtomTokens.actionFontSize * PmdAtomTokens.actionLineHeight).sp,
             maxLines = 1,
         )
-    }
-}
-
-// Shared Compose bottom glyph bar (twin of View PmdPromptFooterBar).
-// Relies on spacing and left/right alignment instead of vertical separator bars or redundant mode badges.
-@Composable
-fun PmdPromptBar(
-    focusTitle: String? = null,
-    focusedNav: @Composable RowScope.() -> Unit,
-    focusedActions: List<PmdQuickAction> = emptyList(),
-    global: (@Composable RowScope.() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalPmdPalette.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(PmdDimen.radius0xl))
-            .background(p.base01)
-            .padding(horizontal = PmdDimen.space0md, vertical = PmdDimen.space0sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-        ) {
-            if (!focusTitle.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = PmdDimen.controlMinH)
-                        .border(PmdDimen.stroke0xs, p.base02, CircleShape)
-                        .padding(horizontal = PmdDimen.space0lg),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(focusTitle, style = MaterialTheme.typography.labelLarge, color = p.base05, maxLines = 1)
-                }
-                Spacer(Modifier.width(PmdDimen.space0sm))
-            }
-            focusedNav()
-            if (focusedActions.isNotEmpty()) {
-                Spacer(Modifier.width(PmdDimen.space0sm))
-                focusedActions.forEach { act ->
-                    PmdPromptChip(
-                        glyph = Stratified.boundGlyph(act.glyph),
-                        label = act.label,
-                        enabled = act.enabled,
-                        style = act.style,
-                        onClick = act.onTrigger,
-                    )
-                }
-            }
-        }
-        if (global != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmdDimen.space0sm),
-                content = global,
-            )
-        }
     }
 }

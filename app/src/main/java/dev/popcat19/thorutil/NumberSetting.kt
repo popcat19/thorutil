@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -232,8 +233,9 @@ fun NumberSetting(
                         .focusRequester(clusterRequester)
                         .sliderControl(pair, enabled && allowFocus)
                         .focusable(enabled = enabled && allowFocus)
+                        .background(p.base00, clusterShape)
                         .sliderOutline(outline)
-                        .padding(PmdAtomTokens.spacingCompact.dp),
+                        .padding(PmdAtomTokens.spacingPair.dp),
                     verticalArrangement = Arrangement.spacedBy(PmdAtomTokens.spacingCompact.dp),
                 ) {
                     caption(Modifier)

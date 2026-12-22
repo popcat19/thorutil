@@ -455,7 +455,6 @@ fun PmdBadge(
     critical: Boolean = false,
     surface: Boolean = true,
     accent: Color? = null,
-    cardStatus: Boolean = false,
 ) {
     val p = LocalPmdPalette.current
     val shape = RoundedCornerShape(PmdDimen.radiusPill)
@@ -470,15 +469,14 @@ fun PmdBadge(
         surface -> p.base05
         else -> p.base04
     }
-    val hPad = if (!cardStatus && (critical || surface)) PmdDimen.space0md else PmdDimen.space0sm
-    val label = MaterialTheme.typography.labelMedium
-    val style = if (cardStatus) label.copy(fontSize = 8.sp, lineHeight = 10.sp) else label
+    val hPad = if (critical || surface) PmdDimen.space0md else PmdDimen.space0sm
+    val style = MaterialTheme.typography.labelMedium
     Box(
         modifier = modifier
             .clip(shape)
             .then(if (bg != null) Modifier.background(bg, shape) else Modifier)
             .then(if (critical) Modifier.border(PmdDimen.stroke0xs, p.base07, shape) else Modifier)
-            .padding(horizontal = hPad, vertical = 2.dp),
+            .padding(horizontal = hPad, vertical = PmdDimen.stroke0xs),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -511,6 +509,7 @@ internal fun PmdChoiceRow(
     spaceBetween: Boolean,
     modifier: Modifier,
     onCheckedChange: (Boolean) -> Unit,
+    surfaced: Boolean = false,
 ) {
     val p = LocalPmdPalette.current
     val allowFocus = LocalPmdAllowFocus.current
@@ -541,8 +540,9 @@ internal fun PmdChoiceRow(
             modifier = Modifier
                 .then(if (spaceBetween) Modifier.fillMaxWidth() else Modifier)
                 .defaultMinSize(minHeight = PmdAtomTokens.stencilHeight.dp)
+                .then(if (surfaced) Modifier.background(p.base00, shape) else Modifier)
                 .then(if (ring != null) Modifier.border(PmdAtomTokens.stroke.dp, ring, shape) else Modifier)
-                .padding(gap),
+                .padding(if (surfaced) PmdDimen.space0md else gap),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
@@ -561,9 +561,9 @@ internal fun PmdChoiceRow(
 @Composable
 fun PmdListRow(
     title: String,
-    subtitle: String? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     enabled: Boolean = true,
     first: Boolean = true,
     last: Boolean = true,

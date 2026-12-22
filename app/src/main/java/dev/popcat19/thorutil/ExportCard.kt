@@ -170,7 +170,7 @@ fun ExportCard(
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader(
-            title = "Config",
+            title = "Sections selected",
             trailing = { PmdBadge("${picked.size}/${allSections.size}") },
         )
         Text(

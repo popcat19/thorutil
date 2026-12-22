@@ -22,7 +22,6 @@ import dev.popcat19.thorutil.AutoLaunch
 import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.PmdButton
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdListRow
@@ -40,7 +39,6 @@ internal fun RamModeCard(onChange: () -> Unit) {
     var enabled by remember(ctx) { mutableStateOf(RamMode.enabled(ctx)) }
     val status by RamMode.status.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader("RAM mode")
         SwitchRow(
             title = "GPU-usable RAM",
             subtitle = "Move up to 3 GiB into Normal RAM while the selected app is active. Requires root on supported Thor Max firmware.",

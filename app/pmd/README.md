@@ -14,6 +14,12 @@ bun app/pmd/project-atoms.ts /path/to/project-minimalist-design --check
 
 Gradle verifies the digest and generates Kotlin from tracked files. `gradle/stratified.gradle` projects `stratified.version` 1 and `rail.navigation` into `stratified-policy.kt` alongside the atom tokens. The extractor also pins `stratified-navigation.json` and `stratified-scroll.json` in `app/src/test/resources`. JVM tests use those upstream cases and the pinned rail table offline.
 
+## Settings hierarchy
+
+The projector uses the pinned [Electron ruler](https://dawn.wine/popcat19/project-minimalist-design/src/commit/8f2c8e44de3571c2b6b6f1a511778b215681d236/doc/electrons.md) at a one-pixel quantum. Gradle verifies the ranks and emits measured values as `PmdSettingsMeasures`. These values are logical dp (sp for labels), never snapped device pixels. The asymmetric widths are ThorUtil policy from PMD's bento guidance. Below 600dp, subtract two 8dp floor insets once. At 600–959dp, medium and wide share 360dp. At 960dp, they split to 344dp and 408dp. Narrow columns stay at 296dp above compact.
+
+Compose atoms supply the controls. `settings-microns.kt` combines them into headings and disclosures. `settings-macros.kt` owns tabs, columns and focus groups. `settings-frame.kt` hosts those groups and the dock. The Android adapter in `settings-screen.kt` supplies summaries, shortcuts and live bodies. Features supply body content only, with the shared heading taken from the summary. Display numbers follow the filtered registry order and never identify saved settings.
+
 ## Stratified mapping
 
 | Surface | Shared navigation | Native responsibility |

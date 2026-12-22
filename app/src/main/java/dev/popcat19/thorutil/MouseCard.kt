@@ -104,7 +104,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         PmdCardHeader(
-            title = "Mouse emulation",
+            title = "Daemon status",
             trailing = {
                 PmdBadge(
                     when {

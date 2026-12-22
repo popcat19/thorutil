@@ -96,6 +96,60 @@
 			"repeatIntervalMs": 100
 		}
 	},
+	"settings": {
+		"inset": {
+			"value": 8,
+			"rank": 8
+		},
+		"columnGap": {
+			"value": 12,
+			"rank": 4
+		},
+		"minColumn": {
+			"value": 280,
+			"rank": 8
+		},
+		"narrow": {
+			"value": 296,
+			"rank": 8
+		},
+		"landscape": {
+			"value": 360,
+			"rank": 8
+		},
+		"medium": {
+			"value": 344,
+			"rank": 8
+		},
+		"wide": {
+			"value": 408,
+			"rank": 8
+		},
+		"handheld": {
+			"value": 600,
+			"rank": 8
+		},
+		"desktop": {
+			"value": 960,
+			"rank": 8
+		},
+		"compactDock": {
+			"value": 768,
+			"rank": 8
+		},
+		"glyphSize": {
+			"value": 18,
+			"rank": 2
+		},
+		"glyphInset": {
+			"value": 6,
+			"rank": 2
+		},
+		"glyphLabel": {
+			"value": 10,
+			"rank": 2
+		}
+	},
 	"stroke": 2,
 	"spacing": {
 		"compact": 4,

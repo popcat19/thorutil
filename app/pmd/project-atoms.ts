@@ -47,10 +47,32 @@ const pressed = (name: string) => {
 	const { fill, ring } = spec.checkbox.states[name];
 	return { fill, ring };
 };
+// PMD doc/spacing.md defines the asymmetric pattern, not a portable width policy.
+// ThorUtil maps medium to landscape on handhelds and reserves no extra compact peek.
+const { classifyElectron } = await load("pmd/electron-ruler");
+const spacing = tokenFile["pmd/numeric"]["spacing-px"];
+const px = (key: string) => {
+	const raw = spacing[key].$value;
+	if (!/^\d+px$/.test(raw)) throw new Error(`Expected whole PMD pixels: ${key}`);
+	return Number(raw.slice(0, -2));
+};
+const measurements = {
+	inset: px("0md"),
+	columnGap: px("0lg"),
+	minColumn: 280, narrow: 296, landscape: 360, medium: 344, wide: 408,
+	handheld: 600, desktop: 960, compactDock: 768,
+	glyphSize: 18, glyphInset: 6, glyphLabel: 10,
+};
+const settings = Object.fromEntries(Object.entries(measurements).map(([name, value]) => {
+	const { rank, exception, onGrid } = classifyElectron(value, { domain: "linear", origin: 0, quantum: 1 });
+	if (!onGrid || exception || rank == null) throw new Error(`Review PMD measurement: ${name} = ${value}`);
+	return [name, { value, rank }];
+}));
 const snapshot = {
 	schemaVersion: 2,
 	source: { repo: "https://dawn.wine/popcat19/project-minimalist-design.git", revision },
 	stratified: spec.stratified,
+	settings,
 	stroke: spec.stroke,
 	spacing: spec.spacing,
 	stencil: { height: minHeight, radius, hover, focus },

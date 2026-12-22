@@ -247,15 +247,15 @@ class PmdInvarianceFuzzTest {
         }
         repeat(200) {
             val visible = settingsRegistry.visible(rng.nextBoolean())
-            var cur = SettingsNav.initialCard(visible)
-            assertTrue(cur in visible)
+            var cur = visible.first
+            assertTrue(cur in visible.cards)
             repeat(15) {
                 cur = if (rng.nextBoolean()) {
-                    SettingsNav.stepCard(cur, SettingsNavDir.entries[rng.nextInt(SettingsNavDir.entries.size)], visible, wrap = rng.nextBoolean())
+                    visible.stepCard(cur, SettingsNavDir.entries[rng.nextInt(SettingsNavDir.entries.size)], wrap = rng.nextBoolean())
                 } else {
-                    SettingsNav.stepPane(cur, if (rng.nextBoolean()) 1 else -1, visible)
+                    visible.stepPane(cur, if (rng.nextBoolean()) 1 else -1)
                 }
-                assertTrue("settings nav stays in visible subset", cur in visible)
+                assertTrue("settings nav stays in visible subset", cur in visible.cards)
             }
         }
     }

@@ -15,5 +15,5 @@ fun SwitchRow(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    PmdChoiceRow(title, checked, subtitle, enabled, true, Modifier.fillMaxWidth(), onCheckedChange)
+    PmdChoiceRow(title, checked, subtitle, enabled, true, Modifier.fillMaxWidth(), onCheckedChange, surfaced = true)
 }

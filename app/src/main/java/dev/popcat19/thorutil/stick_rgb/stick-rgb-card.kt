@@ -33,7 +33,6 @@ import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.LocalPmdPalette
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
@@ -91,7 +90,6 @@ internal fun StickRgbCard(canWrite: Boolean, uiActive: Boolean) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader("Stick RGB")
         val current = state
         if (current == null) {
             Text("Odin stick LED settings are unavailable.", style = MaterialTheme.typography.bodySmall)

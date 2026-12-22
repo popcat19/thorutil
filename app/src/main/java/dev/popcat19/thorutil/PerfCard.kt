@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -39,7 +38,6 @@ fun PerfCard(epoch: Int = 0, uiActive: Boolean = true) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader("Adaptive performance")
         SwitchRow(
             title = "Adaptive Odin profile",
             subtitle = "Scales Odin performance_mode (Normal / Performance / High) from live CPU and GPU demand without throttling peak clocks",

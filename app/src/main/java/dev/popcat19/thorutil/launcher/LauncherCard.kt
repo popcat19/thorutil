@@ -18,9 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.SwitchRow
-import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 
 @Composable
@@ -30,10 +28,6 @@ fun LauncherCard(epoch: Int) {
     var imeDismiss by remember(epoch) { mutableStateOf(Prefs.launcherImeDismiss(ctx)) }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader(
-            title = "Gamepad home screen",
-            trailing = { PmdBadge("WIP") },
-        )
         SwitchRow(
             title = "ThorUtil home",
             subtitle = "Bento horizontal strip with clock, media, running tasks, favorites, frequent apps, and inline fuzzy search on both displays.",

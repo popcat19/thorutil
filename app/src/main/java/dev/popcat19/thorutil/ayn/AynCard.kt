@@ -23,11 +23,9 @@ import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.SwitchRow
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
-import dev.popcat19.thorutil.pmd.PmdPillToggle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,18 +74,13 @@ fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader(
-            title = "AYN combos",
-            trailing = {
-                PmdPillToggle(checked = on, label = "AYN button bindings", onCheckedChange = { want ->
-                    scope.launch {
-                        withContext(Dispatchers.IO) { AynService.set(ctx, want) }
-                        delay(300)
-                        on = AynService.enabled(ctx)
-                    }
-                })
-            },
-        )
+        SwitchRow("Enable AYN button bindings", on) { want ->
+            scope.launch {
+                withContext(Dispatchers.IO) { AynService.set(ctx, want) }
+                delay(300)
+                on = AynService.enabled(ctx)
+            }
+        }
 
         SwitchRow(
             title = "Focus combos (AYN + L1/R1/Select)",

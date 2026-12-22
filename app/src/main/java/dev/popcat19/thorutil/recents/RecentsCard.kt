@@ -23,10 +23,8 @@ import dev.popcat19.thorutil.Rotation
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.PmdQuickAction
@@ -94,10 +92,6 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader(
-            title = "Per-screen recents",
-            trailing = { PmdBadge("WIP") },
-        )
         SwitchRow(
             title = "Custom recents overlay",
             subtitle = "Replaces stock Recents with a gamepad and touch switcher on the active screen. Respects AYN + Y screen lock. Mouse emu pauses while it is open so the pad reaches the overlay.",

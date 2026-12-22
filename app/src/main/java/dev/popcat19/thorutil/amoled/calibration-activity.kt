@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.pmd.PmdButton
-import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdTheme
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +56,6 @@ private fun Context.launchTask(target: Class<out Activity>, screen: Int): Boolea
 internal fun CalibrationCard() {
     val ctx = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        PmdCardHeader("AMOLED calibration")
         Text("Preview upper-screen shadow tint for five minutes. Requires root or root Shizuku on Thor .377.")
         ProfileLibrary()
         PmdButton("Start calibration", enabled = Build.DISPLAY == FIRMWARE, onClick = {

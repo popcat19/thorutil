@@ -53,11 +53,9 @@ fun PmdThemeCard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        PmdCardHeader("PMD Theme")
-
         SwitchRow(
             title = "Inherit Material You hue",
-            subtitle = if (m3Hue != null) "Wallpaper seed hue: ${m3Hue}°" else "Wallpaper seed achromatic; falls back to manual HueDeg",
+            subtitle = if (m3Hue != null) "Wallpaper seed hue: ${m3Hue}°" else "Wallpaper seed achromatic; falls back to manual hue",
             checked = inheritM3,
             onCheckedChange = onInheritM3Change,
         )
@@ -70,7 +68,7 @@ fun PmdThemeCard(
         )
 
         NumberSetting(
-            label = "HueDeg",
+            label = "Hue",
             value = effectiveHue.toFloat(),
             range = 0f..359f,
             step = 5f,
