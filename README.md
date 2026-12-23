@@ -48,11 +48,11 @@ The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorut
 
 ## Stick tuning
 
-In **Mouse Emu**, set **Pointer limit** and **Scroll limit**, then press **Start** to apply tuning. Restart an active Trackpad session to pick up changes. Both sticks use a TrackPoint response with a radial deadzone (2% by default). Small movements up to 25% tilt stay steady. Above that, each stick accelerates independently. At 50% tilt or more, speed starts at 80% of the rate for that tilt, then rises smoothly from 128 to 768 ms. Return to 25% tilt or less, reverse, or turn 90° to restart the ramp. The speed limit applies at 90% tilt and beyond, including diagonals.
+In **Mouse Emu**, set **Pointer limit** and **Scroll limit**, then press **Start** for **Apply tuning**. Restart an active Trackpad session to pick up changes. Both sticks use a TrackPoint response with a radial deadzone (2% by default). Small movements up to 25% tilt stay steady. Above that, each stick accelerates independently. At 50% tilt or more, speed starts at 80% of the rate for that tilt, then rises smoothly from 128 to 768 ms. Return to 25% tilt or less, reverse, or turn 90° to restart the ramp. The speed limit applies at 90% tilt and beyond, including diagonals.
 
-Fresh installs default to 3200 px/s and 240 wheel notches/s. Updates keep your scroll limit, including the previous 12 notches/s if you never saved one. Set **Scroll limit** to 240 to match the desktop profile, or 0 to disable stick scrolling. Android receives whole wheel notches, with fractions carried between updates. Two-finger scrolling is independent.
+Fresh installs start at 2% deadzone, 1200 px/s and 12 wheel notches/s. Updates keep your existing tuning. Set **Scroll limit** to 240 to match desktop scrolling, or 0 to disable stick scrolling. Android receives whole wheel notches, with fractions carried between updates. Two-finger scrolling is independent.
 
-The pointer control shows the full-tilt speed, 3.2 times the stored reference speed. Existing configs and the daemon's `-p` option still use the reference value (1000 by default). The `-s` option uses the wheel limit directly.
+The pointer control shows the full-tilt speed, 3.2 times the stored reference speed. Configs and the daemon’s `-p` option use the reference value: 375 on fresh installs, or 1000 on upgrades with no saved pointer speed. The `-s` option uses the wheel limit directly.
 
 ## Display saturation
 

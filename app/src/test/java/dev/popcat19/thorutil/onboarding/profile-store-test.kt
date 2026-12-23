@@ -83,29 +83,37 @@ class ProfileStoreTest {
         assertEquals(disk.values, relaunched.values)
     }
 
-    @Test fun onlyFreshInstallsStartAtTheNewWheelLimit() {
-        fun launch(disk: TestPrefs, updated: Boolean) {
-            val existing = ProfileStore.initialized(disk.prefs)
-            ProfileStore.initialize(disk.prefs, 100, if (updated) 200 else 100)
-            Prefs.initializeScrollSpeed(disk.prefs, existing)
-        }
-        val fresh = TestPrefs()
-        launch(fresh, updated = false)
-        assertEquals(240f, fresh.values["scroll_speed"])
-        launch(fresh, updated = true)
-        assertEquals(240f, fresh.values["scroll_speed"])
+    @Test fun freshInstallSeedsThorLimitsOnce() {
+        val disk = TestPrefs()
+        Prefs.initialize(disk.prefs, 100, 100)
+        assertEquals(0.02f, disk.values[Prefs.DEADZONE])
+        assertEquals(375f, disk.values[Prefs.POINTER])
+        assertEquals(1200f, (disk.values[Prefs.POINTER] as Float) * Prefs.POINTER_GAIN, 0f)
+        assertEquals(12f, disk.values[Prefs.SCROLL])
+        disk.values[Prefs.POINTER] = 600f
+        disk.values[Prefs.SCROLL] = 0f
+        val saved = disk.values.toMap()
+        Prefs.initialize(disk.prefs, 100, 100)
+        Prefs.initialize(disk.prefs, 100, 200)
+        assertEquals(saved, disk.values)
+    }
 
+    @Test fun upgradesKeepExplicitAndImplicitStickLimits() {
         val previous = TestPrefs()
         ProfileStore.initialize(previous.prefs, 100, 100)
-        for (disk in listOf(previous, TestPrefs(), TestPrefs(mapOf("daemon_on_boot" to true)))) {
-            launch(disk, updated = true)
-            assertEquals(12f, disk.values["scroll_speed"])
+        previous.values[Prefs.SCROLL] = 240f
+        val custom = TestPrefs(mapOf(Prefs.DEADZONE to 0.1f, Prefs.POINTER to 600f, Prefs.SCROLL to 12.561415f))
+        val keys = setOf(Prefs.DEADZONE, Prefs.POINTER, Prefs.SCROLL)
+        for (disk in listOf(previous, TestPrefs(), custom)) {
+            val saved = disk.values.filterKeys { it in keys }
+            Prefs.initialize(disk.prefs, 100, if (disk === custom) 100 else 200)
+            assertEquals(saved, disk.values.filterKeys { it in keys })
         }
     }
 
     @Test fun savedAndImportedScrollSpeedsRemainAbsoluteLimits() {
         val disk = TestPrefs(mapOf("scroll_speed" to 37f, "pointer_speed" to 750f))
-        Prefs.initializeScrollSpeed(disk.prefs, existing = true)
+        Prefs.initialize(disk.prefs, 100, 200)
         assertEquals(37f, disk.values["scroll_speed"])
         fun importLimit(value: Any) = Export.stage(sequenceOf("scroll_speed" to value), setOf(Export.Section.MOUSE))
         for (value in listOf(0, 1, 12, 60, 240)) {

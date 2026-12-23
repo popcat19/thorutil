@@ -18,7 +18,8 @@ object Prefs {
     internal const val DEADZONE = "deadzone"
     internal const val POINTER = "pointer_speed"
     internal const val SCROLL = "scroll_speed"
-    private const val LEGACY_SCROLL = 12f
+    private const val DEFAULT_DEADZONE = 0.02f
+    private const val DEFAULT_SCROLL = 12f
     internal const val SCROLL_MAX = 240f
     internal const val POINTER_GAIN = 3.2f
     private const val LOCK_SUSPEND = "lock_suspend"
@@ -131,12 +132,10 @@ object Prefs {
         cachedSp ?: app.createDeviceProtectedStorageContext()
             .getSharedPreferences("thorutil", Context.MODE_PRIVATE)
             .also { p ->
-                val existing = ProfileStore.initialized(p)
-                if (!existing) {
+                if (!ProfileStore.initialized(p)) {
                     val info = app.packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0))
-                    ProfileStore.initialize(p, info.firstInstallTime, info.lastUpdateTime)
+                    initialize(p, info.firstInstallTime, info.lastUpdateTime)
                 }
-                initializeScrollSpeed(p, existing)
                 cachedSp = p
             }
     }
@@ -204,11 +203,12 @@ object Prefs {
     fun densityPresets(ctx: Context) = sp(ctx).getString(DENSITY_PRESETS, "[]") ?: "[]"
     fun setDensityPresets(ctx: Context, json: String) = sp(ctx).edit().putString(DENSITY_PRESETS, json).apply()
 
-    // A previous install can have a profile but no saved tuning. Keep its implicit 12 notches/s.
-    internal fun initializeScrollSpeed(p: SharedPreferences, existing: Boolean) {
-        if (p.contains(SCROLL)) return
-        val limit = if (existing || ProfileStore.legacyDefaults(p)) LEGACY_SCROLL else SCROLL_MAX
-        p.edit().putFloat(SCROLL, limit).apply()
+    internal fun initialize(p: SharedPreferences, firstInstall: Long, lastUpdate: Long) {
+        ProfileStore.initialize(p, firstInstall, lastUpdate) {
+            putFloat(DEADZONE, DEFAULT_DEADZONE)
+            putFloat(POINTER, 1200f / POINTER_GAIN)
+            putFloat(SCROLL, DEFAULT_SCROLL)
+        }
     }
 
     // Older config imports could persist an invalid type or a value outside the daemon's range.
@@ -221,9 +221,9 @@ object Prefs {
         return if (value.isFinite()) value.coerceIn(0f, max) else fallback
     }
 
-    fun deadzone(ctx: Context) = tuning(ctx, DEADZONE, 0.02f, 0.9f)
+    fun deadzone(ctx: Context) = tuning(ctx, DEADZONE, DEFAULT_DEADZONE, 0.9f)
     fun pointerSpeed(ctx: Context) = tuning(ctx, POINTER, 1000f, 4000f)
-    fun scrollSpeed(ctx: Context) = tuning(ctx, SCROLL, LEGACY_SCROLL, SCROLL_MAX).takeIf { it >= 1f } ?: 0f
+    fun scrollSpeed(ctx: Context) = tuning(ctx, SCROLL, DEFAULT_SCROLL, SCROLL_MAX).takeIf { it >= 1f } ?: 0f
     fun setTuning(ctx: Context, dz: Float, ptr: Float, scr: Float) =
         sp(ctx).edit().putFloat(DEADZONE, dz).putFloat(POINTER, ptr).putFloat(SCROLL, scr).apply()
 

@@ -9,11 +9,19 @@ internal object ProfileStore {
 
     fun initialized(prefs: SharedPreferences) = prefs.contains(LEGACY_DEFAULTS)
 
-    fun initialize(prefs: SharedPreferences, firstInstall: Long, lastUpdate: Long) {
+    fun initialize(
+        prefs: SharedPreferences,
+        firstInstall: Long,
+        lastUpdate: Long,
+        onFresh: SharedPreferences.Editor.() -> Unit = {},
+    ) {
         if (initialized(prefs)) return
         // Install times also distinguish upgrades that never wrote a preference.
         val legacy = prefs.all.isNotEmpty() || (firstInstall > 0 && lastUpdate > firstInstall)
-        prefs.edit().putBoolean(LEGACY_DEFAULTS, legacy).apply()
+        // Persist fresh defaults with the marker so an interrupted start cannot skip them.
+        val editor = prefs.edit().putBoolean(LEGACY_DEFAULTS, legacy)
+        if (!legacy) editor.onFresh()
+        editor.apply()
     }
 
     fun legacyDefaults(prefs: SharedPreferences) = prefs.getBoolean(LEGACY_DEFAULTS, false)
