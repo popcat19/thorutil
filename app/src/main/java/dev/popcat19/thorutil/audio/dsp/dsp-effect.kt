@@ -5,6 +5,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
 
+// Purpose: Own the JamesDSP effect and serialize parameter commands.
 internal class DspEffect : AutoCloseable {
     private val set = AudioEffect::class.java.getMethod("setParameter", ByteArray::class.java, ByteArray::class.java)
     private val effect = AudioEffect::class.java.getConstructor(
@@ -42,13 +43,13 @@ internal class DspEffect : AutoCloseable {
 
     fun configure(personal: String?, speaker: String?) {
         disable()
-        param(1500, bytes(12).putFloat(-0.1f).putFloat(60f).putFloat(-7f).array())
+        param(1500, bytes(12).putFloat(-0.1f).putFloat(60f).putFloat(-EQ_HEADROOM.toFloat()).array())
         for (id in intArrayOf(1200, 1201, 1202, 1203, 1204, 1205, 1206, 1208, 1210, 1212, 1213)) flag(id, false)
         personal?.let { load(it, 10009) }
         speaker?.let { load(it, 10006) }
     }
 
-    fun apply(tuning: DspTuning) {
+    fun prepare(tuning: DspTuning) {
         disable()
         flag(1212, tuning.personal)
         flag(1210, tuning.speaker)
@@ -59,13 +60,16 @@ internal class DspEffect : AutoCloseable {
             wideLoaded = true
         }
         flag(1213, tuning.wide)
-        if (tuning.enabled) check(effect.setEnabled(true) == 0 && enabled) { "DSP enable failed" }
+    }
+
+    fun enable() {
+        check(hasControl && effect.setEnabled(true) == 0 && enabled) { "DSP enable failed" }
     }
 
     fun updateParameters(tuning: DspTuning) {
         param(112, bytes(2).putShort(tuning.bassLimit.toShort()).array())
         flag(1201, tuning.bassRequested)
-        param(1500, bytes(12).putFloat(-0.1f).putFloat(60f).putFloat(tuning.postgain.toFloat()).array())
+        param(1500, bytes(12).putFloat(-0.1f).putFloat(60f).putFloat(tuning.postgain).array())
     }
 
     override fun close() {

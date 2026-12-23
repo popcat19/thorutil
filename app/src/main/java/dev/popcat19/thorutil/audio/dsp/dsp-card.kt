@@ -22,7 +22,9 @@ import dev.popcat19.thorutil.pmd.PmdTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
+// Purpose: Stage DSP levels, EQ tuning and preset edits for explicit Apply or Undo.
 private enum class Editor { APO, GRAPHIC, BUNDLE }
 
 @Composable
@@ -41,6 +43,7 @@ internal fun DspCard() {
     var editor by remember { mutableStateOf<Editor?>(null) }
     var text by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf<DspConfig?>(null) }
+    var showPresets by remember { mutableStateOf(false) }
     var isUndo by remember { mutableStateOf(false) }
     val editable = supported && !busy
 
@@ -114,56 +117,7 @@ internal fun DspCard() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
-        Text("Requires the standalone JamesDSP backend. Pause playback or lower volume before applying changes: sound level can jump. No automatic media mute.", style = MaterialTheme.typography.bodySmall)
-        PmdActionRow {
-            PmdButton("Import APO", onClick = { choose(Editor.APO) }, enabled = editable)
-            PmdButton("Edit APO", onClick = { edit(Editor.APO, draft.personal.orEmpty()) }, enabled = editable)
-        }
-        PmdActionRow {
-            PmdButton(
-                "Stage bundled APO",
-                enabled = editable && draft.personal?.trim() != DspPreset.personalSeed,
-                onClick = {
-                    stage(Editor.APO, DspPreset.personalSeed)
-                    notes = listOf("Bundled APO staged disabled. Turn on Personal EQ and confirm Apply to use it.")
-                },
-            )
-        }
-        SwitchRow("Personal EQ", draft.personalEnabled, if (draft.personal == null) "No preset loaded" else "Supported media routes", enabled = editable && draft.personal != null) {
-            draft = draft.copy(personalEnabled = it)
-        }
-        PmdCardHeader("Speaker bundle")
-        PmdActionRow {
-            PmdButton("Import", onClick = { choose(Editor.BUNDLE) }, enabled = editable)
-            PmdButton("Export", onClick = { export.launch("thorutil-speaker.json") }, enabled = editable)
-            PmdButton("Edit JSON", onClick = { edit(Editor.BUNDLE, draft.speaker.json()) }, enabled = editable)
-        }
-        PmdActionRow {
-            PmdButton("Import GraphicEQ", onClick = { choose(Editor.GRAPHIC) }, enabled = editable)
-            PmdButton("Edit curve", onClick = { edit(Editor.GRAPHIC, draft.speaker.graphic) }, enabled = editable)
-            PmdButton("Reset", onClick = { draft = draft.copy(speaker = SpeakerBundle.seed, speakerEnabled = false) }, enabled = editable)
-        }
-        SwitchRow("Speaker EQ", draft.speakerEnabled, "Built-in speakers only; includes all tuning below", enabled = editable) { draft = draft.copy(speakerEnabled = it) }
-        NumberSetting("Makeup gain", draft.speaker.makeup.toFloat(), 0f..13f, 1f, 0, "dB", slider = false, enabled = editable) {
-            draft = draft.copy(speaker = draft.speaker.copy(makeup = it.toInt()))
-        }
-        NumberSetting("Dynamic speaker bass", draft.speaker.bass.toFloat(), 0f..6f, 1f, 0, "dB", slider = false, enabled = editable) {
-            draft = draft.copy(speaker = draft.speaker.copy(bass = it.toInt()))
-        }
-        NumberSetting("Quiet bass lift", draft.speaker.quietBassLift.toFloat(), 0f..MAX_QUIET_BASS_LIFT.toFloat(), 1f, 0, "dB", slider = false, enabled = editable && draft.speaker.bass > 0) {
-            draft = draft.copy(speaker = draft.speaker.copy(quietBassLift = it.toInt()))
-        }
-        Text("Adds bass at low speaker volume using some DSP headroom. Fades out by half volume.", style = MaterialTheme.typography.bodySmall)
-        SwitchRow("StereoWide 2×", draft.speaker.wide, "Fixed Thor LiveProg matrix", enabled = editable) {
-            draft = draft.copy(speaker = draft.speaker.copy(wide = it))
-        }
-        notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-        PmdActionRow {
-            PmdButton("Apply", onClick = { isUndo = false; confirm = draft; error = null }, enabled = editable && draft != applied)
-            PmdButton("Discard", onClick = { draft = applied; notes = emptyList(); error = null }, enabled = editable && draft != applied)
-            PmdButton("Undo", onClick = { isUndo = true; confirm = previous; error = null }, enabled = editable && previous != null && draft == applied)
-        }
-        if (draft != applied) Text("Unapplied changes", style = MaterialTheme.typography.bodySmall)
+        Text(if (supported) status else "Available on AYN Thor Android 13", style = MaterialTheme.typography.bodySmall)
         if (status.startsWith("DSP stopped") && applied.requested) {
             PmdActionRow {
                 if (DspController.canStopJamesDsp(status)) {
@@ -180,7 +134,73 @@ internal fun DspCard() {
                 PmdButton("Retry DSP", onClick = { KeeperService.sync(ctx) }, enabled = editable)
             }
         }
-        Text(if (supported) status else "Available on AYN Thor Android 13", style = MaterialTheme.typography.bodySmall)
+        OutputTuning(draft, editable) { draft = it }
+        PmdCardHeader("Equalizers")
+        SwitchRow("Personal EQ", draft.personalEnabled,
+            if (draft.personal == null) "Load an APO in Presets" else "All supported media outputs",
+            enabled = editable && draft.personal != null,
+        ) { draft = draft.copy(personalEnabled = it) }
+        if (draft.personal != null) {
+            TuningSlider("Personal makeup", draft.personalMakeup, PERSONAL_MAKEUP, editable) {
+                draft = draft.copy(personalMakeup = it)
+            }
+            Text("7 dB offsets the EQ headroom. Speaker makeup takes its place when Speaker EQ is active.", style = MaterialTheme.typography.bodySmall)
+        }
+        SwitchRow("Speaker EQ", draft.speakerEnabled, "Built-in speakers only", enabled = editable) {
+            draft = draft.copy(speakerEnabled = it)
+        }
+        val speaker = draft.speaker
+        TuningSlider("Speaker makeup", speaker.makeup, SPEAKER_MAKEUP, editable) {
+            draft = draft.copy(speaker = speaker.copy(makeup = it))
+        }
+        TuningSlider("Dynamic bass", speaker.bass, SPEAKER_BASS, editable) {
+            draft = draft.copy(speaker = speaker.copy(bass = it))
+        }
+        TuningSlider("Quiet bass lift", speaker.quietBassLift, QUIET_BASS_LIFT, editable && speaker.bass > 0) {
+            draft = draft.copy(speaker = speaker.copy(quietBassLift = it))
+        }
+        Text("Dynamic bass lowers overall gain. Quiet lift spends extra headroom and fades out by half volume.", style = MaterialTheme.typography.bodySmall)
+        SwitchRow("StereoWide 2×", speaker.wide, "Reserves 3 dB for widening", enabled = editable) {
+            draft = draft.copy(speaker = speaker.copy(wide = it))
+        }
+        PmdActionRow {
+            PmdButton(if (showPresets) "Hide presets" else "Presets", onClick = { showPresets = !showPresets }, enabled = !busy)
+        }
+        if (showPresets) {
+            PmdCardHeader("Personal APO")
+            PmdActionRow {
+                PmdButton("Import APO", onClick = { choose(Editor.APO) }, enabled = editable)
+                PmdButton("Edit APO", onClick = { edit(Editor.APO, draft.personal.orEmpty()) }, enabled = editable)
+            }
+            PmdActionRow {
+                PmdButton(
+                    "Stage bundled APO",
+                    enabled = editable && draft.personal?.trim() != DspPreset.personalSeed,
+                    onClick = {
+                        stage(Editor.APO, DspPreset.personalSeed)
+                        notes = listOf("Bundled APO staged disabled. Turn on Personal EQ and confirm Apply to use it.")
+                    },
+                )
+            }
+            PmdCardHeader("Speaker bundle")
+            PmdActionRow {
+                PmdButton("Import", onClick = { choose(Editor.BUNDLE) }, enabled = editable)
+                PmdButton("Export", onClick = { export.launch("thorutil-speaker.json") }, enabled = editable)
+                PmdButton("Edit JSON", onClick = { edit(Editor.BUNDLE, draft.speaker.json()) }, enabled = editable)
+            }
+            PmdActionRow {
+                PmdButton("Import GraphicEQ", onClick = { choose(Editor.GRAPHIC) }, enabled = editable)
+                PmdButton("Edit curve", onClick = { edit(Editor.GRAPHIC, draft.speaker.graphic) }, enabled = editable)
+                PmdButton("Reset", onClick = { draft = draft.copy(speaker = SpeakerBundle.seed, speakerEnabled = false) }, enabled = editable)
+            }
+        }
+        notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+        PmdActionRow {
+            PmdButton("Apply", onClick = { isUndo = false; confirm = draft; error = null }, enabled = editable && draft != applied)
+            PmdButton("Discard", onClick = { draft = applied; notes = emptyList(); error = null }, enabled = editable && draft != applied)
+            PmdButton("Undo", onClick = { isUndo = true; confirm = previous; error = null }, enabled = editable && previous != null && draft == applied)
+        }
+        if (draft != applied) Text("Unapplied changes", style = MaterialTheme.typography.bodySmall)
         if (editor == null && confirm == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
     editor?.let { mode ->
@@ -215,8 +235,38 @@ internal fun DspCard() {
             confirmButton = { PmdButton("Apply", onClick = { apply(config) }, enabled = !busy) },
             dismissButton = { PmdButton("Cancel", onClick = dismiss, enabled = !busy) },
         ) {
-            Text("Pause playback or lower volume first. The limiter cannot prevent physical speaker distortion.", style = MaterialTheme.typography.bodySmall)
+            val boosted = DspRoute.outputs.filter { config.level(it) > 100 }
+            if (boosted.isNotEmpty()) {
+                Text(boosted.joinToString(" · ") { "${it.label} ${config.level(it)}%" }, style = MaterialTheme.typography.labelLarge)
+            }
+            Text("Pause playback and lower volume first. Boost affects all devices of each selected type. The limiter cannot prevent hearing damage or speaker distortion.", style = MaterialTheme.typography.bodySmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
     }
+}
+
+@Composable
+private fun TuningSlider(label: String, value: Int, bounds: IntRange, enabled: Boolean, unit: String = "dB", change: (Int) -> Unit) {
+    NumberSetting(label, value.toFloat(), bounds.first.toFloat()..bounds.last.toFloat(), 1f, 0, unit,
+        enabled = enabled, inlineRail = true) { change(it.roundToInt().coerceIn(bounds)) }
+}
+
+@Composable
+private fun OutputTuning(config: DspConfig, editable: Boolean, change: (DspConfig) -> Unit) {
+    var selected by remember { mutableStateOf(DspRoute.SPEAKER) }
+    PmdCardHeader("Output boost")
+    PmdActionRow {
+        for (route in DspRoute.outputs) {
+            PmdButton("${route.label} ${config.level(route)}%", onClick = { selected = route }, selected = route == selected)
+        }
+    }
+    val level = config.level(selected)
+    key(selected) {
+        TuningSlider(selected.label, level, OUTPUT_LEVEL, editable, "%") { change(config.withLevel(selected, it)) }
+    }
+    val low = config.tuning(selected, 1, 10).postgain
+    val high = config.tuning(selected, 10, 10).postgain
+    val gain = if (low == high) low.asDb() else "${low.asDb()} to ${high.asDb()}"
+    Text("Boost ${boostDb(level).asDb()} · Postgain $gain before limiter", style = MaterialTheme.typography.labelLarge)
+    Text("100% adds no gain. Boost applies at every media volume, even without EQ. Requires root and JamesDSP 4.01.", style = MaterialTheme.typography.bodySmall)
 }

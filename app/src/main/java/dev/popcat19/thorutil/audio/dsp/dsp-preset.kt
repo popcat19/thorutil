@@ -6,6 +6,7 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 
+// Purpose: Provide the bundled Personal APO and validate and compile supported EQ text.
 internal object DspPreset {
     const val MAX_BYTES = 8192
     val personalSeed = """

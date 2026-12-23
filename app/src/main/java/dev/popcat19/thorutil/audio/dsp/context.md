@@ -3,9 +3,9 @@
 Purpose: Manage data-only EQ presets and a conservative JamesDSP controller.
 
 - `dsp-preset.kt`: Purpose: Provide the bundled Personal APO and validate and compile supported EQ text.
-- `dsp-store.kt`: Purpose: Persist imported presets and independent enable preferences.
+- `dsp-store.kt`: Purpose: Persist staged EQ settings and independent, opt-in output levels.
 - `dsp-effect.kt`: Purpose: Own the JamesDSP effect and serialize parameter commands.
-- `dsp-controller.kt`: Purpose: Manage effect ownership and route-specific application off the UI thread.
-- `dsp-card.kt`: Purpose: Stage bundled or imported presets and display DSP switches and status.
-- `dsp-tuning.kt`: Purpose: Calculate bounded gain, bass taper, quiet bass lift and in-place parameter compatibility.
-- `speaker-bundle.kt`: Purpose: Validate the speaker seed and import/export data-only speaker bundles.
+- `dsp-controller.kt`: Purpose: Own the global effect only while the active media route needs processing.
+- `dsp-card.kt`: Purpose: Stage DSP levels, EQ tuning and preset edits for explicit Apply or Undo.
+- `dsp-tuning.kt`: Purpose: Calculate route-specific boost, EQ headroom and volume-dependent bass limits.
+- `speaker-bundle.kt`: Purpose: Validate and import data-only speaker bundles without changing output levels.

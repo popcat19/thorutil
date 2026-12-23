@@ -5,6 +5,7 @@ import java.io.StringReader
 import org.xml.sax.InputSource
 import javax.xml.parsers.DocumentBuilderFactory
 
+// Purpose: Validate and import data-only speaker bundles without changing output levels.
 internal data class SpeakerBundle(
     val graphic: String,
     val makeup: Int,
@@ -14,8 +15,8 @@ internal data class SpeakerBundle(
 ) {
     fun validate() {
         DspPreset.graphic(graphic)
-        require(makeup in 0..13 && bass in 0..6 && quietBassLift in 0..MAX_QUIET_BASS_LIFT) {
-            "Speaker tuning outside supported range"
+        require(makeup in SPEAKER_MAKEUP && bass in SPEAKER_BASS && quietBassLift in QUIET_BASS_LIFT) {
+            "Expected makeup $SPEAKER_MAKEUP, bass $SPEAKER_BASS and quiet lift $QUIET_BASS_LIFT dB"
         }
     }
 
@@ -99,14 +100,14 @@ internal fun importManager(entries: Map<String, ByteArray>): SpeakerImport {
     val graphic = DspPreset.graphic(checkNotNull(eq["geq_nodes"]) { "Manager archive has no GraphicEQ" })
     if (eq["geq_enable"] != "true") notes += "GraphicEQ was disabled in Manager; review before enabling."
     val gain = xmlPrefs(entries["dsp_output_control.xml"])
-    val postgain = gain["output_postgain"]?.toDoubleOrNull() ?: -7.0
+    val postgain = gain["output_postgain"]?.toDoubleOrNull() ?: -EQ_HEADROOM.toDouble()
     require(postgain.isFinite()) { "Invalid postgain" }
-    val makeup = (postgain + 7).coerceIn(0.0, 13.0).toInt()
-    if (makeup - 7.0 != postgain) notes += "Postgain mapped from $postgain dB to ${makeup - 7} dB before headroom."
+    val makeup = (postgain + EQ_HEADROOM).toInt().coerceIn(SPEAKER_MAKEUP)
+    if ((makeup - EQ_HEADROOM).toDouble() != postgain) notes += "Postgain mapped from $postgain dB to ${makeup - EQ_HEADROOM} dB before headroom."
     val bassPrefs = xmlPrefs(entries["dsp_bass.xml"])
     val rawBass = if (bassPrefs["bass_enable"] == "true") bassPrefs["bass_max_gain"]?.toDoubleOrNull() ?: 0.0 else 0.0
     require(rawBass.isFinite()) { "Invalid bass gain" }
-    val bass = rawBass.coerceIn(0.0, 6.0).toInt()
+    val bass = rawBass.toInt().coerceIn(SPEAKER_BASS)
     if (bass.toDouble() != rawBass) notes += "Bass limited to $bass dB."
     val script = entries["liveprog"]?.toString(Charsets.UTF_8).orEmpty()
     val matrix = script.substringAfter("@init", "").filterNot(Char::isWhitespace)

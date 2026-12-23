@@ -8,6 +8,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+// Purpose: Verify EQ parsing, route policy, bounded gains and effect ownership.
 class DspTest {
     @Test fun bellHasExpectedCenterGainAtBothRates() {
         val payload = DspPreset.apo("Preamp: 0 db\nFilter 1: ON PK Fc 947.1851 Hz Gain -8 dB Q 1.5047603")
@@ -40,7 +41,7 @@ class DspTest {
         val s = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         val b = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
         assertEquals(DspRoute.SPEAKER, routePolicy(listOf(s), listOf(s), true))
-        assertEquals(DspRoute.EXTERNAL, routePolicy(listOf(b), listOf(s,b), true))
+        assertEquals(DspRoute.BLUETOOTH, routePolicy(listOf(b), listOf(s,b), true))
         assertEquals(DspRoute.UNKNOWN, routePolicy(listOf(s), listOf(s,b), true))
         assertEquals(DspRoute.UNKNOWN, routePolicy(listOf(s,b), listOf(s,b), true))
         assertEquals(DspRoute.UNKNOWN, routePolicy(listOf(s), listOf(s), false))
@@ -84,7 +85,7 @@ class DspTest {
             "liveprog" to "@init\nwidth=9;\n@sample\nspl0=0;".toByteArray(),
         )
         val result = importManager(entries)
-        assertEquals(13, result.bundle.makeup)
+        assertEquals(14, result.bundle.makeup)
         assertEquals(6, result.bundle.bass)
         assertFalse(result.bundle.wide)
         assertTrue(result.notes.any { it.contains("Postgain") })
@@ -125,7 +126,7 @@ class DspTest {
 
     @Test fun quietBassLiftSpendsHeadroomOnlyAtLowVolume() {
         assertEquals(0, quietBassLift(3, 0, 15))
-        assertEquals(3, quietBassLift(9, 3, 15))
+        assertEquals(4, quietBassLift(9, 3, 15))
         assertEquals(2, quietBassLift(3, 5, 15))
         assertEquals(1, quietBassLift(3, 6, 15))
         assertEquals(0, quietBassLift(3, 8, 15))
@@ -139,7 +140,7 @@ class DspTest {
         assertEquals(stock.postgain, lifted.postgain)
         assertTrue(lifted.isParameterOnlyChange(stock))
         assertEquals(0, SpeakerBundle.seed.quietBassLift)
-        assertTrue(runCatching { SpeakerBundle.seed.copy(quietBassLift = 4).validate() }.isFailure)
+        assertTrue(runCatching { SpeakerBundle.seed.copy(quietBassLift = 5).validate() }.isFailure)
     }
 
     @Test fun bassTapersAndGainStaysBounded() {
@@ -152,10 +153,10 @@ class DspTest {
             val gains = (0..max).map { taperedBass(6, it, max) }
             assertTrue(gains.zipWithNext().all { (a,b) -> a >= b })
         }
-        assertEquals(-7, DspTuning(true, true, 0, 0, false).postgain)
-        assertEquals(0, DspTuning(true, false, 13, 0, false).postgain)
-        assertEquals(6, DspTuning(true, true, 13, 0, false).postgain)
-        assertEquals(-6, DspTuning(true, true, 7, 3, true).postgain)
+        assertEquals(-7f, DspTuning(true, true, 0, 0, false).postgain, 0f)
+        assertEquals(1f, DspTuning(true, false, 13, 0, false).postgain, 0f)
+        assertEquals(6f, DspTuning(true, true, 13, 0, false).postgain, 0f)
+        assertEquals(-6f, DspTuning(true, true, 7, 3, true).postgain, 0f)
     }
 
     @Test fun conflictingClientsAreIdentified() {

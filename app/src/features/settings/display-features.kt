@@ -190,7 +190,7 @@ internal val displayFeatures = listOf(
         summary = {
             PmdCardSummary(
                 title = "DSP",
-                peek = "Personal APO EQ and speaker-only GraphicEQ",
+                peek = "Output boost by device type, personal EQ and speaker tuning",
             )
         },
         content = { dev.popcat19.thorutil.audio.dsp.DspCard() },

@@ -3,6 +3,7 @@ package dev.popcat19.thorutil
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -13,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import dev.popcat19.thorutil.audio.AppVolumeStore
+import dev.popcat19.thorutil.audio.dsp.DspStore
 import dev.popcat19.thorutil.display_saturation.PanelShell
 import dev.popcat19.thorutil.display_saturation.SaturationControl
 import dev.popcat19.thorutil.onboarding.ProfileAction
@@ -209,8 +211,36 @@ class SettingsGamepadTest {
         settle()
     }
 
+    private fun checkDspDraft() {
+        repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        val model = Build.MODEL
+        val sdk = Build.VERSION.SDK_INT
+        try {
+            ReflectionHelpers.setStaticField(Build::class.java, "MODEL", "AYN Thor")
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", 33)
+            key(KeyEvent.KEYCODE_BUTTON_A)
+            focused("Speakers 100%")
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            focused("Wired 100%")
+            key(KeyEvent.KEYCODE_BUTTON_A)
+            assertTrue(nodes().any { "Wired (%)" in it.labels() })
+            assertFalse(nodes().any { "Import APO" in it.labels() })
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            key(KeyEvent.KEYCODE_BUTTON_A)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            assertTrue(nodes().any { "Wired 101%" in it.labels() })
+            assertTrue(nodes().any { "Unapplied changes" in it.labels() })
+            assertFalse(DspStore.requested(ctx))
+            key(KeyEvent.KEYCODE_BUTTON_B)
+            key(KeyEvent.KEYCODE_BUTTON_B)
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+            ReflectionHelpers.setStaticField(Build::class.java, "MODEL", model)
+        }
+    }
+
     private fun checkSaturation(shell: PanelShell) {
-        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_BUTTON_A)
         settleDisplay()
         focused("70%")
@@ -271,6 +301,7 @@ class SettingsGamepadTest {
             frame = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             settle()
             checkMute()
+            checkDspDraft()
             checkSaturation(shell)
             checkControllerInputs()
             checkFeedback()
