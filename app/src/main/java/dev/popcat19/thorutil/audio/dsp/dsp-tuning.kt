@@ -4,7 +4,7 @@ import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.log10
 
-// Purpose: Calculate route-specific boost, EQ headroom and volume-dependent bass limits.
+// Purpose: Calculate bounded route gains and identify compatible live updates.
 internal const val EQ_HEADROOM = 7
 internal val OUTPUT_LEVEL = 100..200
 internal val PERSONAL_MAKEUP = 0..8
@@ -48,6 +48,11 @@ internal data class DspTuning(
         return (base.coerceAtLeast(-15) + boostDb(level)).coerceIn(-15f, 15f)
     }
 }
+
+internal fun DspConfig.canRetune(latest: DspConfig, prepared: DspTuning, fresh: DspTuning): Boolean =
+    fresh.enabled && fresh.isParameterOnlyChange(prepared) &&
+        (!fresh.personal || latest.personal == personal) &&
+        (!fresh.speaker || latest.speaker.graphic == speaker.graphic)
 
 internal fun DspConfig.tuning(route: DspRoute, index: Int, maxIndex: Int): DspTuning {
     val speakers = route == DspRoute.SPEAKER && speakerEnabled

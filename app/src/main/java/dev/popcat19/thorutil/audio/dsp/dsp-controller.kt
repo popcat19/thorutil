@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil.audio.dsp
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -10,12 +11,13 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Build
 import android.os.Process
+import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Priv
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-// Purpose: Own the global effect only while the active media route needs processing.
+// Purpose: Retune the global effect on live edits and release it on bypass.
 internal class DspController(private val ctx: Context) {
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val thread = HandlerThread("thorutil-dsp").apply { start() }
@@ -30,6 +32,10 @@ internal class DspController(private val ctx: Context) {
     private var nextOwnershipCheck = 0L
     @Volatile private var closed = false
     private val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+    private val retune = Runnable { refresh() }
+    private val settings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key?.startsWith("dsp_") == true && !closed && !handler.hasCallbacks(retune)) handler.post(retune)
+    }
     private val modeChanged = AudioManager.OnModeChangedListener { refresh() }
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refresh()
@@ -48,6 +54,7 @@ internal class DspController(private val ctx: Context) {
             if (DspStore.requested(ctx) && Build.MODEL == "AYN Thor" && Build.VERSION.SDK_INT == 33) {
                 if (!watching) {
                     watching = true
+                    Prefs.prefs(ctx).registerOnSharedPreferenceChangeListener(settings)
                     audio.registerAudioDeviceCallback(devices, handler)
                     audio.addOnModeChangedListener({ handler.post(it) }, modeChanged)
                     handler.post(tick)
@@ -63,12 +70,7 @@ internal class DspController(private val ctx: Context) {
             val config = DspStore.read(ctx)
             if (!config.requested) { stop(); return }
             val route = currentRoute()
-            val withBass = route == DspRoute.SPEAKER && config.speakerEnabled && config.speaker.bass > 0
-            val next = config.tuning(
-                route,
-                if (withBass) audio.getStreamVolume(AudioManager.STREAM_MUSIC) else 0,
-                if (withBass) audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) else 0,
-            )
+            var next = tuning(config, route)
             if (!next.enabled) {
                 release()
                 mutableStatus.value = if (route == DspRoute.UNKNOWN) "Bypassed: unsupported or ambiguous route"
@@ -86,17 +88,25 @@ internal class DspController(private val ctx: Context) {
             val previous = applied
             if (previous != null) check(current.enabled) { "DSP enable state changed" }
             if (next != previous) {
-                if (previous != null && next.isParameterOnlyChange(previous)) {
-                    if (!stillCurrent(config, route)) return
-                    current.updateParameters(next)
-                } else {
-                    // Attachment and program loading can outlive an Undo, route change or shutdown.
+                val prepare = previous == null || !next.isParameterOnlyChange(previous)
+                if (prepare) {
                     current.prepare(next)
                     verifyOwnership(current.id)
-                    if (!stillCurrent(config, route)) return
+                }
+                // A newer slider sample can supersede a slow attachment without tearing down EQ.
+                val latest = DspStore.read(ctx)
+                val fresh = tuning(latest, route)
+                if (closed || route != currentRoute() || !config.canRetune(latest, next, fresh)) {
+                    release()
+                    mutableStatus.value = "Bypassed: settings or route changing"
+                    return
+                }
+                if (!prepare || fresh != next) current.updateParameters(fresh)
+                if (prepare) {
                     current.enable()
                     nextOwnershipCheck = android.os.SystemClock.elapsedRealtime() + 5000
                 }
+                next = fresh
                 applied = next
                 appliedRoute = route
             }
@@ -113,11 +123,13 @@ internal class DspController(private val ctx: Context) {
         }
     }
 
-    private fun stillCurrent(config: DspConfig, route: DspRoute): Boolean {
-        if (!closed && currentRoute() == route && DspStore.read(ctx) == config) return true
-        release()
-        mutableStatus.value = "Bypassed: settings or route changing"
-        return false
+    private fun tuning(config: DspConfig, route: DspRoute): DspTuning {
+        val withBass = route == DspRoute.SPEAKER && config.speakerEnabled && config.speaker.bass > 0
+        return config.tuning(
+            route,
+            if (withBass) audio.getStreamVolume(AudioManager.STREAM_MUSIC) else 0,
+            if (withBass) audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) else 0,
+        )
     }
 
     // Root checks can block for seconds. Keep device and call callbacks free to drop session 0.
@@ -182,6 +194,8 @@ internal class DspController(private val ctx: Context) {
 
     private fun stop() {
         if (watching) {
+            Prefs.prefs(ctx).unregisterOnSharedPreferenceChangeListener(settings)
+            handler.removeCallbacks(retune)
             audio.unregisterAudioDeviceCallback(devices)
             audio.removeOnModeChangedListener(modeChanged)
         }

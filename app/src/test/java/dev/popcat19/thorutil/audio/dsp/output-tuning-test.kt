@@ -49,6 +49,29 @@ class OutputTuningTest {
         assertEquals(0, boosted.tuning(DspRoute.HDMI, 1, 15).bassLimit)
     }
 
+    @Test fun newerSliderSamplesCanReuseTheEffectButNotAfterBypassOrAnEqChange() {
+        val active = DspConfig(speakerEnabled = true)
+        val prepared = active.tuning(DspRoute.SPEAKER, 3, 15)
+        fun compatible(latest: DspConfig) = active.canRetune(latest, prepared, latest.tuning(DspRoute.SPEAKER, 3, 15))
+        assertTrue(compatible(active.withLevel(DspRoute.SPEAKER, 151)))
+        assertTrue(compatible(active.copy(speaker = active.speaker.copy(bass = 0))))
+        assertFalse(compatible(active.copy(speaker = active.speaker.copy(graphic = "GraphicEQ: 100 -2; 200 0;"))))
+        assertFalse(compatible(active.copy(speaker = active.speaker.copy(wide = false))))
+        assertFalse(compatible(DspConfig()))
+    }
+
+    @Test fun undoLiveAdjustmentKeepsUnrelatedStagedEdits() {
+        val saved = DspConfig(speakerEnabled = true)
+        val live = saved.copy(speaker = saved.speaker.copy(makeup = 12))
+        val draft = live.copy(speakerEnabled = false, speaker = live.speaker.copy(bass = 1, wide = false))
+        val undone = draft.undoSlider(live, saved)
+        assertEquals(draft.copy(speaker = draft.speaker.copy(makeup = saved.speaker.makeup)), undone)
+        val imported = draft.copy(speaker = draft.speaker.copy(makeup = 2))
+        assertEquals(imported, imported.undoSlider(live, saved))
+        val boosted = saved.withLevel(DspRoute.USB, 142)
+        assertEquals(draft, draft.withLevel(DspRoute.USB, 142).undoSlider(boosted, saved))
+    }
+
     @Test fun boostIsMonotonicAndBoundedForEveryStepAndExtremeInputs() {
         assertEquals(0f, boostDb(Int.MIN_VALUE), 0f)
         assertEquals(6.0206f, boostDb(Int.MAX_VALUE), 0.0001f)

@@ -1,7 +1,7 @@
 # Project Minimalist Design
 
 - `PmdColor.kt` Purpose: Generate the live Base16 palette and Material theme colors.
-- `PmdComponents.kt` Purpose: Provide the PMD theme, control sizing, bento surfaces and shared non-field components.
+- `PmdComponents.kt` Purpose: Provide the PMD theme, control sizing, bento surfaces and configurable dialog shell.
 - `PmdDisplayScale.kt` Purpose: Apply PMD display scaling to native UI contexts.
 - `PmdFonts.kt` Purpose: Provide Fredoka and Fira Code in Compose and native Views.
 - `PmdPrompts.kt` Purpose: Render native View actions, controller prompts, and search shell state from PMD paint.

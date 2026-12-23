@@ -19,10 +19,10 @@ IME pin persistence, native mouse emulation and top display rotation control for
 - Mouse mode starts on the last touched or focused screen
 - Toast and haptic feedback per action type: bip = on/top/auto, brt = off/bottom/fixed
 - **Bottom volume link**: optional, syncs the bottom speaker volume (`secondary_screen_volume_level`) to media volume; replaces the thorvolume app
-- **DSP (experimental)**: Display → DSP requires root, the JamesDSP 4.01 backend and no competing controller. Pause playback and lower volume before Apply or Undo.
+- **DSP (experimental)**: Display → DSP requires root, the JamesDSP 4.01 backend and no competing controller. Lower volume before tuning. Continue once per app process to accept the first slider change or Apply. Sliders save live, even with a preset pending. Switches and preset imports wait for Apply. Discard drops staged edits; Undo restores the previous adjustment.
   - Output boost works with or without EQ. Speakers, wired, USB, Bluetooth and HDMI each have a 100–200% slider shared by all devices of that type. 100% adds no gain; 200% adds 6.02 dB before the limiter at every media volume. Android volume steps stay unchanged.
   - Personal EQ uses zero-preamp APO bell filters on all five output types, including HDMI, USB accessories and Bluetooth LE speakers. Set Personal makeup to 7 dB to offset EQ headroom. Speaker EQ uses its own makeup instead and only runs on built-in speakers without external outputs connected.
-  - Presets stages both EQ layers disabled. Speaker bundles support GraphicEQ, dynamic bass, quiet lift, fixed width-2 LiveProg stereo, JSON import/export and data-only JamesDSP Manager tar import. No arbitrary scripts.
+  - Imported EQ layers start disabled. Speaker bundles support GraphicEQ, dynamic bass, quiet lift, fixed width-2 LiveProg stereo, JSON import/export and data-only JamesDSP Manager tar import. No arbitrary scripts.
 - **Smoothed fan curve**: optional native daemon (`libthorfan.so`) driving the fan from board soak (`xo-therm`) with averaging, hysteresis, slew limits and a sustained junction guard; replaces Odin Smart and yields when you pick Quiet, Sport or Off
 - Privilege via Shizuku, or root as a fallback; the daemons start whenever Shizuku comes up
 

@@ -81,6 +81,26 @@ class OutputStoreTest {
         assertEquals(4, config.speaker.quietBassLift)
     }
 
+    @Test fun liveEditsKeepSavedSourcesAndSwitchesWhileUpdatingEverySlider() {
+        val original = DspConfig(personal = DspPreset.personalSeed, personalEnabled = true, speakerEnabled = true)
+        DspStore.save(ctx, original)
+        val pending = original.copy(
+            personal = null, personalEnabled = false, speakerEnabled = false,
+            speaker = original.speaker.copy(graphic = "GraphicEQ: 80 -4; 120 0;", wide = false),
+        )
+        val next = pending.withLevel(DspRoute.BLUETOOTH, 128).copy(
+            personalMakeup = 7,
+            speaker = pending.speaker.copy(makeup = 12, bass = 5, quietBassLift = 2),
+        )
+        DspStore.saveSliders(ctx, next)
+        assertEquals(original.withLevel(DspRoute.BLUETOOTH, 128).copy(
+            personalMakeup = 7,
+            speaker = original.speaker.copy(makeup = 12, bass = 5, quietBassLift = 2),
+        ), DspStore.read(ctx))
+        DspStore.save(ctx, next)
+        assertEquals(next, DspStore.read(ctx))
+    }
+
     @Test fun negativePersistedGainsClampToZero() {
         prefs.edit()
             .putInt("dsp_personal_makeup", -1)

@@ -3,28 +3,39 @@ package dev.popcat19.thorutil.audio.dsp
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.NumberSetting
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.PmdActionRow
+import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
+import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdCardHeader
 import dev.popcat19.thorutil.pmd.PmdDialog
 import dev.popcat19.thorutil.pmd.PmdDimen
+import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdTextField
+import dev.popcat19.thorutil.pmd.PromptGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-// Purpose: Stage DSP levels, EQ tuning and preset edits for explicit Apply or Undo.
+// Purpose: Tune sliders live after one session warning and stage EQ switches and presets.
+private var tuningAccepted = false
+private data class PendingEdit(val label: String, val value: String, val cancel: () -> Unit, val commit: () -> Unit)
+
 private enum class Editor { APO, GRAPHIC, BUNDLE }
 
 @Composable
@@ -42,9 +53,9 @@ internal fun DspCard() {
     var busy by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<Editor?>(null) }
     var text by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf<DspConfig?>(null) }
+    var pending by remember { mutableStateOf<PendingEdit?>(null) }
     var showPresets by remember { mutableStateOf(false) }
-    var isUndo by remember { mutableStateOf(false) }
+    var lastGesture by remember { mutableStateOf<Any?>(null) }
     val editable = supported && !busy
 
     fun stage(mode: Editor, source: String) {
@@ -57,6 +68,35 @@ internal fun DspCard() {
         }
     }
 
+    fun saveLive(next: DspConfig, nextDraft: DspConfig, gesture: Any) {
+        error = null
+        try {
+            val sync = applied.requested != next.requested
+            DspStore.saveSliders(ctx, next)
+            if (lastGesture !== gesture) previous = applied
+            lastGesture = gesture
+            applied = next
+            draft = nextDraft
+            if (sync) KeeperService.sync(ctx)
+        } catch (e: Exception) { error = e.message ?: "Tuning failed" }
+    }
+
+    fun tune(label: String, value: String, gesture: Any, update: (DspConfig) -> DspConfig) {
+        if (!editable || pending != null) return
+        val before = draft
+        val nextDraft = update(before)
+        val next = update(applied)
+        if (nextDraft == before && next == applied) return
+        if (tuningAccepted) saveLive(next, nextDraft, gesture)
+        else {
+            draft = nextDraft
+            pending = PendingEdit(label, value, { draft = before }) {
+                draft = before
+                saveLive(next, nextDraft, gesture)
+            }
+        }
+    }
+
     fun apply(config: DspConfig) {
         busy = true
         error = null
@@ -66,7 +106,7 @@ internal fun DspCard() {
                 previous = applied
                 applied = config
                 draft = config
-                confirm = null
+                lastGesture = null
                 notes = emptyList()
                 KeeperService.sync(ctx)
             } catch (e: Exception) { error = e.message ?: "Apply failed" }
@@ -134,15 +174,17 @@ internal fun DspCard() {
                 PmdButton("Retry DSP", onClick = { KeeperService.sync(ctx) }, enabled = editable)
             }
         }
-        OutputTuning(draft, editable) { draft = it }
+        OutputTuning(applied.copy(levels = draft.levels), editable) { route, level, gesture ->
+            tune(route.label, "$level%", gesture) { it.withLevel(route, level) }
+        }
         PmdCardHeader("Equalizers")
         SwitchRow("Personal EQ", draft.personalEnabled,
             if (draft.personal == null) "Load an APO in Presets" else "All supported media outputs",
             enabled = editable && draft.personal != null,
         ) { draft = draft.copy(personalEnabled = it) }
         if (draft.personal != null) {
-            TuningSlider("Personal makeup", draft.personalMakeup, PERSONAL_MAKEUP, editable) {
-                draft = draft.copy(personalMakeup = it)
+            TuningSlider("Personal makeup", draft.personalMakeup, PERSONAL_MAKEUP, editable) { value, gesture ->
+                tune("Personal makeup", "$value dB", gesture) { config -> config.copy(personalMakeup = value) }
             }
             Text("7 dB offsets the EQ headroom. Speaker makeup takes its place when Speaker EQ is active.", style = MaterialTheme.typography.bodySmall)
         }
@@ -150,14 +192,14 @@ internal fun DspCard() {
             draft = draft.copy(speakerEnabled = it)
         }
         val speaker = draft.speaker
-        TuningSlider("Speaker makeup", speaker.makeup, SPEAKER_MAKEUP, editable) {
-            draft = draft.copy(speaker = speaker.copy(makeup = it))
+        TuningSlider("Speaker makeup", speaker.makeup, SPEAKER_MAKEUP, editable) { value, gesture ->
+            tune("Speaker makeup", "$value dB", gesture) { config -> config.copy(speaker = config.speaker.copy(makeup = value)) }
         }
-        TuningSlider("Dynamic bass", speaker.bass, SPEAKER_BASS, editable) {
-            draft = draft.copy(speaker = speaker.copy(bass = it))
+        TuningSlider("Dynamic bass", speaker.bass, SPEAKER_BASS, editable) { value, gesture ->
+            tune("Dynamic bass", "$value dB", gesture) { config -> config.copy(speaker = config.speaker.copy(bass = value)) }
         }
-        TuningSlider("Quiet bass lift", speaker.quietBassLift, QUIET_BASS_LIFT, editable && speaker.bass > 0) {
-            draft = draft.copy(speaker = speaker.copy(quietBassLift = it))
+        TuningSlider("Quiet bass lift", speaker.quietBassLift, QUIET_BASS_LIFT, editable && (speaker.bass > 0 || applied.speaker.bass > 0)) { value, gesture ->
+            tune("Quiet bass lift", "$value dB", gesture) { config -> config.copy(speaker = config.speaker.copy(quietBassLift = value)) }
         }
         Text("Dynamic bass lowers overall gain. Quiet lift spends extra headroom and fades out by half volume.", style = MaterialTheme.typography.bodySmall)
         SwitchRow("StereoWide 2×", speaker.wide, "Reserves 3 dB for widening", enabled = editable) {
@@ -178,7 +220,7 @@ internal fun DspCard() {
                     enabled = editable && draft.personal?.trim() != DspPreset.personalSeed,
                     onClick = {
                         stage(Editor.APO, DspPreset.personalSeed)
-                        notes = listOf("Bundled APO staged disabled. Turn on Personal EQ and confirm Apply to use it.")
+                        notes = listOf("Bundled APO staged disabled. Turn on Personal EQ and tap Apply to use it.")
                     },
                 )
             }
@@ -196,12 +238,21 @@ internal fun DspCard() {
         }
         notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         PmdActionRow {
-            PmdButton("Apply", onClick = { isUndo = false; confirm = draft; error = null }, enabled = editable && draft != applied)
+            PmdButton("Apply", onClick = {
+                val target = draft
+                if (tuningAccepted) apply(target)
+                else pending = PendingEdit("EQ changes", "Apply", {}) { apply(target) }
+            }, enabled = editable && draft != applied)
             PmdButton("Discard", onClick = { draft = applied; notes = emptyList(); error = null }, enabled = editable && draft != applied)
-            PmdButton("Undo", onClick = { isUndo = true; confirm = previous; error = null }, enabled = editable && previous != null && draft == applied)
+            PmdButton("Undo", onClick = {
+                previous?.let { target ->
+                    if (lastGesture != null) saveLive(target, draft.undoSlider(applied, target), Any())
+                    else apply(target)
+                }
+            }, enabled = editable && previous != null && previous != applied && (draft == applied || lastGesture != null))
         }
-        if (draft != applied) Text("Unapplied changes", style = MaterialTheme.typography.bodySmall)
-        if (editor == null && confirm == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (draft != applied) Text("Switches and presets are staged. Sliders remain live.", style = MaterialTheme.typography.bodySmall)
+        if (editor == null && pending == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
     editor?.let { mode ->
         val dismiss = { editor = null; error = null }
@@ -227,32 +278,52 @@ internal fun DspCard() {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
     }
-    confirm?.let { config ->
-        val dismiss = { if (!busy) { confirm = null; error = null } }
-        PmdDialog(
-            title = if (isUndo) "Undo DSP changes?" else "Apply DSP changes?",
-            onDismissRequest = dismiss,
-            confirmButton = { PmdButton("Apply", onClick = { apply(config) }, enabled = !busy) },
-            dismissButton = { PmdButton("Cancel", onClick = dismiss, enabled = !busy) },
-        ) {
-            val boosted = DspRoute.outputs.filter { config.level(it) > 100 }
-            if (boosted.isNotEmpty()) {
-                Text(boosted.joinToString(" · ") { "${it.label} ${config.level(it)}%" }, style = MaterialTheme.typography.labelLarge)
+    pending?.let { edit ->
+        val cancel = {
+            if (pending === edit) {
+                pending = null
+                edit.cancel()
             }
-            Text("Pause playback and lower volume first. Boost affects all devices of each selected type. The limiter cannot prevent hearing damage or speaker distortion.", style = MaterialTheme.typography.bodySmall)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
+        PmdDialog(
+            title = "Live DSP tuning",
+            compact = true,
+            onDismissRequest = cancel,
+            dismissLabel = "Cancel",
+            quickActions = listOf(PmdQuickAction(PromptGlyph.START, "Continue", style = PmdButtonStyle.CTA) {
+                if (pending === edit) {
+                    pending = null
+                    tuningAccepted = true
+                    edit.commit()
+                }
+            }),
+        ) {
+            Column(
+                modifier = Modifier.focusable().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md),
+            ) {
+                PmdCardHeader(edit.label) { PmdBadge(edit.value) }
+                Text("Lower the volume first. Sound can jump, especially on headphones.", style = MaterialTheme.typography.bodyMedium)
+                Text("Sliders save live. This prompt returns after an app restart.", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
 
 @Composable
-private fun TuningSlider(label: String, value: Int, bounds: IntRange, enabled: Boolean, unit: String = "dB", change: (Int) -> Unit) {
+private fun TuningSlider(
+    label: String, value: Int, bounds: IntRange, enabled: Boolean, unit: String = "dB",
+    change: (Int, Any) -> Unit,
+) {
+    // A rail drag or controller editing session counts as one Undo step. Taps stand alone.
+    var gesture by remember { mutableStateOf<Any?>(null) }
     NumberSetting(label, value.toFloat(), bounds.first.toFloat()..bounds.last.toFloat(), 1f, 0, unit,
-        enabled = enabled, inlineRail = true) { change(it.roundToInt().coerceIn(bounds)) }
+        enabled = enabled, inlineRail = true, onEditingChange = { gesture = if (it) Any() else null },
+    ) { change(it.roundToInt().coerceIn(bounds), gesture ?: Any()) }
 }
 
 @Composable
-private fun OutputTuning(config: DspConfig, editable: Boolean, change: (DspConfig) -> Unit) {
+private fun OutputTuning(config: DspConfig, editable: Boolean, change: (DspRoute, Int, Any) -> Unit) {
     var selected by remember { mutableStateOf(DspRoute.SPEAKER) }
     PmdCardHeader("Output boost")
     PmdActionRow {
@@ -262,11 +333,11 @@ private fun OutputTuning(config: DspConfig, editable: Boolean, change: (DspConfi
     }
     val level = config.level(selected)
     key(selected) {
-        TuningSlider(selected.label, level, OUTPUT_LEVEL, editable, "%") { change(config.withLevel(selected, it)) }
+        TuningSlider(selected.label, level, OUTPUT_LEVEL, editable, "%") { value, gesture -> change(selected, value, gesture) }
     }
     val low = config.tuning(selected, 1, 10).postgain
     val high = config.tuning(selected, 10, 10).postgain
     val gain = if (low == high) low.asDb() else "${low.asDb()} to ${high.asDb()}"
     Text("Boost ${boostDb(level).asDb()} · Postgain $gain before limiter", style = MaterialTheme.typography.labelLarge)
-    Text("100% adds no gain. Boost applies at every media volume, even without EQ. Requires root and JamesDSP 4.01.", style = MaterialTheme.typography.bodySmall)
+    Text("Sliders save live. Boost applies to all devices of this type, even without EQ. Requires root and JamesDSP 4.01.", style = MaterialTheme.typography.bodySmall)
 }

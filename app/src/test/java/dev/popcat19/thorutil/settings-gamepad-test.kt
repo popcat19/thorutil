@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import androidx.compose.ui.node.RootForTest
@@ -14,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import dev.popcat19.thorutil.audio.AppVolumeStore
+import dev.popcat19.thorutil.audio.dsp.DspRoute
 import dev.popcat19.thorutil.audio.dsp.DspStore
 import dev.popcat19.thorutil.display_saturation.PanelShell
 import dev.popcat19.thorutil.display_saturation.SaturationControl
@@ -32,6 +34,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 
 // Purpose: Exercise the real settings focus tree and controller bindings through Android key dispatch.
@@ -45,13 +48,13 @@ class SettingsGamepadTest {
     private val view get() = activity.window.decorView
 
     // Robolectric can advance the clock without laying out newly expanded Compose bodies.
-    private fun settle() {
+    private fun settle(window: View = view) {
         val main = shadowOf(Looper.getMainLooper())
         main.idleFor(Duration.ofMillis(350))
-        view.measure(MeasureSpec.makeMeasureSpec(view.width, MeasureSpec.EXACTLY),
+        window.measure(MeasureSpec.makeMeasureSpec(view.width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(view.height, MeasureSpec.EXACTLY))
-        view.layout(0, 0, view.width, view.height)
-        view.draw(Canvas(frame))
+        window.layout(0, 0, view.width, view.height)
+        window.draw(Canvas(frame))
         main.idleFor(Duration.ofMillis(350))
     }
 
@@ -65,9 +68,13 @@ class SettingsGamepadTest {
         settle()
     }
 
-    private fun nodes(): List<SemanticsNode> {
-        val content = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
-        val root = (content.getChildAt(0) as RootForTest).semanticsOwner.rootSemanticsNode
+    private fun nodes(window: View = view): List<SemanticsNode> {
+        fun composeRoot(child: View): RootForTest? = when (child) {
+            is RootForTest -> child
+            is ViewGroup -> (0 until child.childCount).firstNotNullOfOrNull { composeRoot(child.getChildAt(it)) }
+            else -> null
+        }
+        val root = checkNotNull(composeRoot(window)).semanticsOwner.rootSemanticsNode
         fun flatten(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::flatten)
         return flatten(root)
     }
@@ -211,7 +218,24 @@ class SettingsGamepadTest {
         settle()
     }
 
-    private fun checkDspDraft() {
+    private fun answerDspWarning(code: Int) {
+        val dialog = checkNotNull(ShadowDialog.getLatestDialog())
+        assertTrue(dialog.isShowing)
+        val decor = checkNotNull(dialog.window).decorView
+        decor.dispatchWindowFocusChanged(true)
+        settle(decor)
+        val labels = nodes(decor).flatMap { it.labels() }
+        for (label in listOf("Live DSP tuning", "Wired", "101%", "Cancel", "Continue")) assertTrue(label, label in labels)
+        assertEquals(100, DspStore.read(ctx).level(DspRoute.WIRED))
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            decor.dispatchKeyEvent(KeyEvent(0, 0, action, code, 0))
+        }
+        settle()
+        assertFalse(dialog.isShowing)
+    }
+
+    private fun checkLiveDsp() {
+        val original = DspStore.read(ctx)
         repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         val model = Build.MODEL
         val sdk = Build.VERSION.SDK_INT
@@ -228,14 +252,23 @@ class SettingsGamepadTest {
             repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
             key(KeyEvent.KEYCODE_BUTTON_A)
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            answerDspWarning(KeyEvent.KEYCODE_BUTTON_B)
+            assertEquals(original, DspStore.read(ctx))
+            assertTrue(nodes().any { "Wired 100%" in it.labels() })
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            answerDspWarning(KeyEvent.KEYCODE_BUTTON_START)
+            assertEquals(101, DspStore.read(ctx).level(DspRoute.WIRED))
             assertTrue(nodes().any { "Wired 101%" in it.labels() })
-            assertTrue(nodes().any { "Unapplied changes" in it.labels() })
-            assertFalse(DspStore.requested(ctx))
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            assertFalse(ShadowDialog.getLatestDialog()?.isShowing == true)
+            assertEquals(102, DspStore.read(ctx).level(DspRoute.WIRED))
+            assertTrue(nodes().any { "Wired 102%" in it.labels() })
             key(KeyEvent.KEYCODE_BUTTON_B)
             key(KeyEvent.KEYCODE_BUTTON_B)
         } finally {
             ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
             ReflectionHelpers.setStaticField(Build::class.java, "MODEL", model)
+            DspStore.save(ctx, original)
         }
     }
 
@@ -301,7 +334,7 @@ class SettingsGamepadTest {
             frame = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             settle()
             checkMute()
-            checkDspDraft()
+            checkLiveDsp()
             checkSaturation(shell)
             checkControllerInputs()
             checkFeedback()

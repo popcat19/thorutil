@@ -78,7 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-// Purpose: Provides the PMD theme, control sizing, bento surfaces and shared non-field components.
+// Purpose: Provide the PMD theme, control sizing, bento surfaces and configurable dialog shell.
 
 // Canonical PMD numeric tokens: stroke, spacing, radius, font.
 object PmdDimen {
@@ -679,6 +679,7 @@ fun PmdDialog(
     quickActions: List<PmdQuickAction> = emptyList(),
     dismissLabel: String = NavScope.MODAL.back.label,
     onDismissAction: (() -> Unit)? = null,
+    compact: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPmdPalette.current
@@ -722,9 +723,9 @@ fun PmdDialog(
         ) {
             WatchPromptWindow(promptPress)
             Column(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = 580.dp)
+                modifier = (if (compact) {
+                    Modifier.padding(horizontal = PmdDimen.space0xl).widthIn(max = PmdSettingsMeasures.wide.dp).fillMaxWidth()
+                } else Modifier.fillMaxWidth(0.92f).widthIn(max = 580.dp))
                     .clip(shape)
                     .background(p.base01, shape)
                     .border(PmdDimen.stroke0xs, p.base06, shape)
