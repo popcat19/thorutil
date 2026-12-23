@@ -183,8 +183,17 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         }
         PmdDivider()
         NumberSetting("Deadzone", dz, 0f..0.4f, 0.01f, 2, inlineRail = true) { dz = it }
-        NumberSetting("Pointer speed", ptr, 200f..4000f, 50f, 0, "px/s", inlineRail = true) { ptr = it }
-        NumberSetting("Scroll speed", scr, 1f..60f, 1f, 0, "detents/s", inlineRail = true) { scr = it }
+        val gain = Prefs.POINTER_GAIN
+        NumberSetting("Pointer limit", ptr * gain, 200f * gain..4000f * gain, 50f * gain, 0, "px/s", inlineRail = true) {
+            ptr = it / gain
+        }
+        NumberSetting("Scroll limit", scr, 0f..Prefs.SCROLL_MAX, 1f, 0, "notches/s", inlineRail = true) {
+            scr = it.roundToInt().toFloat()
+        }
+        Text(
+            "Hold either stick at 90% tilt for 0.77 s to reach its limit. Set scroll to 0 to disable it.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         PmdDivider()
         TrackpadCard(epoch)
     }

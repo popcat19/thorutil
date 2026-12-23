@@ -3,6 +3,7 @@ package dev.popcat19.thorutil.onboarding
 
 import android.content.SharedPreferences
 import dev.popcat19.thorutil.Export
+import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.audio.dsp.DspStore
 import dev.popcat19.thorutil.audio.dsp.SpeakerBundle
 import java.lang.reflect.Proxy
@@ -80,6 +81,45 @@ class ProfileStoreTest {
         assertEquals(ProfileState.UNSELECTED, ProfileStore.state(relaunched.prefs))
         assertFalse(ProfileStore.legacyDefaults(relaunched.prefs))
         assertEquals(disk.values, relaunched.values)
+    }
+
+    @Test fun onlyFreshInstallsStartAtTheNewWheelLimit() {
+        fun launch(disk: TestPrefs, updated: Boolean) {
+            val existing = ProfileStore.initialized(disk.prefs)
+            ProfileStore.initialize(disk.prefs, 100, if (updated) 200 else 100)
+            Prefs.initializeScrollSpeed(disk.prefs, existing)
+        }
+        val fresh = TestPrefs()
+        launch(fresh, updated = false)
+        assertEquals(240f, fresh.values["scroll_speed"])
+        launch(fresh, updated = true)
+        assertEquals(240f, fresh.values["scroll_speed"])
+
+        val previous = TestPrefs()
+        ProfileStore.initialize(previous.prefs, 100, 100)
+        for (disk in listOf(previous, TestPrefs(), TestPrefs(mapOf("daemon_on_boot" to true)))) {
+            launch(disk, updated = true)
+            assertEquals(12f, disk.values["scroll_speed"])
+        }
+    }
+
+    @Test fun savedAndImportedScrollSpeedsRemainAbsoluteLimits() {
+        val disk = TestPrefs(mapOf("scroll_speed" to 37f, "pointer_speed" to 750f))
+        Prefs.initializeScrollSpeed(disk.prefs, existing = true)
+        assertEquals(37f, disk.values["scroll_speed"])
+        fun importLimit(value: Any) = Export.stage(sequenceOf("scroll_speed" to value), setOf(Export.Section.MOUSE))
+        for (value in listOf(0, 1, 12, 60, 240)) {
+            assertEquals(1, importLimit(value).apply(disk.prefs))
+            assertEquals(value.toFloat(), disk.values["scroll_speed"])
+            assertEquals(750f, disk.values["pointer_speed"])
+        }
+        for (bad in listOf(-1, 0.4f, 241, Float.NaN, "12")) {
+            assertTrue(runCatching { importLimit(bad) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        for (entry in listOf("pointer_speed" to 5000, "deadzone" to 1f, "pointer_speed" to "1000")) {
+            val invalid = runCatching { Export.stage(sequenceOf(entry), setOf(Export.Section.MOUSE)) }
+            assertTrue(invalid.exceptionOrNull() is IllegalArgumentException)
+        }
     }
 
     @Test fun configImportRequiresApplyAndCannotChangeOnboardingState() {
@@ -187,7 +227,7 @@ class ProfileStoreTest {
             val changes = mutableMapOf<String, Any>()
             return proxy<SharedPreferences.Editor> { self, name, args ->
                 when (name) {
-                    "putBoolean", "putString" -> self.also { changes[args[0] as String] = args[1]!! }
+                    "putBoolean", "putString", "putFloat" -> self.also { changes[args[0] as String] = args[1]!! }
                     "apply" -> values.putAll(changes)
                     "commit" -> true.also { values.putAll(changes) }
                     else -> error("Unexpected editor call: $name")

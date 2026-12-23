@@ -46,6 +46,14 @@ Release cert SHA-256: `31bbf3ecf29910736b3e7c65cc16cb8b47f24c6d92044a358dff439a5
 
 The daemon runs as the shell user and keeps its state in `/data/local/tmp/thorutil-mouse.state` (`<active> <pid>`). `kill -USR1 <pid>` toggles mouse mode. While `/data/local/tmp/thorutil-mouse.suspend` exists the pad is released and the hotkey is ignored; `kill -USR2 <pid>` makes the daemon re-read it. The app creates the file while the lockscreen is up ("Off on lockscreen", on by default).
 
+## Stick tuning
+
+In **Mouse Emu**, set **Pointer limit** and **Scroll limit**, then press **Start** to apply tuning. Restart an active Trackpad session to pick up changes. Both sticks use a TrackPoint response with a radial deadzone (2% by default). Small movements up to 25% tilt stay steady. Above that, each stick accelerates independently. At 50% tilt or more, speed starts at 80% of the rate for that tilt, then rises smoothly from 128 to 768 ms. Return to 25% tilt or less, reverse, or turn 90° to restart the ramp. The speed limit applies at 90% tilt and beyond, including diagonals.
+
+Fresh installs default to 3200 px/s and 240 wheel notches/s. Updates keep your scroll limit, including the previous 12 notches/s if you never saved one. Set **Scroll limit** to 240 to match the desktop profile, or 0 to disable stick scrolling. Android receives whole wheel notches, with fractions carried between updates. Two-finger scrolling is independent.
+
+The pointer control shows the full-tilt speed, 3.2 times the stored reference speed. Existing configs and the daemon's `-p` option still use the reference value (1000 by default). The `-s` option uses the wheel limit directly.
+
 ## Display saturation
 
 On AYN Thor Android 13, open **Display → Display saturation** with both screens on. Requires root Shizuku or su. The presets and 1% slider adjust both screens together. **Stock** sets 100%. Starting from stock, turning on **Apply automatically** applies 70% unless you already chose a level. Opening the card leaves both screens unchanged. This is a saturation adjustment, not a measured sRGB profile.

@@ -50,9 +50,10 @@ internal val controlsFeatures = listOf(
             PmdCardSummary(
                 title = "Mouse emulation",
                 badges = listOf(PmdSummaryBadge(if (boot) "BOOT" else "MANUAL")),
-                peek = "Deadzone %.2f · %.0f px/s%s".format(
+                peek = "Deadzone %.2f · %.0f px/s · %.0f notches/s%s".format(
                     Prefs.deadzone(context),
-                    Prefs.pointerSpeed(context),
+                    Prefs.pointerSpeed(context) * Prefs.POINTER_GAIN,
+                    Prefs.scrollSpeed(context),
                     if (rot) " · portrait D-pad" else "",
                 ),
             )

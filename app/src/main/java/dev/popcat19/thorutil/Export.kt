@@ -32,9 +32,9 @@ object Export {
         "pin_mode" to Section.PIN,
         "pin_managed" to Section.PIN,
         "ime_rebind_fix" to Section.PIN,
-        "deadzone" to Section.MOUSE,
-        "pointer_speed" to Section.MOUSE,
-        "scroll_speed" to Section.MOUSE,
+        Prefs.DEADZONE to Section.MOUSE,
+        Prefs.POINTER to Section.MOUSE,
+        Prefs.SCROLL to Section.MOUSE,
         "daemon_on_boot" to Section.MOUSE,
         "lock_suspend" to Section.MOUSE,
         ProfileOption.ROTATE_DPAD.key to Section.MOUSE,
@@ -115,7 +115,7 @@ object Export {
     )
 
     private val floats = setOf(
-        "deadzone", "pointer_speed", "scroll_speed",
+        Prefs.DEADZONE, Prefs.POINTER, Prefs.SCROLL,
         "fan_tau", "fan_hyst", "fan_slew_up", "fan_slew_down", "fan_guard_c",
         "fan_zero_off_c", "fan_zero_on_c",
     )
@@ -124,12 +124,11 @@ object Export {
     fun export(ctx: Context, s: Set<Section>): String {
         val p = Prefs.prefs(ctx)
         val j = JSONObject()
-        for ((k, v) in p.all) {
-            val sec = section(k)
-            if (sec != null && sec in s) j.put(k, v)
-        }
-        // Back up resolved defaults without transferring install origin or profile state.
+        // Resolve before serializing: malformed legacy floats can fail JSON encoding even if overwritten later.
         for ((key, value) in mapOf(
+            Prefs.DEADZONE to Prefs.deadzone(ctx),
+            Prefs.POINTER to Prefs.pointerSpeed(ctx),
+            Prefs.SCROLL to Prefs.scrollSpeed(ctx),
             "lock_suspend" to Prefs.lockSuspend(ctx),
             "rotation_lockscreen_landscape" to Prefs.rotationLockscreenLandscape(ctx),
             "app_volume_enabled" to Prefs.appVolumeEnabled(ctx),
@@ -164,6 +163,9 @@ object Export {
             Prefs.TRACKPAD_AIM_TAP_MODE to Prefs.trackpadAimTapMode(ctx).name,
         )) {
             if (sections[key] in s) j.put(key, value)
+        }
+        for ((key, value) in p.all) {
+            if (!j.has(key) && section(key) in s) j.put(key, value)
         }
         return JSONObject().put("app", "thorutil").put("format", FORMAT).put("prefs", j).toString(2)
     }
@@ -211,6 +213,11 @@ object Export {
                 Prefs.TRACKPAD_AIM_FULLSCREEN ->
                     require(v is Boolean) { "Invalid toggle: $k" }
                 Prefs.TRACKPAD_SOFTKEYS -> HidSoftkeys.parse(requireNotNull(v as? String) { "Invalid softkeys" })
+                Prefs.DEADZONE -> require(v is Number && v.toFloat() in 0f..0.9f) { "Invalid deadzone" }
+                Prefs.POINTER -> require(v is Number && v.toFloat() in 0f..4000f) { "Invalid pointer speed" }
+                Prefs.SCROLL -> require(v is Number && (v.toFloat() == 0f || v.toFloat() in 1f..Prefs.SCROLL_MAX)) {
+                    "Invalid scroll limit"
+                }
                 Prefs.TRACKPAD_ALT_OPACITY -> require(v is Int && v in 0..100) { "Invalid trackpad opacity" }
                 Prefs.TRACKPAD_SENSITIVITY -> require(v is Int && v in 25..300) { "Invalid trackpad sensitivity" }
                 Prefs.TRACKPAD_AIM_KEYS, Prefs.TRACKPAD_AIM_TRIGGERS ->

@@ -31,6 +31,11 @@
 #define AYN_VENDOR 0x2020
 #define AYN_PRODUCT 0x7431
 #define AXIS_MAX 32767.0
+#define POINTER_LIMIT_SCALE 3.2
+#define HOLD_RADIUS 0.25
+#define HOLD_DELAY_MS 128
+#define HOLD_FULL_MS 768
+#define SCROLL_MAX 240.0
 #define TICK_MS 8
 #define DOUBLE_MS 300
 #define POINTER_ICON_NULL 0
@@ -42,7 +47,7 @@
 
 static double deadzone = 0.02;
 static double pointer_speed = 1000.0;
-static double scroll_speed = 12.0;
+static double scroll_speed = SCROLL_MAX;
 static int rotate_dpad = 0;
 static int dpad_arrows = 0;
 static int pass_face_buttons = 0;
@@ -64,6 +69,11 @@ static volatile sig_atomic_t quit_flag;
 static volatile sig_atomic_t toggle_flag;
 static volatile sig_atomic_t suspend_flag;
 
+struct stick_state {
+    double x, y, radius, speed;
+    long held_ms;
+};
+
 struct bridge {
     int pad, mouse, pass, ayn_fd, ayn_uinput, keyboard, pointer_lock;
     int active;
@@ -74,6 +84,8 @@ struct bridge {
     long sel_at;
     int want_toggle;
     int suspended, resume_active;
+    struct stick_state left, right;
+    int carry_rotation, sticks_dropped;
     double acc_x, acc_y, acc_w, acc_h;
     int held[5];
     int dpad_out[4];
@@ -618,6 +630,13 @@ static int consumed_abs(int code) {
     return code == ABS_X || code == ABS_Y || code == ABS_Z || code == ABS_RZ;
 }
 
+static void reset_sticks(struct bridge *b) {
+    b->left = b->right = (struct stick_state){0};
+    b->acc_x = b->acc_y = b->acc_w = b->acc_h = 0;
+}
+
+static void report_sticks(struct bridge *b);
+
 static void set_active(struct bridge *b, int on) {
     if (on == b->active) return;
     if (on) {
@@ -633,7 +652,8 @@ static void set_active(struct bridge *b, int on) {
             b->pointer_lock = -1;
             return;
         }
-        b->acc_x = b->acc_y = b->acc_w = b->acc_h = 0;
+        reset_sticks(b);
+        report_sticks(b);
         b->last_mouse_ms = now_ms();
         b->cursor_hidden = 0;
         b->hidden_at_ms = 0;
@@ -678,16 +698,58 @@ static void set_active(struct bridge *b, int on) {
     fprintf(stderr, "mouse mode %s\n", on ? "on" : "off");
 }
 
-// Radial deadzone, rescaled to 0..1, squared for fine control near center.
-// rot is display rotation (0/90/180/270 deg). Thor normal landscape=90.
-static void stick(int rx, int ry, int rot, double *ox, double *oy) {
+// libinput 1.33.0 filter-trackpoint.c, normalized as in Kanata's stick profile.
+static double trackpoint_gain(double v) {
+    return 10.06254 - 9.76254 / (1.0 + pow(v / 0.9205459, 1.15363));
+}
+
+static double stick_speed(double radius) {
+    if (radius <= deadzone) return 0;
+    // The CLI accepts a 90% deadzone. Leave travel above it in that case.
+    double cap = deadzone >= 0.90 ? 1.0 : 0.90;
+    if (radius >= cap) return 1;
+    double v = pow((radius - deadzone) / (cap - deadzone), 1.7);
+    return v * trackpoint_gain(v) / trackpoint_gain(1.0);
+}
+
+static void report_stick(struct stick_state *s, int rx, int ry, double *carry_x, double *carry_y) {
     double x = rx / AXIS_MAX, y = ry / AXIS_MAX;
-    double m = sqrt(x * x + y * y);
-    if (m <= deadzone) { *ox = *oy = 0; return; }
-    double r = (m - deadzone) / (1.0 - deadzone);
-    if (r > 1.0) r = 1.0;
-    double k = r * r / m;
-    x *= k; y *= k;
+    if (x == s->x && y == s->y) return;
+    double radius = sqrt(x * x + y * y);
+    int reversed = s->x * x + s->y * y <= 0;
+    if (radius <= HOLD_RADIUS || reversed) s->held_ms = 0;
+    if (radius <= deadzone || reversed) *carry_x = *carry_y = 0;
+    s->x = x;
+    s->y = y;
+    s->radius = radius;
+    s->speed = stick_speed(radius);
+}
+
+// A single read can contain several reversals. Compare complete vectors at each SYN_REPORT.
+static void report_sticks(struct bridge *b) {
+    report_stick(&b->left, b->ax[ABS_X], b->ax[ABS_Y], &b->acc_x, &b->acc_y);
+    report_stick(&b->right, b->ax[ABS_Z], b->ax[ABS_RZ], &b->acc_h, &b->acc_w);
+}
+
+static double smoothstep(double t) {
+    return t * t * (3.0 - 2.0 * t);
+}
+
+static double hold_scale(double radius, long held_ms) {
+    if (radius <= HOLD_RADIUS || held_ms >= HOLD_FULL_MS) return 1;
+    double tilt = fmin(1.0, (radius - HOLD_RADIUS) * 4.0);
+    double time = fmax(0, held_ms - HOLD_DELAY_MS) / (HOLD_FULL_MS - HOLD_DELAY_MS);
+    return 1.0 - 0.2 * smoothstep(tilt) * (1.0 - smoothstep(time));
+}
+
+static void stick(struct stick_state *s, long dt_ms, int rot, double *ox, double *oy) {
+    if (s->radius > HOLD_RADIUS && s->held_ms < HOLD_FULL_MS) {
+        s->held_ms += dt_ms;
+        if (s->held_ms > HOLD_FULL_MS) s->held_ms = HOLD_FULL_MS;
+    }
+    if (!s->speed) { *ox = *oy = 0; return; }
+    double speed = s->speed * hold_scale(s->radius, s->held_ms);
+    double x = s->x / s->radius * speed, y = s->y / s->radius * speed;
     // Stick axes follow the device; pointer axes follow the display. Turn by the
     // difference from the normal grip (rot 1), 90 deg per step.
     int d = (5 - rot) % 4;
@@ -696,38 +758,60 @@ static void stick(int rx, int ry, int rot, double *ox, double *oy) {
 }
 
 static int sticks_active(const struct bridge *b) {
-    double lx = b->ax[ABS_X] / AXIS_MAX, ly = b->ax[ABS_Y] / AXIS_MAX;
-    double rx = b->ax[ABS_Z] / AXIS_MAX, ry = b->ax[ABS_RZ] / AXIS_MAX;
-    double dz2 = deadzone * deadzone;
-    return (lx * lx + ly * ly > dz2) || (rx * rx + ry * ry > dz2);
+    return (pointer_speed > 0 && b->left.speed > 0) || (scroll_speed > 0 && b->right.speed > 0);
 }
 
-static int take(double *acc) {
-    int v = (int)*acc;
-    *acc -= v;
+// A custom deadzone above 25% can mute output while Kanata's hold clock still runs.
+static int sticks_need_tick(const struct bridge *b) {
+    return sticks_active(b) ||
+           (pointer_speed > 0 && b->left.radius > HOLD_RADIUS && b->left.held_ms < HOLD_FULL_MS) ||
+           (scroll_speed > 0 && b->right.radius > HOLD_RADIUS && b->right.held_ms < HOLD_FULL_MS);
+}
+
+static int take(double *acc, double unit) {
+    int v = (int)(*acc / unit);
+    *acc -= v * unit;
     return v;
 }
 
 struct stick_motion { int dx, dy, wheel, horizontal; };
 
-static struct stick_motion stick_motion(struct bridge *b, double dt) {
+static struct stick_motion stick_motion(struct bridge *b, long dt_ms) {
     double px, py, sx, sy;
     int rot = b->rotation[b->bottom];
-    stick(b->ax[ABS_X], b->ax[ABS_Y], rot, &px, &py);
-    stick(b->ax[ABS_Z], b->ax[ABS_RZ], rot, &sx, &sy);
-    if (!px && !py && !sx && !sy) {
+    if (b->carry_rotation != rot) {
         b->acc_x = b->acc_y = b->acc_w = b->acc_h = 0;
-        return (struct stick_motion){0};
+        b->carry_rotation = rot;
     }
-    b->acc_x += px * pointer_speed * dt;
-    b->acc_y += py * pointer_speed * dt;
-    b->acc_w += -sy * scroll_speed * dt;
-    b->acc_h += sx * scroll_speed * dt;
-    return (struct stick_motion){take(&b->acc_x), take(&b->acc_y), take(&b->acc_w), take(&b->acc_h)};
+    stick(&b->left, dt_ms, rot, &px, &py);
+    stick(&b->right, dt_ms, rot, &sx, &sy);
+    double pointer_limit = pointer_speed * POINTER_LIMIT_SCALE;
+    b->acc_x += px * pointer_limit * dt_ms / 1000.0;
+    b->acc_y += py * pointer_limit * dt_ms / 1000.0;
+    // Accumulate milli-notches so 125 ticks of 8 ms at full tilt emit 240, not 239.
+    b->acc_w += -sy * scroll_speed * dt_ms;
+    b->acc_h += sx * scroll_speed * dt_ms;
+    return (struct stick_motion){
+        take(&b->acc_x, 1), take(&b->acc_y, 1), take(&b->acc_w, 1000), take(&b->acc_h, 1000)
+    };
 }
 
-static void tick(struct bridge *b, double dt) {
-    struct stick_motion m = stick_motion(b, dt);
+static long stick_dt_ms(long *last, long now) {
+    long elapsed = *last && now - *last <= 100 ? now - *last : TICK_MS;
+    *last = now;
+    return elapsed;
+}
+
+static struct stick_motion trackpad_motion(struct bridge *b, long *last, long now) {
+    long dt_ms = sticks_need_tick(b) ? stick_dt_ms(last, now) : 0;
+    struct stick_motion m = stick_motion(b, dt_ms);
+    // A muted hold can finish on this tick. Don't integrate the ensuing idle wait.
+    if (!sticks_need_tick(b)) *last = 0;
+    return m;
+}
+
+static void tick(struct bridge *b, long *last, long now) {
+    struct stick_motion m = trackpad_motion(b, last, now);
     if (sticks_active(b)) mouse_activity(b);
     if (!m.dx && !m.dy && !m.wheel && !m.horizontal) return;
     if (m.dx) emit(b->mouse, EV_REL, REL_X, m.dx);
@@ -760,6 +844,7 @@ static int trackpad_dpad(struct bridge *b, int type, int code, int value) {
 }
 
 static void trackpad_event(struct bridge *b, int sticks, int type, int code, int value) {
+    if (sticks && type == EV_SYN && code == SYN_REPORT) report_sticks(b);
     if (sticks && type == EV_ABS && consumed_abs(code)) b->ax[code] = value;
     else if (!trackpad_dpad(b, type, code, value)) emit(b->pass, type, code, value);
 }
@@ -778,13 +863,14 @@ static void sync_trackpad_pad(struct bridge *b, int sticks) {
         if (ioctl(b->pad, EVIOCGABS(code), &axis) < 0) continue;
         trackpad_event(b, sticks, EV_ABS, code, axis.value);
     }
+    if (sticks) report_sticks(b);
     emit(b->pass, EV_SYN, SYN_REPORT, 0);
 }
 
 static int trackpad_controller(int rotation, int sticks) {
     struct bridge b = {.pad = -1, .pass = -1, .rotation = {rotation, rotation}};
     int ready = 0, dropped = 0;
-    long last_tick = now_ms();
+    long last_tick = 0;
     while (1) {
         if (b.pad < 0) {
             b.pad = find_dev(PAD_NAME, 0);
@@ -808,7 +894,7 @@ static int trackpad_controller(int rotation, int sticks) {
             }
         }
         struct pollfd fds[] = {{.fd = STDIN_FILENO, .events = POLLIN}, {.fd = b.pad, .events = POLLIN}};
-        int timeout = b.pad < 0 ? 250 : sticks_active(&b) ? TICK_MS : -1;
+        int timeout = b.pad < 0 ? 250 : sticks_need_tick(&b) ? TICK_MS : -1;
         int result = poll(fds, 2, timeout);
         if (fds[0].revents || (result < 0 && errno != EINTR)) break;
         if (result < 0) continue;
@@ -821,6 +907,8 @@ static int trackpad_controller(int rotation, int sticks) {
                     struct input_event *ev = &events[i];
                     if (ev->type == EV_SYN && ev->code == SYN_DROPPED) {
                         dropped = 1;
+                        reset_sticks(&b);
+                        last_tick = 0;
                         memset(b.ax, 0, sizeof(b.ax));
                     } else if (dropped) {
                         if (ev->type == EV_SYN && ev->code == SYN_REPORT) {
@@ -839,12 +927,10 @@ static int trackpad_controller(int rotation, int sticks) {
             memset(b.arrow_sources, 0, sizeof(b.arrow_sources));
             memset(b.arrow_hat, 0, sizeof(b.arrow_hat));
             memset(b.ax, 0, sizeof(b.ax));
+            reset_sticks(&b);
         }
         if (!sticks) continue;
-        long now = now_ms();
-        long elapsed = now - last_tick;
-        last_tick = now;
-        struct stick_motion m = stick_motion(&b, (elapsed > 100 ? TICK_MS : elapsed) / 1000.0);
+        struct stick_motion m = trackpad_motion(&b, &last_tick, now_ms());
         if (m.dx || m.dy || m.wheel || m.horizontal) {
             char line[64];
             int count = snprintf(line, sizeof(line), "%d %d %d %d\n", m.dx, m.dy, m.horizontal, m.wheel);
@@ -857,7 +943,24 @@ static int trackpad_controller(int rotation, int sticks) {
 }
 
 static void handle(struct bridge *b, const struct input_event *ev) {
+    if (ev->type == EV_SYN && ev->code == SYN_DROPPED) {
+        b->sticks_dropped = 1;
+        reset_sticks(b);
+        b->ax[ABS_X] = b->ax[ABS_Y] = b->ax[ABS_Z] = b->ax[ABS_RZ] = 0;
+        return;
+    }
+    if (b->sticks_dropped && ev->type == EV_ABS && consumed_abs(ev->code)) return;
     if (ev->type == EV_ABS && ev->code < ABS_CNT) b->ax[ev->code] = ev->value;
+    if (ev->type == EV_SYN && ev->code == SYN_REPORT) {
+        if (b->sticks_dropped) {
+            for (int code = 0; code < ABS_CNT; code++) {
+                struct input_absinfo axis;
+                if (consumed_abs(code) && ioctl(b->pad, EVIOCGABS(code), &axis) >= 0) b->ax[code] = axis.value;
+            }
+            b->sticks_dropped = 0;
+        }
+        if (b->active) report_sticks(b);
+    }
     // Merge BTN_DPAD_* and HAT reports so duplicate physical-source events keep
     // one HID arrow held until both representations report release.
     if (dpad_arrows && b->active && ev->type == EV_ABS &&
@@ -1071,7 +1174,7 @@ static int read_focus_lock(void) {
 
 static void usage(const char *argv0) {
     fprintf(stderr,
-            "usage: %s [-a] [-b] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer px/s] [-s scroll detents/s] [-f state file]\n"
+            "usage: %s [-a] [-b] [-r] [-t] [-i idle_s] [-d deadzone 0-0.9] [-p pointer reference px/s] [-s scroll limit 0-240 notches/s] [-f state file]\n"
             "       %s -k | -P | -K | -H | -T | -G | -D | -J rotation [-d deadzone] [-p pointer] [-s scroll]\n"
             "  -a  start in mouse mode\n"
             "  -b  pass A/B/X/Y to apps in mouse mode\n"
@@ -1123,15 +1226,13 @@ int main(int argc, char **argv) {
         default: usage(argv[0]); return opt == 'h' ? 0 : 2;
         }
     }
-    if (deadzone < 0 || deadzone > 0.9 || idle_hide_ms < 0) { usage(argv[0]); return 2; }
-    if (stick_rotation >= 0) {
-        if (!isfinite(deadzone) || !isfinite(pointer_speed) || !isfinite(scroll_speed) ||
-            pointer_speed < 0 || pointer_speed > 4000 || scroll_speed < 0 || scroll_speed > 60) {
-            usage(argv[0]);
-            return 2;
-        }
-        return trackpad_controller(stick_rotation, 1);
+    if (!isfinite(deadzone) || deadzone < 0 || deadzone > 0.9 || idle_hide_ms < 0 ||
+        !isfinite(pointer_speed) || pointer_speed < 0 || pointer_speed > 4000 ||
+        !isfinite(scroll_speed) || scroll_speed < 0 || scroll_speed > SCROLL_MAX) {
+        usage(argv[0]);
+        return 2;
     }
+    if (stick_rotation >= 0) return trackpad_controller(stick_rotation, 1);
 
     umask(0);
     // Single instance: boot start and the app can both try to launch this.
@@ -1174,6 +1275,7 @@ int main(int argc, char **argv) {
             b.pad = find_dev(PAD_NAME, 0);
             if (b.pad < 0) { sleep(2); continue; }
             fprintf(stderr, "pad attached\n");
+            b.sticks_dropped = 0;
             memset(b.ax, 0, sizeof(b.ax));
             if (start_active && !b.suspended) set_active(&b, 1);
             else if (start_active) {
@@ -1186,7 +1288,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 2; i++)
             if (b.touch_fd[i] < 0) b.touch_fd[i] = find_dev(touch_names[i], 0);
 
-        int moving = b.active && sticks_active(&b);
+        int moving = b.active && sticks_need_tick(&b);
         int timeout = -1;
         if (moving) {
             timeout = TICK_MS;
@@ -1225,11 +1327,8 @@ int main(int argc, char **argv) {
         reap(&b);
         if (b.want_toggle) { b.want_toggle = 0; if (!b.suspended) set_active(&b, !b.active); }
 
-        if (b.active && sticks_active(&b)) {
-            long t = now_ms();
-            long dt_ms = (last_tick && t - last_tick <= 100) ? (t - last_tick) : TICK_MS;
-            tick(&b, dt_ms / 1000.0);
-            last_tick = t;
+        if (b.active && sticks_need_tick(&b)) {
+            tick(&b, &last_tick, now_ms());
         } else {
             last_tick = 0;
             if (b.active) {
