@@ -22,10 +22,14 @@ class FeatureTest {
     )
 
     @Test fun builtInsAndOptionalSourcesAreReachable() {
-        assertEquals(27, builtInSettings.size)
+        assertEquals(26, builtInSettings.size)
         val standard = SettingsRegistry(builtInSettings).visible(false)
-        assertEquals(25, standard.cards.size)
+        assertEquals(24, standard.cards.size)
         assertEquals("2.9", standard.section(SettingsPane.DISPLAY).prefix(SettingsCardId.SATURATION))
+        val tools = standard.section(SettingsPane.TOOLS)
+        val toolCards = listOf(SettingsCardId.AUTOLAUNCH, SettingsCardId.EXPORT, SettingsCardId.DIAG)
+        assertEquals(toolCards, tools.cards)
+        assertEquals(listOf("6.1", "6.2", "6.3"), toolCards.map(tools::prefix))
         for (card in settingsRegistry.cards) assertEquals(card, settingsRegistry[card].card)
         if (externalFeatures.any { it.id == "example.counter" }) {
             val visible = settingsRegistry.visible(false)

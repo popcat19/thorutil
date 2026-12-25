@@ -154,9 +154,11 @@ The check runs a short Wayland protocol test inside Foot and exits. The interact
 
 ## Thor memory session
 
+Before upgrading from a build with RAM Mode, close the watched app, turn RAM Mode off in the old build, and wait for the card to report that RAM is restored. If restoration is pending or incomplete, reboot with RAM Mode off and let the old build finish cleanup before updating. The new build no longer moves RAM blocks or restores the old layout.
+
 Run `su -c '/system/bin/sh -s -- watch' < ~/thorutil/tools/memory-session.sh` in a Termux tab on a rooted Thor. Use `status` instead of `watch` to inspect the scores.
 
-The foreground command checks the main processes of Termux, Droid Deck, Honkai Star Rail and Arknights Endfield every five seconds. It requests `oom_score_adj=-100` for active apps and skips cached apps. Ctrl+C restores the previous scores for matching processes that still have the session value. Android can revise priorities independently. LMKD can still kill an app. Global thresholds, boot services and RAM mode stay unchanged.
+The foreground command checks the main processes of Termux, Droid Deck, Honkai Star Rail and Arknights Endfield every five seconds. It requests `oom_score_adj=-100` for active apps and skips cached apps. Ctrl+C restores the previous scores for matching processes that still have the session value. Android can revise priorities independently. LMKD can still kill an app. Global thresholds, boot services and the kernel memory layout stay unchanged.
 
 ## Build
 

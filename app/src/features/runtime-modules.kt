@@ -7,7 +7,6 @@ import dev.popcat19.thorutil.amoled.ProfileStore
 import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.audio.dsp.DspStore
 import dev.popcat19.thorutil.display_saturation.SaturationControl
-import dev.popcat19.thorutil.ram_mode.RamMode
 
 // Purpose: Bind process, boot and service events to Android feature implementations.
 private fun runtime(
@@ -42,13 +41,6 @@ internal val runtimeModules = listOf(
         privileged = { SaturationControl.get(it).automatic },
     ) { ctx, event ->
         if (event == FeatureEvent.Boot || event == FeatureEvent.PrivilegeReady) SaturationControl.get(ctx).reapply()
-    },
-    runtime("ram", needed = { RamMode.needed(it) }) { ctx, event ->
-        when (event) {
-            is FeatureEvent.Start -> if (RamMode.needed(ctx)) RamMode.sync(ctx)
-            is FeatureEvent.Screen -> if (event.on) RamMode.wake(ctx)
-            else -> Unit
-        }
     },
     runtime("home", needed = { Prefs.launcherHome(it) }) { ctx, event ->
         if (event == FeatureEvent.AppStarted && Prefs.launcherHome(ctx)) assembly.home.sync(ctx)

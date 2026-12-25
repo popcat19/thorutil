@@ -27,7 +27,6 @@ import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
-import dev.popcat19.thorutil.ram_mode.RamMode
 
 // Long-lived helper. Pin: BetterDSA and the stock dual-screen assistant reset ime_fixed
 // around screen off/on and at boot, so re-apply it (and rebind stale WMS IME targets).
@@ -311,7 +310,6 @@ class KeeperService : Service() {
                     if (Prefs.lockSuspend(this)) "Mouse off on lockscreen" else null,
                     Prefs.rotation(this).takeIf { it != RotationMode.AUTO }?.let { "Top: ${it.label}" },
                     if (Prefs.perfAdaptive(this)) "Adaptive perf" else null,
-                    if (RamMode.needed(this)) "RAM mode" else null,
                 ).joinToString(" · ").ifEmpty { "ThorUtil Keeper" }
             )
             .setContentIntent(open)

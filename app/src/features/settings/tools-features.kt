@@ -5,7 +5,6 @@ import dev.popcat19.thorutil.*
 import dev.popcat19.thorutil.diag.DiagCard
 import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.pmd.*
-import dev.popcat19.thorutil.ram_mode.RamMode
 
 // Purpose: Bind tools card summaries, shortcuts and expanded PMD content.
 internal val toolsFeatures = listOf(
@@ -77,20 +76,5 @@ internal val toolsFeatures = listOf(
             )
         },
         content = { DiagCard(prefsEpoch = prefsEpoch, uiActive = uiActive, onBumpPrefs = onBumpPrefs) },
-    ),
-    SettingsFeature(
-        card = SettingsCardId.RAM_MODE,
-        summary = {
-            PmdCardSummary(
-                title = "RAM mode",
-                peek = when {
-                    RamMode.enabled(context) -> RamMode.selectedApp(context)?.let { "Enabled for ${RamMode.appLabel(context, it) ?: it}" }
-                        ?: "Choose an installed app"
-                    RamMode.needed(context) -> "RAM restoration pending"
-                    else -> "Optional GPU-usable RAM for a selected app"
-                },
-            )
-        },
-        content = { dev.popcat19.thorutil.ram_mode.RamModeCard(onBumpPrefs) },
     ),
 )

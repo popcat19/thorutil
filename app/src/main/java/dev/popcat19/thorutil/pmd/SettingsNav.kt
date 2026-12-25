@@ -60,7 +60,6 @@ data class SettingsCardId(
         val AUTOLAUNCH = SettingsCardId("AUTOLAUNCH", SettingsPane.TOOLS, 0, "Boot & BG")
         val EXPORT = SettingsCardId("EXPORT", SettingsPane.TOOLS, 1, "Config")
         val DIAG = SettingsCardId("DIAG", SettingsPane.TOOLS, 2, "Diagnostics")
-        val RAM_MODE = SettingsCardId("RAM_MODE", SettingsPane.TOOLS, 3, "RAM Mode")
     }
 }
 
