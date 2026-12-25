@@ -152,6 +152,19 @@ bash ~/thorutil/tools/wayland-session.sh
 
 The check runs a short Wayland protocol test inside Foot and exits. The interactive command opens Termux:X11 with Weston, Foot and Fish. Keep the Termux tab running. Exit the original Foot shell to end the session. Display `:19` uses a fresh Xauthority file and no TCP listener. No boot service is installed.
 
+## Thor firmware upgrade
+
+Run the host-side guide from the repo with Python 3.10+ and `adb` from Android platform-tools. Connect the Thor, unlock it, and authorize USB debugging. For `.377` → `.492`:
+
+```bash
+python3 tools/firmware-upgrade.py --from 1.0.0.377 --to 1.0.0.492 --check
+python3 tools/firmware-upgrade.py --from 1.0.0.377 --to 1.0.0.492 --mode magisk
+```
+
+Use `--mode stock` for a stock Thor with a locked bootloader, and `--serial SERIAL` when ADB lists multiple devices. Change `--from` and `--to` for another version pair. Preflight checks the connected Thor, source version and running A/B slot. It cannot establish OTA eligibility. Proceed only if the built-in updater offers the exact target and can defer restart. No direct `.377` → `.492` OTA or Magisk root retention on the Thor has been verified here.
+
+Each `yes` confirms a step already completed in the updater or Magisk. The helper never installs, flashes, switches slots or reboots. If interrupted after starting the OTA or touching Magisk, check the device's current state before taking another step; restarting the guide does not resume the procedure. After the manual restart, the helper checks the target version and opposite slot. If ADB is not ready, it offers up to two verification retries on the same serial without replaying the OTA steps. Confirm Magisk status in its app. See the [Magisk OTA guide](https://topjohnwu.github.io/Magisk/ota.html) for the upstream workflow.
+
 ## Thor memory session
 
 Before upgrading from a build with RAM Mode, close the watched app, turn RAM Mode off in the old build, and wait for the card to report that RAM is restored. If restoration is pending or incomplete, reboot with RAM Mode off and let the old build finish cleanup before updating. The new build no longer moves RAM blocks or restores the old layout.
