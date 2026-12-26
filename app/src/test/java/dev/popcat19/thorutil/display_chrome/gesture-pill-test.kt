@@ -27,10 +27,12 @@ class GesturePillTest {
 
     @Test fun hidesOnlyAVisibleBarAndWaitsForTheWindow() {
         val shell = Shell(shown, shown, gone)
-        assertEquals(Bar.HIDDEN, shell.pill().hide())
+        var reports = 0
+        assertEquals(Bar.HIDDEN, shell.pill().hide { reports++ })
         assertEquals(1, shell.nudges)
         val hidden = Shell(gone)
-        assertEquals(Bar.HIDDEN, hidden.pill().hide())
+        assertEquals(Bar.HIDDEN, hidden.pill().hide { reports++ })
+        assertEquals(1, reports)
         assertEquals(0, hidden.nudges)
     }
 

@@ -11,8 +11,10 @@ import dev.popcat19.thorutil.features.FeatureEvent
 
 // Purpose: Keep the lower gesture bar hidden when firmware shows it again after boot, wake or unlock.
 internal object GesturePillKeeper {
-    private const val SETTLE_MS = 1_500L
+    // SystemUI can show the bar late, so look again after the immediate check.
+    private val PASSES_MS = longArrayOf(100L, 600L, 1_500L)
     private const val MAX_FAILURES = 3
+    private const val TAG = "ThorPill"
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     @Volatile private var failures = 0
 
@@ -23,27 +25,33 @@ internal object GesturePillKeeper {
     fun onEvent(ctx: Context, event: FeatureEvent) {
         if (!requested(ctx)) return
         when (event) {
-            is FeatureEvent.Start, FeatureEvent.PrivilegeReady, FeatureEvent.Retry -> schedule(ctx, fresh = true)
-            is FeatureEvent.Screen -> if (event.on) schedule(ctx, fresh = true) else handler.removeCallbacksAndMessages(null)
-            is FeatureEvent.Tick -> if (event.interactive()) schedule(ctx, fresh = false)
+            is FeatureEvent.Start -> burst(ctx, "start")
+            FeatureEvent.PrivilegeReady -> burst(ctx, "privilege")
+            FeatureEvent.Retry -> burst(ctx, "retry")
+            is FeatureEvent.Screen -> if (event.on) burst(ctx, "screen") else handler.removeCallbacksAndMessages(null)
+            is FeatureEvent.Tick -> if (event.interactive()) check(ctx.applicationContext, "tick", last = true)
             else -> Unit
         }
     }
 
-    private fun schedule(ctx: Context, fresh: Boolean) {
-        if (fresh) failures = 0
-        // An unknown firmware may ignore the nudge. Stop writing until the next wake.
-        if (failures >= MAX_FAILURES) return
+    private fun burst(ctx: Context, why: String) {
+        failures = 0
         val app = ctx.applicationContext
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({
-            Bg.post {
-                if (!requested(app)) return@post
-                if (GesturePill().hide() == GesturePill.Bar.SHOWN) {
-                    failures++
-                    Log.w("ThorPill", "lower bar still shown ($failures/$MAX_FAILURES)")
-                } else failures = 0
-            }
-        }, SETTLE_MS)
+        PASSES_MS.forEachIndexed { index, delay ->
+            handler.postDelayed({ check(app, "$why+${delay}ms", index == PASSES_MS.lastIndex) }, delay)
+        }
+    }
+
+    private fun check(app: Context, why: String, last: Boolean) {
+        // An unknown firmware may ignore the nudge. Stop writing until the next wake.
+        if (failures >= MAX_FAILURES) return
+        Bg.post {
+            if (!requested(app)) return@post
+            var acted = false
+            val bar = GesturePill().hide { acted = true }
+            if (acted) Log.i(TAG, "lower bar shown at $why -> $bar")
+            if (bar != GesturePill.Bar.SHOWN) failures = 0 else if (last) failures++
+        }
     }
 }

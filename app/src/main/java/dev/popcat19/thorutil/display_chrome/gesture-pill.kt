@@ -23,9 +23,10 @@ internal class GesturePill(
     }
 
     // Returns the state after at most one nudge. A hidden or unreadable bar is never written to.
-    fun hide(): Bar? {
+    fun hide(onNudge: () -> Unit = {}): Bar? {
         val before = bar()
         if (before != Bar.SHOWN) return before
+        onNudge()
         if (shell(NUDGE).code != 0) return bar()
         repeat(4) {
             pause(300L)
