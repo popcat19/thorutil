@@ -2,65 +2,48 @@ package dev.popcat19.thorutil.display_chrome
 
 import dev.popcat19.thorutil.Priv
 
+// Purpose: Read the lower gesture bar window and ask SystemUI to hide it again.
 internal class GesturePill(
-    private val shell: (String) -> Priv.Result = Priv::shRoot,
+    private val shell: (String) -> Priv.Result = Priv::sh,
     private val pause: (Long) -> Unit = Thread::sleep,
 ) {
-    enum class State { ABSENT, DISABLED, ENABLED }
+    enum class Bar { HIDDEN, SHOWN, UNSUPPORTED }
 
-    fun state(): State? = currentUser()?.let(::stateFor)
-
-    fun setHidden(hidden: Boolean): Boolean {
-        val user = currentUser() ?: return false
-        val before = stateFor(user) ?: return false
-        val after = if (hidden) State.ENABLED else State.DISABLED
-        if (!hidden && before == State.ABSENT) return true
-        if (before != after) {
-            if (before == State.ABSENT) {
-                val result = shell("cmd overlay fabricate --user $user --target $TARGET --name $NAME $RADIUS 0x05 0x01")
-                if (result.code != 0) return false
-            }
-            val action = if (hidden) "enable" else "disable"
-            if (shell("cmd overlay $action --user $user $ID").code != 0) return false
-        }
-        if (awaitOverlay(user, after)) return true
-        if (hidden && before != State.ENABLED) shell("cmd overlay disable --user $user $ID")
-        return false
-    }
-
-    private fun awaitOverlay(user: Int, target: State): Boolean {
-        repeat(4) { attempt ->
-            if (attempt > 0) pause(150L)
-            if (stateFor(user) != target) return@repeat
-            val radius = shell("cmd overlay lookup --user $user $TARGET $RADIUS")
-            val dip = radius.out.trim().takeIf { it.endsWith("dip") }?.removeSuffix("dip")?.toDoubleOrNull()
-            if (radius.code == 0 && dip != null && dip.isFinite()) {
-                if (target == State.ENABLED && dip == 0.0 || target == State.DISABLED && dip > 0.0) return true
-            }
-        }
-        return false
-    }
-
-    private fun currentUser(): Int? = shell("am get-current-user").let {
-        if (it.code == 0) it.out.trim().toIntOrNull()?.takeIf { user -> user >= 0 } else null
-    }
-
-    private fun stateFor(user: Int): State? = shell("cmd overlay list --user $user $TARGET").let {
-        if (it.code != 0) return null
-        val lines = it.out.lineSequence().map(String::trim).toSet()
-        when {
-            "[x] $ID" in lines -> State.ENABLED
-            "[ ] $ID" in lines -> State.DISABLED
-            lines.any { it.endsWith(" $ID") } -> null
-            TARGET in lines -> State.ABSENT
+    fun bar(): Bar? {
+        val result = shell(PROBE)
+        if (result.code != 0) return null
+        val fields = result.out.trim().split(Regex("\\s+"))
+        return when {
+            fields.first() != "mode=2" -> if (fields.first().matches(Regex("mode=[01]"))) Bar.UNSUPPORTED else null
+            fields.size != 2 -> null
+            fields[1] == "mViewVisibility=0x0" -> Bar.SHOWN
+            fields[1] == "mViewVisibility=0x4" || fields[1] == "mViewVisibility=0x8" -> Bar.HIDDEN
             else -> null
         }
     }
 
-    private companion object {
-        const val TARGET = "com.android.systemui"
-        const val NAME = "ThorUtilPillProbe"
-        const val ID = "com.android.shell:$NAME"
-        const val RADIUS = "$TARGET:dimen/navigation_handle_radius"
+    // Returns the state after at most one nudge. A hidden or unreadable bar is never written to.
+    fun hide(): Bar? {
+        val before = bar()
+        if (before != Bar.SHOWN) return before
+        if (shell(NUDGE).code != 0) return bar()
+        repeat(4) {
+            pause(300L)
+            val now = bar()
+            if (now != Bar.SHOWN) return now
+        }
+        return Bar.SHOWN
+    }
+
+    companion object {
+        const val PROBE = "echo \"mode=\$(settings get secure navigation_mode)\"; dumpsys window windows | " +
+            "sed -n '/Window #.*NavigationBar4}:/,/mViewVisibility=/p' | grep -o 'mViewVisibility=0x[0-9a-f]*'"
+
+        // Firmware .377 SystemUI hides the lower bar in gesture mode whenever this key changes, whatever its value.
+        // The key also blocks lower edge-back at 1, so put the original back and never introduce a 1.
+        const val NUDGE = "k=second_disable_back_gesture; v=\$(settings get global \$k); case \"\$v\" in " +
+            "null) settings put global \$k 0; sleep 0.2; settings delete global \$k;; " +
+            "0|1) settings delete global \$k; sleep 0.2; settings put global \$k \$v;; " +
+            "*) false;; esac"
     }
 }

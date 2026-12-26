@@ -1,17 +1,10 @@
 package dev.popcat19.thorutil.display_chrome
 
-import android.content.Intent
-import android.database.ContentObserver
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,64 +12,45 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import dev.popcat19.thorutil.KeeperService
+import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.SwitchRow
-import dev.popcat19.thorutil.pmd.PmdActionRow
-import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// Purpose: Choose whether ThorUtil keeps the lower gesture bar hidden and show its live state.
 @Composable
-internal fun GesturePillCard(uiActive: Boolean) {
-    val supported = Build.MODEL == "AYN Thor" && Build.VERSION.SDK_INT == 33
+internal fun GesturePillCard(prefsEpoch: Int, uiActive: Boolean, onChanged: () -> Unit) {
+    val supported = GesturePillKeeper.supported
     val ctx = LocalContext.current
-    val pill = remember { GesturePill() }
     val scope = rememberCoroutineScope()
-    var state by remember { mutableStateOf<GesturePill.State?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var checkedSupport by remember { mutableStateOf(false) }
-    var aynHidden by remember { mutableStateOf(false) }
-    var settingsFailed by remember { mutableStateOf(false) }
+    val hidden = remember(prefsEpoch) { Prefs.gesturePillHidden(ctx) }
+    var bar by remember { mutableStateOf<GesturePill.Bar?>(null) }
+    var busy by remember { mutableStateOf(true) }
 
-    LaunchedEffect(uiActive) {
+    LaunchedEffect(uiActive, supported) {
         if (supported && uiActive) {
-            if (!busy) {
-                state = withContext(Dispatchers.IO) { pill.state() }
-                checkedSupport = true
-            }
+            bar = withContext(Dispatchers.IO) { GesturePill().bar() }
+            busy = false
         }
-    }
-
-    DisposableEffect(supported, uiActive) {
-        if (!supported || !uiActive) return@DisposableEffect onDispose { }
-        val resolver = ctx.contentResolver
-        val key = "hide_nav_bar"
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                aynHidden = Settings.Global.getInt(resolver, key, 0) == 1
-            }
-        }
-        resolver.registerContentObserver(Settings.Global.getUriFor(key), false, observer)
-        observer.onChange(false)
-        onDispose { resolver.unregisterContentObserver(observer) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         SwitchRow(
-            title = "Hide gesture pill",
-            checked = state == GesturePill.State.ENABLED,
-            subtitle = "Changes only the pill drawing. Android can keep using the old pill until the navbar is recreated.",
-            enabled = supported && state != null && !busy,
-        ) { hidden ->
+            title = "Keep gesture pill hidden",
+            checked = hidden,
+            subtitle = "Lower screen only. Hides it again after boot, wake or unlock. Edge gestures stay on.",
+            enabled = supported && !busy,
+        ) { on ->
             busy = true
-            failed = false
+            Prefs.setGesturePillHidden(ctx, on)
+            onChanged()
+            KeeperService.sync(ctx)
             scope.launch {
                 try {
-                    val (applied, actual) = withContext(Dispatchers.IO) { pill.setHidden(hidden) to pill.state() }
-                    failed = !applied || actual == null
-                    state = actual
+                    bar = withContext(Dispatchers.IO) { GesturePill().run { if (on) hide() else bar() } }
                 } finally {
                     busy = false
                 }
@@ -84,26 +58,13 @@ internal fun GesturePillCard(uiActive: Boolean) {
         }
         val status = when {
             !supported -> "Available on AYN Thor firmware with Android 13."
-            busy -> "Checking gesture pill overlay…"
-            failed -> "Could not verify the gesture pill resource."
-            !checkedSupport -> "Checking overlay state…"
-            state == null -> "Requires root and SystemUI overlay support."
-            else -> null
+            busy -> "Checking the lower screen…"
+            bar == null -> "Could not read the lower bar. Needs Shizuku or root."
+            bar == GesturePill.Bar.UNSUPPORTED -> "Turn on gesture navigation to use this."
+            bar == GesturePill.Bar.SHOWN -> if (hidden) "Still shown. This firmware may not support hiding it." else "Shown now."
+            hidden -> "Hidden now."
+            else -> "Hidden now. It returns the next time Android shows it."
         }
-        status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        if (aynHidden) {
-            Text(
-                "AYN also hides the bottom home bar. To show it, turn it on under Gesture navigation bottom home bar settings.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            PmdActionRow {
-                PmdButton("Open AYN Settings", enabled = !busy, onClick = {
-                    settingsFailed = runCatching {
-                        ctx.startActivity(Intent().setClassName("com.odin.settings", "com.ro.settings.activity.MainSettingsActivity"))
-                    }.isFailure
-                })
-            }
-            if (settingsFailed) Text("Could not open AYN Settings.", style = MaterialTheme.typography.bodySmall)
-        }
+        Text(status, style = MaterialTheme.typography.bodySmall)
     }
 }

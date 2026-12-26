@@ -6,6 +6,7 @@ import dev.popcat19.thorutil.amoled.ProfileController
 import dev.popcat19.thorutil.amoled.ProfileStore
 import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.audio.dsp.DspStore
+import dev.popcat19.thorutil.display_chrome.GesturePillKeeper
 import dev.popcat19.thorutil.display_saturation.SaturationControl
 
 // Purpose: Bind process, boot and service events to Android feature implementations.
@@ -42,6 +43,12 @@ internal val runtimeModules = listOf(
     ) { ctx, event ->
         if (event == FeatureEvent.Boot || event == FeatureEvent.PrivilegeReady) SaturationControl.get(ctx).reapply()
     },
+    runtime(
+        "gesture_pill",
+        needed = GesturePillKeeper::requested,
+        privileged = GesturePillKeeper::requested,
+        receive = GesturePillKeeper::onEvent,
+    ),
     runtime("home", needed = { Prefs.launcherHome(it) }) { ctx, event ->
         if (event == FeatureEvent.AppStarted && Prefs.launcherHome(ctx)) assembly.home.sync(ctx)
     },

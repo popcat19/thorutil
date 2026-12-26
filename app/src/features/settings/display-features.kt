@@ -180,10 +180,11 @@ internal val displayFeatures = listOf(
         summary = {
             PmdCardSummary(
                 title = "Gesture pill",
-                peek = "Hide the pill without changing navigation gestures.",
+                badges = listOf(PmdSummaryBadge(if (Prefs.gesturePillHidden(context)) "HIDDEN" else "STOCK")),
+                peek = "Keep the lower screen's gesture pill hidden",
             )
         },
-        content = { dev.popcat19.thorutil.display_chrome.GesturePillCard(uiActive) },
+        content = { dev.popcat19.thorutil.display_chrome.GesturePillCard(prefsEpoch, uiActive, onBumpPrefs) },
     ),
     SettingsFeature(
         card = SettingsCardId.DSP,

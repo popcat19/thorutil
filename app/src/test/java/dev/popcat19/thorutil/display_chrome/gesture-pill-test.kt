@@ -1,117 +1,81 @@
 package dev.popcat19.thorutil.display_chrome
 
 import dev.popcat19.thorutil.Priv
+import dev.popcat19.thorutil.display_chrome.GesturePill.Bar
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GesturePillTest {
-    @Test
-    fun createsOverlayOnFirstEnableAndReusesItAfterDisable() {
-        val shell = OverlayShell()
-        val pill = GesturePill(shell::run)
-        assertEquals(GesturePill.State.ABSENT, pill.state())
-        assertTrue(pill.setHidden(false))
-        assertTrue(pill.setHidden(true))
-        assertEquals(GesturePill.State.ENABLED, pill.state())
-        assertTrue(pill.setHidden(false))
-        assertEquals(GesturePill.State.DISABLED, pill.state())
-        assertTrue(pill.setHidden(true))
-        assertEquals(listOf("fabricate", "enable", "disable", "enable"), shell.writes)
+    private class Shell(vararg val reads: String, val code: Int = 0, val nudgeCode: Int = 0) {
+        var probes = 0
+        var nudges = 0
+        fun run(command: String) = when (command) {
+            GesturePill.PROBE -> Priv.Result(code, reads[minOf(probes++, reads.lastIndex)])
+            GesturePill.NUDGE -> { nudges++; Priv.Result(nudgeCode, "") }
+            else -> error("Unexpected command: $command")
+        }
+        fun pill() = GesturePill(::run) { }
     }
 
-    @Test
-    fun existingProbeIsRecognizedAndCanBeDisabled() {
-        val shell = OverlayShell(marker = "[x]")
-        val pill = GesturePill(shell::run)
-        assertEquals(GesturePill.State.ENABLED, pill.state())
-        assertTrue(pill.setHidden(true))
-        assertTrue(pill.setHidden(false))
-        assertEquals(listOf("disable"), shell.writes)
+    private val shown = "mode=2\nmViewVisibility=0x0"
+    private val gone = "mode=2\nmViewVisibility=0x8"
+
+    @Test fun hidesOnlyAVisibleBarAndWaitsForTheWindow() {
+        val shell = Shell(shown, shown, gone)
+        assertEquals(Bar.HIDDEN, shell.pill().hide())
+        assertEquals(1, shell.nudges)
+        val hidden = Shell(gone)
+        assertEquals(Bar.HIDDEN, hidden.pill().hide())
+        assertEquals(0, hidden.nudges)
     }
 
-    @Test
-    fun failedResourceVerificationRollsBackTheEnable() {
-        val shell = OverlayShell(marker = "[ ]", radii = listOf("2.0dip"))
-        val delays = mutableListOf<Long>()
-        val pill = GesturePill(shell::run) { delays += it }
-        assertFalse(pill.setHidden(true))
-        assertEquals(listOf(150L, 150L, 150L), delays)
-        assertEquals(listOf("enable", "disable"), shell.writes)
-        assertEquals(GesturePill.State.DISABLED, pill.state())
+    @Test fun ignoredOrRejectedNudgeReportsTheBarAsShown() {
+        val ignored = Shell(shown)
+        assertEquals(Bar.SHOWN, ignored.pill().hide())
+        assertEquals(1, ignored.nudges)
+        assertEquals(Bar.SHOWN, Shell(shown, nudgeCode = 1).pill().hide())
     }
 
-    @Test
-    fun unavailableUserOrOverlayDoesNotWrite() {
-        val shells = listOf(OverlayShell(user = "10; invalid"), OverlayShell(marker = "---"), OverlayShell(user = "-2"))
-        for (shell in shells) {
-            val pill = GesturePill(shell::run)
-            assertNull(pill.state())
-            assertFalse(pill.setHidden(true))
-            assertTrue(shell.writes.isEmpty())
+    @Test fun otherNavigationModesAndUnreadableStatesAreNeverWritten() {
+        for (mode in 0..1) {
+            val shell = Shell("mode=$mode\nmViewVisibility=0x0")
+            assertEquals(Bar.UNSUPPORTED, shell.pill().hide())
+            assertEquals(0, shell.nudges)
+        }
+        val unreadable = listOf(Shell("mode=2"), Shell("mode=null\nmViewVisibility=0x0"), Shell(""),
+            Shell("$shown\nmViewVisibility=0x8"), Shell(shown, code = -1))
+        for (shell in unreadable) {
+            assertNull(shell.pill().hide())
+            assertEquals(0, shell.nudges)
         }
     }
 
-    @Test
-    fun waitsForTheOverlayResourceWithoutReapplyingIt() {
-        val shell = OverlayShell(radii = listOf("2.0dip", "0.0dip"))
-        val delays = mutableListOf<Long>()
-        val pill = GesturePill(shell::run) { delays += it }
-        assertTrue(pill.setHidden(true))
-        assertEquals(listOf(150L), delays)
-        assertEquals(listOf("fabricate", "enable"), shell.writes)
+    @Test fun nudgeAlwaysPutsTheOriginalSettingBack() {
+        assertEquals("null" to listOf("put 0", "delete"), nudge("null"))
+        assertEquals("0" to listOf("delete", "put 0"), nudge("0"))
+        assertEquals("1" to listOf("delete", "put 1"), nudge("1"))
+        assertEquals("odd" to emptyList<String>(), nudge("odd"))
     }
 
-    @Test
-    fun restoreVerifiesTheResourceReturnsAfterDisable() {
-        val shell = OverlayShell(marker = "[x]", radii = listOf("0.0dip", "2.0dip"))
-        val delays = mutableListOf<Long>()
-        val pill = GesturePill(shell::run) { delays += it }
-        assertTrue(pill.setHidden(false))
-        assertEquals(listOf(150L), delays)
-        assertEquals(listOf("disable"), shell.writes)
-    }
-
-    @Test
-    fun disabledOverlayWithZeroRadiusDoesNotReportRestore() {
-        val shell = OverlayShell(marker = "[x]", radii = listOf("0.0dip"))
-        val pill = GesturePill(shell::run) { }
-        assertFalse(pill.setHidden(false))
-        assertEquals(GesturePill.State.DISABLED, pill.state())
-        assertEquals(listOf("disable"), shell.writes)
-    }
-
-    private class OverlayShell(
-        private var marker: String? = null,
-        private val radii: List<String> = emptyList(),
-        private val user: String = "10",
-    ) {
-        val writes = mutableListOf<String>()
-        private var radiusReads = 0
-
-        fun run(command: String): Priv.Result {
-            val output = when (command) {
-                "am get-current-user" -> user
-                "cmd overlay list --user 10 com.android.systemui" ->
-                    "com.android.systemui\n[x] com.android.systemui.overlay.common\n" +
-                        (marker?.let { "$it com.android.shell:ThorUtilPillProbe\n" } ?: "")
-                "cmd overlay fabricate --user 10 --target com.android.systemui --name ThorUtilPillProbe " +
-                    "com.android.systemui:dimen/navigation_handle_radius 0x05 0x01" -> write("fabricate", "[ ]")
-                "cmd overlay enable --user 10 com.android.shell:ThorUtilPillProbe" -> write("enable", "[x]")
-                "cmd overlay disable --user 10 com.android.shell:ThorUtilPillProbe" -> write("disable", "[ ]")
-                "cmd overlay lookup --user 10 com.android.systemui com.android.systemui:dimen/navigation_handle_radius" ->
-                    radii.getOrElse(radiusReads++) { radii.lastOrNull() ?: if (marker == "[x]") "0.0dip" else "2.0dip" }
-                else -> error("Unexpected command: $command")
-            }
-            return Priv.Result(0, output)
-        }
-
-        private fun write(action: String, nextMarker: String): String {
-            writes += action
-            marker = nextMarker
-            return ""
+    private fun nudge(initial: String): Pair<String, List<String>> {
+        val dir = Files.createTempDirectory("pill").toFile()
+        try {
+            val value = File(dir, "value").apply { writeText(initial) }
+            val log = File(dir, "log").apply { writeText("") }
+            val settings = "settings() { case \"\$1\" in get) cat '$value';; " +
+                "put) printf %s \"\$4\" > '$value'; echo \"put \$4\" >> '$log';; " +
+                "delete) printf null > '$value'; echo delete >> '$log';; esac; }\nsleep() { :; }\n"
+            val process = ProcessBuilder("sh", "-c", settings + GesturePill.NUDGE).start()
+            assertTrue(process.waitFor(10, TimeUnit.SECONDS))
+            assertEquals(if (initial == "odd") 1 else 0, process.exitValue())
+            return value.readText() to log.readLines()
+        } finally {
+            dir.deleteRecursively()
         }
     }
 }

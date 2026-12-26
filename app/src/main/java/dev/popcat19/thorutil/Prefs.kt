@@ -37,6 +37,7 @@ object Prefs {
     private const val APP_VOLUME_LEVELS = "app_volume_levels"
     private const val APP_VOLUME_BACK_VOL = "app_volume_back_vol"
     private const val MULTI_SOUND = "multi_sound"
+    private const val GESTURE_PILL_HIDDEN = "gesture_pill_hidden"
     private const val FAN_MANAGED = "fan_managed"
     private const val FAN_CURVE = "fan_curve"
     private const val FAN_TAU = "fan_tau"
@@ -196,6 +197,9 @@ object Prefs {
 
     fun appVolumeBackVol(ctx: Context) = sp(ctx).getBoolean(APP_VOLUME_BACK_VOL, true)
     fun setAppVolumeBackVol(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(APP_VOLUME_BACK_VOL, on).apply()
+
+    fun gesturePillHidden(ctx: Context) = sp(ctx).getBoolean(GESTURE_PILL_HIDDEN, false)
+    fun setGesturePillHidden(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(GESTURE_PILL_HIDDEN, on).apply()
 
     fun multiSound(ctx: Context) = sp(ctx).getBoolean(MULTI_SOUND, false)
     fun setMultiSound(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean(MULTI_SOUND, on).apply()
