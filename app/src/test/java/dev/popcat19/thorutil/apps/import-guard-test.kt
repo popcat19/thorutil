@@ -46,4 +46,14 @@ class ImportGuardTest {
         }.toList()
         assertEquals(emptyList<String>(), leaks)
     }
+
+    @Test fun homeAndRecentsUseThePmdTypeScale() {
+        val raw = Regex("""setTextSize\([^)]*\d+(\.\d+)?f\)""")
+        val leaks = listOf("launcher", "recents").flatMap { dir ->
+            File(root, dir).walk().filter { it.extension == "kt" }.flatMap { file ->
+                file.readLines().filter(raw::containsMatchIn).map { "${file.name}: ${it.trim()}" }
+            }
+        }
+        assertEquals(emptyList<String>(), leaks)
+    }
 }

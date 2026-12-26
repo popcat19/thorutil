@@ -72,6 +72,10 @@ import dev.popcat19.thorutil.pmd.PmdPalette
 import dev.popcat19.thorutil.pmd.PmdPromptFooterBar
 import dev.popcat19.thorutil.pmd.PmdPromptItem
 import dev.popcat19.thorutil.pmd.PmdPrompts
+import dev.popcat19.thorutil.pmd.PmdBadgeTone
+import dev.popcat19.thorutil.pmd.pmdBadge
+import dev.popcat19.thorutil.pmd.pmdText
+import dev.popcat19.thorutil.pmd.PmdText
 import dev.popcat19.thorutil.pmd.PmdPrompts.noFocus
 import dev.popcat19.thorutil.pmd.NavAction
 import dev.popcat19.thorutil.pmd.NavIntent
@@ -216,6 +220,9 @@ open class LauncherActivity : Activity() {
         private const val ITEM_RADIUS_DP = 12
         private const val STROKE_DP = 2
 
+        // The clock is the only text outside the PMD scale.
+        private const val CLOCK_SP = 38f
+
         // Consumes pad Back when a menu dialog is open, IME is open, search has text on ALL_APPS, or navigation is stratified inside a card.
         fun consumeBack(display: Int): Boolean {
             val a = live[display] ?: return false
@@ -319,20 +326,18 @@ open class LauncherActivity : Activity() {
     }
 
     private fun sectionLabel(title: String): TextView = TextView(uiCtx).apply {
-        text = title.uppercase()
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        setTextColor(pmd.base04Argb)
-        typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
-        letterSpacing = 0.06f
+        text = title
+        pmdText(PmdText.HEADING)
+        setTextColor(pmd.base06Argb)
         noFocus()
-        setPadding(dp(2), 0, 0, dp(6))
+        setPadding(dp(2), 0, 0, dp(PmdAtomTokens.spacingPair))
     }
 
     private fun bentoCard(bottomMarginDp: Int = 0, passive: Boolean = false): LinearLayout = LinearLayout(uiCtx).apply {
         orientation = LinearLayout.VERTICAL
         background = if (passive) passiveCardBg() else cardBg()
         noFocus()
-        setPadding(dp(16), dp(14), dp(16), dp(14))
+        setPadding(dp(16), dp(16), dp(16), dp(16))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -538,7 +543,7 @@ open class LauncherActivity : Activity() {
         clockTime = TextClock(uiCtx).apply {
             format12Hour = "h:mm"
             format24Hour = "H:mm"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, CLOCK_SP)
             typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 700)
             setTextColor(pmd.base06Argb)
             noFocus()
@@ -546,8 +551,7 @@ open class LauncherActivity : Activity() {
         clockDate = TextClock(uiCtx).apply {
             format12Hour = "EEEE, MMM d"
             format24Hour = "EEEE, MMM d"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
+            pmdText(PmdText.BODY)
             setTextColor(pmd.base04Argb)
             noFocus()
         }
@@ -568,8 +572,7 @@ open class LauncherActivity : Activity() {
         mediaTitle = TextView(uiCtx).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
+            pmdText(PmdText.BODY)
             setTextColor(pmd.base06Argb)
             noFocus()
             setPadding(dp(6), dp(4), dp(6), dp(4))
@@ -675,7 +678,7 @@ open class LauncherActivity : Activity() {
 
         // Column 2: Inline fuzzel-style search + All Apps grid.
         rightCard = bentoCard().apply {
-            setPadding(dp(16), dp(14), dp(16), 0)
+            setPadding(dp(16), dp(16), dp(16), 0)
             setOnClickListener { toggleCardEntry(BentoCard.ALL_APPS) }
             layoutParams = LinearLayout.LayoutParams(rightColW, ViewGroup.LayoutParams.MATCH_PARENT)
         }
@@ -693,7 +696,7 @@ open class LauncherActivity : Activity() {
         }
         searchPrompt = TextView(uiCtx).apply {
             text = ">"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, PmdAtomTokens.fieldFontSize.toFloat())
             setTextColor(pmd.base06Argb)
             typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
             noFocus()
@@ -1629,7 +1632,7 @@ open class LauncherActivity : Activity() {
             shown = filtered
             renderedQuery = q
             renderedCols = appsCols
-            appsHeader.text = if (q.isBlank()) "ALL APPS (${shown.size})" else "MATCHES (${shown.size})"
+            appsHeader.text = if (q.isBlank()) "All apps (${shown.size})" else "Matches (${shown.size})"
             renderAllAppsGrid(q)
             changed = true
         }
@@ -1648,8 +1651,7 @@ open class LauncherActivity : Activity() {
                     query.isNotBlank() -> "No apps matching \"$query\""
                     else -> "No apps"
                 }
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
+                pmdText(PmdText.BODY)
                 setTextColor(pmd.base04Argb)
                 gravity = Gravity.CENTER
                 noFocus()
@@ -1700,8 +1702,7 @@ open class LauncherActivity : Activity() {
                         gravity = Gravity.CENTER
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                        typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
+                        pmdText(PmdText.BODY)
                         setTextColor(pmd.base05Argb)
                         text = if (match != null && match.indices.isNotEmpty()) {
                             highlightLabel(a.label, match.indices, pmd.base07Argb)
@@ -1783,8 +1784,7 @@ open class LauncherActivity : Activity() {
                         text = a.label
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
+                        pmdText(PmdText.BODY)
                         gravity = Gravity.CENTER
                         setTextColor(pmd.base05Argb)
                         noFocus()
@@ -1825,8 +1825,7 @@ open class LauncherActivity : Activity() {
             taskRows = emptyList()
             tasksList.addView(TextView(uiCtx).apply {
                 text = "No running apps"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
+                pmdText(PmdText.BODY)
                 setTextColor(pmd.base04Argb)
                 noFocus()
                 setPadding(dp(4), dp(6), dp(4), dp(6))
@@ -1857,8 +1856,7 @@ open class LauncherActivity : Activity() {
                     text = task.label
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
+                    pmdText(PmdText.BODY)
                     setTextColor(pmd.base05Argb)
                     noFocus()
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -1866,15 +1864,8 @@ open class LauncherActivity : Activity() {
                 addView(TextView(context).apply {
                     val screenTag = if (task.display == AynActions.BOTTOM) "BOT" else "TOP"
                     text = if (task.pinned) "PIP $screenTag" else screenTag
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                    typeface = PmdFonts.firaCodeTypeface(this@LauncherActivity, 600)
-                    setTextColor(if (task.visible || task.pinned) pmd.base00Argb else pmd.base05Argb)
+                    pmdBadge(pmd, if (task.visible || task.pinned) PmdBadgeTone.ACTIVE else PmdBadgeTone.REST)
                     noFocus()
-                    setPadding(dp(7), dp(2), dp(7), dp(2))
-                    background = GradientDrawable().apply {
-                        setColor(if (task.visible || task.pinned) pmd.base06Argb else pmd.base01Argb)
-                        cornerRadius = dp(40).toFloat()
-                    }
                 })
                 setOnClickListener {
                     selectCardForPointerAction(BentoCard.RUNNING, idx)
@@ -2136,7 +2127,7 @@ open class LauncherActivity : Activity() {
                 cornerRadius = dp(16).toFloat()
                 setStroke(dp(2), palette.base06Argb)
             }
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             layoutParams = FrameLayout.LayoutParams(
                 cardWidth,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -2146,8 +2137,7 @@ open class LauncherActivity : Activity() {
 
         card.addView(TextView(uiCtx).apply {
             text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 600)
+            pmdText(PmdText.TITLE)
             setTextColor(palette.base06Argb)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END

@@ -59,6 +59,8 @@ import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
+import dev.popcat19.thorutil.pmd.pmdText
+import dev.popcat19.thorutil.pmd.PmdText
 import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdColor
@@ -1389,8 +1391,7 @@ internal object RecentsOverlay : RecentsPort {
             }
             val titleTv = TextView(wctx).apply {
                 text = "Recents"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                typeface = PmdFonts.fredokaTypeface(wctx, 600)
+                pmdText(PmdText.TITLE)
                 setTextColor(pmd.base06Argb)
                 noFocus()
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1742,8 +1743,7 @@ internal object RecentsOverlay : RecentsPort {
                             RecentsTab.ALL -> "No open apps"
                         }
                     }
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    typeface = PmdFonts.fredokaTypeface(wctx, 500)
+                    pmdText(PmdText.BODY)
                     setTextColor(pmd.base04Argb)
                     gravity = Gravity.CENTER
                     noFocus()
@@ -1753,9 +1753,8 @@ internal object RecentsOverlay : RecentsPort {
                 emptyBox.addView(
                     TextView(wctx).apply {
                         text = "Press Y or type to search installed apps"
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                        typeface = PmdFonts.fredokaTypeface(wctx, 500)
-                        setTextColor(pmd.base03Argb)
+                        pmdText(PmdText.BODY)
+                        setTextColor(pmd.base04Argb)
                         gravity = Gravity.CENTER
                         noFocus()
                         layoutParams = LinearLayout.LayoutParams(

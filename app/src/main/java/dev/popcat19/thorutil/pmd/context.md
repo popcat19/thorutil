@@ -17,6 +17,7 @@
 - `pmd-action.kt` Purpose: Render ordinary, selected, and danger actions with the pinned PMD states.
 - `pmd-atom-contract.kt` Purpose: Resolve native atom geometry and paint against the active PMD palette.
 - `pmd-field.kt` Purpose: Paint the PMD field shell and placeholder and manage native editing.
+- `pmd-text.kt` Purpose: Share one PMD type scale and badge between Compose settings and native Home and Recents views.
 - `pmd-field-host.kt` Purpose: Let the app observe text fields and fix keyboard placement without PMD knowing how.
 - `slider-navigation.kt` Purpose: Keep one controller focus stop per paired slider and route its nested actions.
 - `stratified.kt` Purpose: Interpret the pinned Stratified policy for Compose, Home and native lists.

@@ -2,6 +2,7 @@ package dev.popcat19.thorutil.pmd
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 
 // Purpose: Resolves native atom geometry and paint against the active PMD palette.
@@ -28,6 +29,8 @@ internal enum class PmdRole {
         BASE0E -> p.base0E
         BASE0F -> p.base0F
     }
+
+    fun argb(p: PmdPalette): Int = color(p).toArgb()
 }
 
 internal data class PmdControlPaint(val fill: PmdRole, val text: PmdRole?, val outline: PmdRole?, val weight: Int = 0)

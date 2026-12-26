@@ -11,7 +11,6 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -24,6 +23,10 @@ import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.audio.AppVolumeCodec
 import dev.popcat19.thorutil.audio.AppVolumeEntry
 import dev.popcat19.thorutil.ayn.AynActions
+import dev.popcat19.thorutil.pmd.pmdText
+import dev.popcat19.thorutil.pmd.pmdBadge
+import dev.popcat19.thorutil.pmd.PmdText
+import dev.popcat19.thorutil.pmd.PmdBadgeTone
 import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdControlCorners
@@ -265,14 +268,13 @@ internal object RecentsViews {
     fun buildTabView(ctx: Context, tab: RecentsTab, onClick: () -> Unit): RecentsTabViews {
         val labelTv = TextView(ctx).apply {
             text = tab.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            pmdText(PmdText.BODY)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             noFocus()
         }
         val countTv = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = PmdFonts.firaCodeTypeface(ctx, 600)
+            pmdText(PmdText.BODY, tabular = true)
             maxLines = 1
             noFocus()
             layoutParams = LinearLayout.LayoutParams(
@@ -347,7 +349,6 @@ internal object RecentsViews {
     ): LinearLayout {
         val (style, enabled, selected) = toneSpec(action.tone)
         val fgColors = PmdPrompts.buttonTextColor(pmd, style, enabled, selected)
-        val isPrimary = action.id == RecentsActionId.PRIMARY
 
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -362,8 +363,7 @@ internal object RecentsViews {
             addView(
                 TextView(ctx).apply {
                     text = if (useCompactLabel) action.compactLabel else action.label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPrimary) 12.5f else 11.5f)
-                    typeface = PmdFonts.fredokaTypeface(ctx, weightForTone(action.tone))
+                    pmdText(PmdText.BODY, weightForTone(action.tone))
                     setTextColor(fgColors)
                     isDuplicateParentStateEnabled = action.enabled
                     maxLines = 1
@@ -429,8 +429,7 @@ internal object RecentsViews {
             addView(
                 TextView(ctx).apply {
                     text = action.compactLabel
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    typeface = PmdFonts.fredokaTypeface(ctx, weightForTone(action.tone))
+                    pmdText(PmdText.BODY, weightForTone(action.tone))
                     setTextColor(fgColors)
                     isDuplicateParentStateEnabled = action.enabled
                     maxLines = 1
@@ -477,8 +476,7 @@ internal object RecentsViews {
             emptyCol.addView(
                 TextView(ctx).apply {
                     text = "No selection"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    typeface = PmdFonts.fredokaTypeface(ctx, 600)
+                    pmdText(PmdText.HEADING)
                     setTextColor(pmd.base04Argb)
                     noFocus()
                 },
@@ -486,9 +484,8 @@ internal object RecentsViews {
             emptyCol.addView(
                 TextView(ctx).apply {
                     text = "Press Y or type to search installed apps"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    typeface = PmdFonts.fredokaTypeface(ctx, 500)
-                    setTextColor(pmd.base03Argb)
+                    pmdText(PmdText.BODY)
+                    setTextColor(pmd.base04Argb)
                     noFocus()
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -522,8 +519,7 @@ internal object RecentsViews {
         col.addView(
             TextView(ctx).apply {
                 text = item.label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                typeface = PmdFonts.fredokaTypeface(ctx, 600)
+                pmdText(PmdText.LARGE)
                 setTextColor(pmd.base06Argb)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -559,8 +555,7 @@ internal object RecentsViews {
         col.addView(
             TextView(ctx).apply {
                 text = meta.first
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                typeface = PmdFonts.fredokaTypeface(ctx, 500)
+                pmdText(PmdText.BODY)
                 setTextColor(meta.second)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -623,8 +618,7 @@ internal object RecentsViews {
         }
         val titleTv = TextView(ctx).apply {
             text = highlightLabel(item.label, item.matchIndices, pmd.base07Argb)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = PmdFonts.fredokaTypeface(ctx, 500)
+            pmdText(PmdText.LARGE)
             setTextColor(pmd.base05Argb)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -658,8 +652,7 @@ internal object RecentsViews {
         }
         val subTv = TextView(ctx).apply {
             text = subText
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = PmdFonts.fredokaTypeface(ctx, 500)
+            pmdText(PmdText.BODY)
             setTextColor(subColor)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -670,10 +663,7 @@ internal object RecentsViews {
         row.addView(textCol)
 
         val volBadge = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-            typeface = PmdFonts.firaCodeTypeface(ctx, 600)
             noFocus()
-            setPadding(dp(ctx, 6), dp(ctx, 2), dp(ctx, 6), dp(ctx, 2))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -707,29 +697,16 @@ internal object RecentsViews {
                 }
                 val screenTag = if (task.display == AynActions.BOTTOM) "BOT" else "TOP"
                 val tag = if (task.pinned) "PIP $screenTag" else screenTag
-                val pillBg = when {
-                    isOnLockedScreen -> pmd.base00Argb
-                    task.pinned || task.visible -> pmd.base06Argb
-                    else -> pmd.base01Argb
-                }
-                val pillFg = when {
-                    isOnLockedScreen -> pmd.base07Argb
-                    task.pinned || task.visible -> pmd.base00Argb
-                    else -> pmd.base04Argb
+                val tone = when {
+                    isOnLockedScreen -> PmdBadgeTone.CRITICAL
+                    task.pinned || task.visible -> PmdBadgeTone.ACTIVE
+                    else -> PmdBadgeTone.REST
                 }
                 row.addView(
                     TextView(ctx).apply {
                         text = tag
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                        typeface = PmdFonts.firaCodeTypeface(ctx, 600)
-                        setTextColor(pillFg)
+                        pmdBadge(pmd, tone)
                         noFocus()
-                        setPadding(dp(ctx, 7), dp(ctx, 2), dp(ctx, 7), dp(ctx, 2))
-                        background = GradientDrawable().apply {
-                            setColor(pillBg)
-                            cornerRadius = dp(ctx, 40).toFloat()
-                            if (isOnLockedScreen) setStroke(dp(ctx, 2), pmd.base07Argb)
-                        }
                     },
                 )
             }
@@ -750,15 +727,8 @@ internal object RecentsViews {
                 row.addView(
                     TextView(ctx).apply {
                         text = "APP"
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                        typeface = PmdFonts.firaCodeTypeface(ctx, 600)
-                        setTextColor(pmd.base04Argb)
+                        pmdBadge(pmd, PmdBadgeTone.REST)
                         noFocus()
-                        setPadding(dp(ctx, 7), dp(ctx, 2), dp(ctx, 7), dp(ctx, 2))
-                        background = GradientDrawable().apply {
-                            setColor(pmd.base01Argb)
-                            cornerRadius = dp(ctx, 40).toFloat()
-                        }
                     },
                 )
             }
@@ -782,18 +752,8 @@ internal object RecentsViews {
         val muted = entry?.muted == true
         badge.visibility = View.VISIBLE
         badge.text = label
-        badge.setTextColor(
-            when {
-                muted -> pmd.base07Argb
-                playing -> pmd.base06Argb
-                else -> pmd.base05Argb
-            },
-        )
-        badge.background = GradientDrawable().apply {
-            setColor(if (muted) pmd.base00Argb else pmd.base01Argb)
-            cornerRadius = dp(ctx, 40).toFloat()
-            if (muted) setStroke(dp(ctx, 2), pmd.base07Argb)
-        }
+        badge.pmdBadge(pmd, if (muted) PmdBadgeTone.CRITICAL else PmdBadgeTone.REST)
+        if (playing && !muted) badge.setTextColor(pmd.base06Argb)
     }
 
     fun buildInspectorVolumeBox(
@@ -831,8 +791,7 @@ internal object RecentsViews {
         header.addView(
             TextView(ctx).apply {
                 text = if (playing) "Playing" else "Volume"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                typeface = PmdFonts.fredokaTypeface(ctx, 500)
+                pmdText(PmdText.BODY)
                 setTextColor(if (playing) pmd.base06Argb else pmd.base04Argb)
                 maxLines = 1
                 noFocus()
@@ -842,8 +801,7 @@ internal object RecentsViews {
             },
         )
         val pctLabel = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = PmdFonts.firaCodeTypeface(ctx, 600)
+            pmdText(PmdText.BODY, tabular = true)
             maxLines = 1
             noFocus()
             layoutParams = LinearLayout.LayoutParams(
@@ -854,8 +812,7 @@ internal object RecentsViews {
         header.addView(pctLabel)
 
         val muteBtn = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = PmdFonts.fredokaTypeface(ctx, 600)
+            pmdText(PmdText.BODY)
             gravity = Gravity.CENTER
             minHeight = dp(ctx, 24)
             setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3))
@@ -914,8 +871,7 @@ internal object RecentsViews {
         row.addView(bar)
 
         val pctLabel = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = PmdFonts.firaCodeTypeface(ctx, 600)
+            pmdText(PmdText.BODY, tabular = true)
             maxLines = 1
             noFocus()
             layoutParams = LinearLayout.LayoutParams(
@@ -926,8 +882,7 @@ internal object RecentsViews {
         row.addView(pctLabel)
 
         val muteBtn = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = PmdFonts.fredokaTypeface(ctx, 600)
+            pmdText(PmdText.BODY)
             gravity = Gravity.CENTER
             minHeight = dp(ctx, 24)
             setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3))
