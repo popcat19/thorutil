@@ -246,7 +246,7 @@ class PmdInvarianceFuzzTest {
             }
         }
         repeat(200) {
-            val visible = settingsRegistry.visible(rng.nextBoolean())
+            val visible = settingsRegistry.layout
             var cur = visible.first
             assertTrue(cur in visible.cards)
             repeat(15) {

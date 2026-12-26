@@ -95,7 +95,6 @@ object Prefs {
     private const val AYN_SCREEN_LOCK = "ayn_screen_lock"
     private const val AYN_SCOPED_SHOULDERS = "ayn_scoped_shoulders"
     internal const val AYN_TRACKPAD_SHORTCUT = "ayn_trackpad_shortcut"
-    private const val EXPERIMENTAL_SHELL = "experimental_shell"
     private const val RECENTS_OVERLAY = "recents_overlay"
     private const val LAUNCHER_HOME = "launcher_home"
     private const val LAUNCHER_FAVORITES = "launcher_favorites"
@@ -428,18 +427,6 @@ object Prefs {
 
     fun aynTrackpadShortcut(ctx: Context) = sp(ctx).getBoolean(AYN_TRACKPAD_SHORTCUT, false)
     fun setAynTrackpadShortcut(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(AYN_TRACKPAD_SHORTCUT, v).apply()
-
-    // Gates WIP shell cards (Custom Recents and Gamepad Home) behind opt-in.
-    // Auto-unlocks on upgrade when either pref is already enabled so active configs stay visible.
-    fun experimentalShell(ctx: Context): Boolean {
-        val p = sp(ctx)
-        return if (p.contains(EXPERIMENTAL_SHELL)) {
-            p.getBoolean(EXPERIMENTAL_SHELL, false)
-        } else {
-            launcherHome(ctx) || recentsOverlay(ctx)
-        }
-    }
-    fun setExperimentalShell(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(EXPERIMENTAL_SHELL, v).apply()
 
     fun recentsOverlay(ctx: Context) = sp(ctx).getBoolean(RECENTS_OVERLAY, false)
     fun setRecentsOverlay(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(RECENTS_OVERLAY, v).apply()

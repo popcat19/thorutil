@@ -48,54 +48,47 @@ class PmdColorAndNavTest {
 
     @Test
     fun settingsNavTraversesCardsWithWrapAndRepeatClamp() {
-        val all = settingsRegistry.visible(true)
+        val all = settingsRegistry.layout
         // Down within System pane
-        assertEquals(SettingsCardId.THEME, all.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.DOWN))
-        assertEquals(SettingsCardId.CHANGELOG, all.stepCard(SettingsCardId.THEME, SettingsNavDir.DOWN))
+        assertEquals(SettingsCardId.PROFILE, all.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.DOWN))
+        assertEquals(SettingsCardId.AUTOLAUNCH, all.stepCard(SettingsCardId.PROFILE, SettingsNavDir.DOWN))
         // Fresh tap wraps bottom -> top and left edge -> rightmost pane
-        assertEquals(SettingsCardId.PROFILE, all.stepCard(SettingsCardId.CHANGELOG, SettingsNavDir.DOWN))
-        assertEquals(SettingsCardId.PRIVILEGE, all.stepCard(SettingsCardId.PROFILE, SettingsNavDir.DOWN, wrap = true))
-        assertEquals(SettingsCardId.AUTOLAUNCH, all.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.LEFT, wrap = true))
+        assertEquals(SettingsCardId.PRIVILEGE, all.stepCard(SettingsCardId.DIAG, SettingsNavDir.DOWN, wrap = true))
+        assertEquals(SettingsCardId.LAUNCHER, all.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.LEFT, wrap = true))
         // Held repeat clamps at edges instead of spinning endlessly
-        assertEquals(SettingsCardId.PROFILE, all.stepCard(SettingsCardId.PROFILE, SettingsNavDir.DOWN, wrap = false))
+        assertEquals(SettingsCardId.DIAG, all.stepCard(SettingsCardId.DIAG, SettingsNavDir.DOWN, wrap = false))
         assertEquals(SettingsCardId.PRIVILEGE, all.stepCard(SettingsCardId.PRIVILEGE, SettingsNavDir.LEFT, wrap = false))
-        // Right from System row 1 (THEME) resets to start of Display pane (PIN row 0)
-        assertEquals(SettingsCardId.PIN, all.stepCard(SettingsCardId.THEME, SettingsNavDir.RIGHT))
-        // Right from Display row 4 (VOLUME) into Controls resets to start of Controls pane (AYN row 0)
-        assertEquals(SettingsCardId.AYN, all.stepCard(SettingsCardId.VOLUME, SettingsNavDir.RIGHT))
+        // Right from a lower row resets to the first card of the next pane
+        assertEquals(SettingsCardId.ROTATION, all.stepCard(SettingsCardId.THEME, SettingsNavDir.RIGHT))
+        assertEquals(SettingsCardId.AYN, all.stepCard(SettingsCardId.DSP, SettingsNavDir.RIGHT))
     }
 
     @Test
     fun settingsNavPaneStepWrapsAcrossAllSixPanes() {
-        val all = settingsRegistry.visible(true)
-        // L1 from System wraps to Tools
-        assertEquals(SettingsCardId.AUTOLAUNCH, all.stepPane(SettingsCardId.PRIVILEGE, -1))
-        // R1 from Tools wraps to System
-        assertEquals(SettingsCardId.PRIVILEGE, all.stepPane(SettingsCardId.AUTOLAUNCH, 1))
-        // R1 from System row 1 resets to start of Display pane (PIN row 0)
-        assertEquals(SettingsCardId.PIN, all.stepPane(SettingsCardId.THEME, 1))
+        val all = settingsRegistry.layout
+        assertEquals(SettingsCardId.LAUNCHER, all.stepPane(SettingsCardId.PRIVILEGE, -1))
+        assertEquals(SettingsCardId.PRIVILEGE, all.stepPane(SettingsCardId.RECENTS, 1))
+        assertEquals(SettingsCardId.ROTATION, all.stepPane(SettingsCardId.THEME, 1))
     }
 
     @Test
-    fun settingsNavVisibleCardsGatesWipHomeAndRecentsBehindExperimentalShell() {
-        val stable = settingsRegistry.visible(experimental = false)
-        assertEquals(
-            listOf(SettingsCardId.FEEDBACK, SettingsCardId.EXPERIMENTAL),
-            stable.section(SettingsPane.SHELL).cards,
-        )
-        assertEquals(SettingsCardId.EXPERIMENTAL, stable.stepCard(SettingsCardId.FEEDBACK, SettingsNavDir.DOWN))
-        assertEquals(SettingsCardId.FEEDBACK, stable.stepCard(SettingsCardId.EXPERIMENTAL, SettingsNavDir.DOWN))
-
-        val wip = settingsRegistry.visible(experimental = true)
-        assertEquals(
-            listOf(SettingsCardId.FEEDBACK, SettingsCardId.EXPERIMENTAL, SettingsCardId.RECENTS, SettingsCardId.LAUNCHER),
-            wip.section(SettingsPane.SHELL).cards,
-        )
+    fun settingsGroupsCardsByWhatTheyChange() {
+        val groups = with(SettingsCardId) {
+            listOf(
+                SettingsPane.SYSTEM to listOf(PRIVILEGE, PROFILE, AUTOLAUNCH, EXPORT, THEME, FEEDBACK, CHANGELOG, DIAG),
+                SettingsPane.DISPLAY to listOf(ROTATION, DENSITY, SATURATION, AMOLED, PIP, GESTURE_PILL),
+                SettingsPane.SOUND to listOf(VOLUME, DSP),
+                SettingsPane.CONTROLS to listOf(AYN, MOUSE, PIN, STICK_RGB),
+                SettingsPane.PERFORMANCE to listOf(FAN, PERF),
+                SettingsPane.APPS to listOf(LAUNCHER, RECENTS),
+            )
+        }
+        assertEquals(groups, SettingsRegistry(builtInSettings).layout.sections.map { it.pane to it.cards })
     }
 
     @Test
     fun settingsFrameAppliesItsFloorInsetOnceAtTheViewportBoundaries() {
-        val panes = listOf(SettingsPane.DISPLAY, SettingsPane.SYSTEM, SettingsPane.TOOLS)
+        val panes = listOf(SettingsPane.DISPLAY, SettingsPane.SYSTEM, SettingsPane.APPS)
         fun widths(viewport: Int) = panes.map { SettingsNav.resolvePaneWidth(it, viewport.toFloat()).toInt() }
         assertEquals(listOf(374, 374, 374), widths(390))
         assertEquals(listOf(583, 583, 583), widths(599))
@@ -111,12 +104,12 @@ class PmdColorAndNavTest {
         // >= 960dp: wide 408, medium 344, narrow 296
         assertEquals(344f, SettingsNav.resolvePaneWidth(SettingsPane.SYSTEM, 1280f), 0.01f)
         assertEquals(408f, SettingsNav.resolvePaneWidth(SettingsPane.DISPLAY, 1280f), 0.01f)
-        assertEquals(296f, SettingsNav.resolvePaneWidth(SettingsPane.TOOLS, 1280f), 0.01f)
+        assertEquals(296f, SettingsNav.resolvePaneWidth(SettingsPane.APPS, 1280f), 0.01f)
 
         // 600..959dp: wide/medium 360, narrow 296
         assertEquals(360f, SettingsNav.resolvePaneWidth(SettingsPane.DISPLAY, 720f), 0.01f)
         assertEquals(360f, SettingsNav.resolvePaneWidth(SettingsPane.SYSTEM, 720f), 0.01f)
-        assertEquals(296f, SettingsNav.resolvePaneWidth(SettingsPane.TOOLS, 720f), 0.01f)
+        assertEquals(296f, SettingsNav.resolvePaneWidth(SettingsPane.APPS, 720f), 0.01f)
 
         // < 600dp: viewportWidth - 16 clamped >= 280
         assertEquals(384f, SettingsNav.resolvePaneWidth(SettingsPane.DISPLAY, 400f), 0.01f)

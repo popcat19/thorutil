@@ -1,10 +1,15 @@
 package dev.popcat19.thorutil.features
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import dev.popcat19.thorutil.*
+import dev.popcat19.thorutil.diag.DiagCard
+import dev.popcat19.thorutil.diag.DiagLog
+import dev.popcat19.thorutil.feedback.Feedback
+import dev.popcat19.thorutil.feedback.FeedbackCard
 import dev.popcat19.thorutil.onboarding.ProfileCard
 import dev.popcat19.thorutil.pmd.*
 
@@ -56,6 +61,55 @@ internal val systemFeatures = listOf(
         },
     ),
     SettingsFeature(
+        card = SettingsCardId.PROFILE,
+        summary = {
+            PmdCardSummary(
+                title = "Setup profile",
+                peek = Prefs.profileState(context).label,
+            )
+        },
+        content = { ProfileCard(Prefs.profileState(context), onReviewProfile) },
+    ),
+    SettingsFeature(
+        card = SettingsCardId.AUTOLAUNCH,
+        summary = {
+            val apps = AutoLaunch.list(context)
+            PmdCardSummary(
+                title = "Boot & background apps",
+                badges = listOf(PmdSummaryBadge("${apps.size}")),
+                peek = if (apps.isEmpty()) {
+                    "No managed boot or keep-alive apps"
+                } else {
+                    apps.joinToString(", ") { it.label }
+                },
+            )
+        },
+        actions = {
+            val apps = AutoLaunch.list(context)
+            if (apps.isNotEmpty()) {
+                listOf(
+                    PmdQuickAction(PromptGlyph.X, "Run now") {
+                        services.background { AutoLaunch.runBootLaunch(context) }
+                    },
+                )
+            } else {
+                emptyList()
+            }
+        },
+        content = { AutoLaunchCard(prefsEpoch) },
+    ),
+    SettingsFeature(
+        card = SettingsCardId.EXPORT,
+        summary = {
+            PmdCardSummary(
+                title = "Config",
+                badges = listOf(PmdSummaryBadge("${Export.Section.entries.size} sections")),
+                peek = "Backup or restore ThorUtil preferences as JSON",
+            )
+        },
+        content = { ExportCard(picked = exportPicked, onImported = onImported) },
+    ),
+    SettingsFeature(
         card = SettingsCardId.THEME,
         summary = {
             val eff = if (inheritM3 && m3SeedHue != null) m3SeedHue else manualHue
@@ -93,6 +147,31 @@ internal val systemFeatures = listOf(
                 onDarkChange = onDarkChange,
             )
         },
+    ),
+    SettingsFeature(
+        card = SettingsCardId.FEEDBACK,
+        summary = {
+            val inv = Feedback.inverted(context)
+            PmdCardSummary(
+                title = "Feedback",
+                badges = listOf(PmdSummaryBadge(if (inv) "INVERT" else "STD")),
+                peek = "Per-event toasts & haptics (${if (inv) "inverted" else "default"} bip/brt)",
+            )
+        },
+        actions = {
+            listOf(
+                PmdQuickAction(PromptGlyph.X, "Invert") {
+                    val next = !Feedback.inverted(context)
+                    Feedback.setInverted(context, next)
+                    Feedback.buzz(context, Feedback.hapticFor(context, true))
+                    onBumpPrefs()
+                },
+                PmdQuickAction(PromptGlyph.Y, "Test") {
+                    Feedback.buzz(context, Feedback.hapticFor(context, true))
+                },
+            )
+        },
+        content = { FeedbackCard(prefsEpoch) },
     ),
     SettingsFeature(
         card = SettingsCardId.CHANGELOG,
@@ -147,13 +226,33 @@ internal val systemFeatures = listOf(
         },
     ),
     SettingsFeature(
-        card = SettingsCardId.PROFILE,
+        card = SettingsCardId.DIAG,
         summary = {
+            val on = Prefs.diagTelemetry(context)
+            val stats = DiagLog.stats(context)
             PmdCardSummary(
-                title = "Setup profile",
-                peek = Prefs.profileState(context).label,
+                title = "Diagnostics",
+                badges = listOf(PmdSummaryBadge(if (on) "ON" else "OFF")),
+                peek = if (on) {
+                    "Logging IME, input & layout · ${stats.eventCount} events"
+                } else {
+                    "Opt-in debug telemetry (JSONL + ThorDiag)"
+                },
             )
         },
-        content = { ProfileCard(Prefs.profileState(context), onReviewProfile) },
+        actions = {
+            val on = Prefs.diagTelemetry(context)
+            listOf(
+                PmdQuickAction(PromptGlyph.X, if (on) "Log off" else "Log on") {
+                    DiagLog.setEnabled(context, !on)
+                    onBumpPrefs()
+                },
+                PmdQuickAction(PromptGlyph.Y, "Snapshot", enabled = on) {
+                    DiagLog.logSnapshot(context, "settings", "quick_action")
+                    onBumpPrefs()
+                },
+            )
+        },
+        content = { DiagCard(prefsEpoch = prefsEpoch, uiActive = uiActive, onBumpPrefs = onBumpPrefs) },
     ),
 )

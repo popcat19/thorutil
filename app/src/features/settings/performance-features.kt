@@ -1,10 +1,11 @@
 package dev.popcat19.thorutil.features
 
+import androidx.compose.foundation.background
 import dev.popcat19.thorutil.*
 import dev.popcat19.thorutil.pmd.*
 
-// Purpose: Bind thermal card summaries, shortcuts and expanded PMD content.
-internal val thermalFeatures = listOf(
+// Purpose: Bind performance card summaries, shortcuts and expanded PMD content.
+internal val performanceFeatures = listOf(
     SettingsFeature(
         card = SettingsCardId.FAN,
         summary = {

@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import dev.popcat19.thorutil.pmd.LocalPmdCardRefocus
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdBadge
 import dev.popcat19.thorutil.pmd.PmdButton
@@ -195,22 +194,33 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             style = MaterialTheme.typography.bodySmall,
         )
         PmdDivider()
+        MouseMapHelp()
+        PmdDivider()
         TrackpadCard(epoch)
     }
 }
 
 @Composable
-fun OdinShortcutRow() {
+private fun MouseMapHelp() {
+    Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
+        Text("Left stick → pointer, right stick → scroll", style = MaterialTheme.typography.bodySmall)
+        Text("A → left, X → right, R3 → middle, B → back, Y → forward", style = MaterialTheme.typography.bodySmall)
+        Text("Hold R3 + left stick → middle-drag pan", style = MaterialTheme.typography.bodySmall)
+        Text("Double-press Select → toggle mouse mode", style = MaterialTheme.typography.bodySmall)
+        Text("Disable Odin mapping's own mouse mode while this runs.", style = MaterialTheme.typography.bodySmall)
+        OdinShortcutRow()
+    }
+}
+
+@Composable
+private fun OdinShortcutRow() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cardRefocus = LocalPmdCardRefocus.current
     var keys by remember { mutableStateOf<OdinShortcut.Keys?>(null) }
     suspend fun refresh() {
         keys = withContext(Dispatchers.IO) { OdinShortcut.read(ctx) }
     }
     LaunchedEffect(Unit) { refresh() }
-    val hasKeys = keys != null
-    LaunchedEffect(hasKeys) { if (hasKeys) cardRefocus?.invoke() }
     fun act(block: () -> Unit) = scope.launch {
         withContext(Dispatchers.IO) { block() }
         refresh()

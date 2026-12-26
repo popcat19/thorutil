@@ -19,7 +19,7 @@ IME pin persistence, native mouse emulation and top display rotation control for
 - Mouse mode starts on the last touched or focused screen
 - Toast and haptic feedback per action type: bip = on/top/auto, brt = off/bottom/fixed
 - **Bottom volume link**: optional, syncs the bottom speaker volume (`secondary_screen_volume_level`) to media volume; replaces the thorvolume app
-- **DSP (experimental)**: Display → DSP requires root, the JamesDSP 4.01 backend and no competing controller. Lower volume before tuning. Continue once per app process to accept the first slider change or Apply. Sliders save live, even with a preset pending. Switches and preset imports wait for Apply. Discard drops staged edits; Undo restores the previous adjustment.
+- **DSP (experimental)**: Sound → DSP requires root, the JamesDSP 4.01 backend and no competing controller. Lower volume before tuning. Continue once per app process to accept the first slider change or Apply. Sliders save live, even with a preset pending. Switches and preset imports wait for Apply. Discard drops staged edits; Undo restores the previous adjustment.
   - Output boost works with or without EQ. Speakers, wired, USB, Bluetooth and HDMI each have a 100–200% slider shared by all devices of that type. 100% adds no gain; 200% adds 6.02 dB before the limiter at every media volume. Android volume steps stay unchanged.
   - Personal EQ uses zero-preamp APO bell filters on all five output types, including HDMI, USB accessories and Bluetooth LE speakers. Set Personal makeup to 7 dB to offset EQ headroom. Speaker EQ uses its own makeup instead and only runs on built-in speakers without external outputs connected.
   - Imported EQ layers start disabled. Speaker bundles support GraphicEQ, dynamic bass, quiet lift, fixed width-2 LiveProg stereo, JSON import/export and data-only JamesDSP Manager tar import. No arbitrary scripts.
@@ -74,7 +74,7 @@ B previews full strength for up to five minutes. Exiting or hiding the lower con
 
 ## Android keyboard and trackpad
 
-In **Controls → Trackpad**, enable **HID keyboard** and start Trackpad. Both screens must be on. This mode requires root and overlay permission. Turn Mouse Emu off when using Full Mouse Emu controls. For a browser on the upper screen, pin the keyboard to the lower screen and enable Android’s on-screen keyboard with hardware keyboards. ThorUtil leaves those settings and the current IME unchanged.
+In **Controls → Mouse & trackpad**, enable **HID keyboard** and start Trackpad. Both screens must be on. This mode requires root and overlay permission. Turn Mouse Emu off when using Full Mouse Emu controls. For a browser on the upper screen, pin the keyboard to the lower screen and enable Android’s on-screen keyboard with hardware keyboards. ThorUtil leaves those settings and the current IME unchanged.
 
 - **IME** brings the lower keyboard task to the foreground or hides its keyboard. No text field is required in the upper app. Use the space above the keyboard as a trackpad.
 - Hold **Ctrl**, **Shift**, **Alt** or **Space** while clicking or dragging. Hold **Left** or **Right** while moving a second finger. Try Shift+click to extend a selection and Space+drag to pan a Penpot canvas.
@@ -90,7 +90,7 @@ The session creates a local Android virtual keyboard routed to the upper display
 
 ### HID softkeys
 
-With Trackpad stopped and **HID keyboard** enabled, open **Controls → Trackpad → Edit softkeys**. Separate keys with spaces and start a new line for an optional second row. **Save** applies the layout on the next start. **Reset** restores the default in the editor. IME and Exit always follow the first row.
+With Trackpad stopped and **HID keyboard** enabled, open **Controls → Mouse & trackpad → Edit softkeys**. Separate keys with spaces and start a new line for an optional second row. **Save** applies the layout on the next start. **Reset** restores the default in the editor. IME and Exit always follow the first row.
 
 The default is `CTRL SHIFT ALT SPACE M1 M2`. Choose **ThinkPad** and **Save** for an inverted-T arrow cluster, editing keys and page navigation. IME and Exit fill the two remaining slots on the first row.
 

@@ -57,7 +57,6 @@ internal fun SettingsBentoScreen(
     selectedCard: SettingsCardId,
     layout: SettingsLayout,
     selected: Boolean,
-    experimentalShell: Boolean,
     enterCardSignal: Int,
     touchEntry: Boolean,
     onBindNavigation: (CardNavigation?) -> Unit,
@@ -71,8 +70,6 @@ internal fun SettingsBentoScreen(
     onOpen: (SettingsCardId) -> Unit,
     onSelectPane: (SettingsPane) -> Unit,
     onStepPane: (Int) -> Unit,
-    onExperimentalShellChange: (Boolean) -> Unit,
-    onSyncExperimentalShell: () -> Unit,
     onBackAction: () -> Unit,
     onExitToCards: () -> Unit,
     onBindQuickDispatch: (((PromptGlyph) -> Boolean), (() -> Boolean), ((Float, Float) -> Unit)) -> Unit,
@@ -99,7 +96,6 @@ internal fun SettingsBentoScreen(
         val sp = Prefs.prefs(ctx)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             prefsEpoch++
-            onSyncExperimentalShell()
         }
         sp.registerOnSharedPreferenceChangeListener(listener)
         onDispose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -112,20 +108,17 @@ internal fun SettingsBentoScreen(
     SideEffect { onBindNavigation(navigation.takeIf { inside && !inDialog }) }
     val host = remember(
         ctx, backend, pending.size, inheritM3, m3SeedHue, manualHue, dark,
-        prefsEpoch, uiActive, experimentalShell,
+        prefsEpoch, uiActive,
     ) {
         SettingsHost(
             services = assembly.host,
             context = ctx,
             prefsEpoch = prefsEpoch,
             uiActive = uiActive,
-            experimentalShell = experimentalShell,
             exportPicked = exportPicked,
             onReviewProfile = { showProfile = true },
-            onExperimentalShellChange = onExperimentalShellChange,
             onImported = {
                 prefsEpoch++
-                onSyncExperimentalShell()
                 onReloadTheme()
             },
             backend = backend,

@@ -29,10 +29,8 @@ internal class SettingsHost(
     val onDarkChange: (Boolean) -> Unit,
     val prefsEpoch: Int,
     val uiActive: Boolean,
-    val experimentalShell: Boolean,
     val exportPicked: MutableList<Export.Section>,
     val onReviewProfile: () -> Unit,
-    val onExperimentalShellChange: (Boolean) -> Unit,
     val onImported: () -> Unit,
 )
 
@@ -45,22 +43,19 @@ internal class SettingsFeature(
 
 internal class SettingsRegistry(features: List<SettingsFeature>) {
     private val byId = features.associateBy { it.card.name }
-    private val all: SettingsLayout
-    private val stable: SettingsLayout
-    val cards get() = all.cards
+    val layout: SettingsLayout
+    val cards get() = layout.cards
 
     init {
         val cards = features.map { it.card }
         require(byId.size == cards.size) { "Duplicate feature ID" }
-        require(cards.any { !it.experimental }) { "At least one stable card is required" }
+        require(cards.isNotEmpty()) { "At least one card is required" }
         val panes = cards.map { it.pane }.distinct()
         require(panes.distinctBy { it.name }.size == panes.size) { "Conflicting pane metadata" }
         require(panes.distinctBy { it.col }.size == panes.size) { "Duplicate pane column" }
         require(cards.distinctBy { it.pane to it.row }.size == cards.size) { "Duplicate card position" }
-        all = SettingsLayout(cards)
-        stable = SettingsLayout(cards.filterNot { it.experimental })
+        layout = SettingsLayout(cards)
     }
 
-    fun visible(experimental: Boolean) = if (experimental) all else stable
     operator fun get(card: SettingsCardId) = byId.getValue(card.name)
 }

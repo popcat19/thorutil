@@ -90,8 +90,7 @@ class SettingsGamepadTest {
     }
 
     private fun checkMute() {
-        key(KeyEvent.KEYCODE_BUTTON_R1)
-        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(2) { key(KeyEvent.KEYCODE_BUTTON_R1) }
         key(KeyEvent.KEYCODE_BUTTON_A)
         repeat(5) { if (nodes().count { "Mute" in it.labels() } < 2) settle() }
         focused("Per-app volume")
@@ -124,7 +123,7 @@ class SettingsGamepadTest {
     }
 
     private fun checkControllerInputs() {
-        key(KeyEvent.KEYCODE_BUTTON_R1)
+        repeat(2) { key(KeyEvent.KEYCODE_BUTTON_R1) }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         key(KeyEvent.KEYCODE_BUTTON_A)
         val aim = nodes().filter { "Aim" in it.labels() }.map { it.id }
@@ -148,7 +147,8 @@ class SettingsGamepadTest {
     }
 
     private fun checkFeedback() {
-        repeat(2) { key(KeyEvent.KEYCODE_BUTTON_R1) }
+        repeat(3) { key(KeyEvent.KEYCODE_BUTTON_L1) }
+        repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_BUTTON_A)
         focused("Mouse mode toast")
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -172,7 +172,7 @@ class SettingsGamepadTest {
     }
 
     private fun checkBootApps() {
-        key(KeyEvent.KEYCODE_BUTTON_R1)
+        repeat(3) { key(KeyEvent.KEYCODE_DPAD_UP) }
         key(KeyEvent.KEYCODE_BUTTON_A)
         focused("Remove")
         key(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -236,7 +236,7 @@ class SettingsGamepadTest {
 
     private fun checkLiveDsp() {
         val original = DspStore.read(ctx)
-        repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
         val model = Build.MODEL
         val sdk = Build.VERSION.SDK_INT
         try {
@@ -273,6 +273,7 @@ class SettingsGamepadTest {
     }
 
     private fun checkSaturation(shell: PanelShell) {
+        key(KeyEvent.KEYCODE_BUTTON_L1)
         repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_BUTTON_A)
         settleDisplay()

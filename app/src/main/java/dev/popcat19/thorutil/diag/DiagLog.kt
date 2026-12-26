@@ -230,7 +230,6 @@ object DiagLog {
             "pin" to PinMode.current(app).label,
             "pinManaged" to Prefs.pinManaged(app),
             "imeRebind" to Prefs.imeRebindFix(app),
-            "expShell" to Prefs.experimentalShell(app),
             "homeOn" to Prefs.launcherHome(app),
             "recentsOn" to Prefs.recentsOverlay(app),
             "imeDismiss" to Prefs.launcherImeDismiss(app),

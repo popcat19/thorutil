@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
 
     // Stratified gamepad navigation state shared between hardware key/stick callbacks and Compose UI.
     private val navLevel = mutableStateOf(SettingsNavLevel.CARDS)
-    private var layout = settingsRegistry.visible(false)
+    private var layout = settingsRegistry.layout
     private val selectedCard = mutableStateOf(layout.first)
     private val hasSelection = mutableStateOf(false)
     private val enterCardSignal = mutableIntStateOf(0)
@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
         }
         val m3SeedHue = PmdColor.m3SeedHue(this)
 
-        layout = settingsRegistry.visible(Prefs.experimentalShell(this))
+        layout = settingsRegistry.layout
         selectedCard.value = layout.first
         setContent {
             val ctx = LocalContext.current
@@ -171,8 +171,7 @@ class MainActivity : ComponentActivity() {
             var inheritM3 by remember { mutableStateOf(Prefs.pmdInheritM3Hue(ctx)) }
             var manualHue by remember { mutableIntStateOf(Prefs.pmdHueDeg(ctx)) }
             var dark by remember { mutableStateOf(Prefs.pmdDark(ctx)) }
-            var experimentalShell by remember { mutableStateOf(Prefs.experimentalShell(ctx)) }
-            val active = settingsRegistry.visible(experimentalShell)
+            val active = settingsRegistry.layout
             val cursor = selectedCard.value.takeIf { it in active.cards } ?: active.first
             SideEffect {
                 layout = active
@@ -202,7 +201,6 @@ class MainActivity : ComponentActivity() {
                             selectedCard = cursor,
                             layout = active,
                             selected = hasSelection.value && cursor == selectedCard.value,
-                            experimentalShell = experimentalShell,
                             enterCardSignal = enterCardSignal.intValue,
                             touchEntry = touchEntry.value,
                             onBindNavigation = { activeNavigation = it },
@@ -264,13 +262,6 @@ class MainActivity : ComponentActivity() {
                                     "step_pane",
                                     mapOf("delta" to delta, "from" to prevCard.name, "to" to nextCard.name),
                                 )
-                            },
-                            onExperimentalShellChange = { enabled ->
-                                experimentalShell = enabled
-                                Prefs.setExperimentalShell(ctx, enabled)
-                            },
-                            onSyncExperimentalShell = {
-                                experimentalShell = Prefs.experimentalShell(ctx)
                             },
                             onBackAction = { backInSettings() },
                             onExitToCards = {

@@ -34,7 +34,7 @@ internal class Assembly(modules: List<ThorFeature>, val host: FeatureHost) {
     val pointer by lazy(parts.mapNotNull { it.pointer }.single())
 }
 
-internal val builtInSettings = systemFeatures + displayFeatures + controlsFeatures + thermalFeatures + shellFeatures + toolsFeatures
+internal val builtInSettings = systemFeatures + displayFeatures + soundFeatures + controlsFeatures + performanceFeatures + appsFeatures
 internal val builtInModules = builtInSettings.map { feature ->
     ThorFeature(feature.card.name) { Contribution(settings = listOf(feature)) }
 }

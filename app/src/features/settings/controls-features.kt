@@ -2,10 +2,7 @@ package dev.popcat19.thorutil.features
 
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.background
 import dev.popcat19.thorutil.*
 import dev.popcat19.thorutil.ayn.AynCard
 import dev.popcat19.thorutil.ayn.AynService
@@ -48,7 +45,7 @@ internal val controlsFeatures = listOf(
             val boot = Prefs.daemonOnBoot(context)
             val rot = Prefs.mouseRotateDpad(context)
             PmdCardSummary(
-                title = "Mouse emulation",
+                title = "Mouse & trackpad",
                 badges = listOf(PmdSummaryBadge(if (boot) "BOOT" else "MANUAL")),
                 peek = "Deadzone %.2f · %.0f px/s · %.0f notches/s%s".format(
                     Prefs.deadzone(context),
@@ -73,23 +70,40 @@ internal val controlsFeatures = listOf(
         content = { MouseCard(prefsEpoch, uiActive) },
     ),
     SettingsFeature(
-        card = SettingsCardId.MOUSE_MAP,
+        card = SettingsCardId.PIN,
         summary = {
+            val managed = Prefs.pinManaged(context)
+            val mode = Prefs.pinMode(context)
+            val rebind = Prefs.imeRebindFix(context)
             PmdCardSummary(
-                title = "Mouse mapping",
-                peek = "L-stick pointer · R-stick scroll · Select 2x toggle",
+                title = "Keep IME pin",
+                badges = listOf(PmdSummaryBadge(if (managed) mode.label else "OFF")),
+                peek = if (managed) {
+                    "Pinned to ${mode.label}${if (rebind) " · auto-rebind on" else ""}"
+                } else {
+                    "Managed pin disabled · target ${mode.label}"
+                },
             )
         },
-        content = {
-            Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0sm)) {
-                Text("Left stick → pointer, right stick → scroll", style = MaterialTheme.typography.bodySmall)
-                Text("A → left, X → right, R3 → middle, B → back, Y → forward", style = MaterialTheme.typography.bodySmall)
-                Text("Hold R3 + left stick → middle-drag pan", style = MaterialTheme.typography.bodySmall)
-                Text("Double-press Select → toggle mouse mode", style = MaterialTheme.typography.bodySmall)
-                Text("Disable Odin mapping's own mouse mode while this runs.", style = MaterialTheme.typography.bodySmall)
-                OdinShortcutRow()
-            }
+        actions = {
+            val managed = Prefs.pinManaged(context)
+            val mode = Prefs.pinMode(context)
+            listOf(
+                PmdQuickAction(PromptGlyph.X, if (managed) "Pin off" else "Pin on") {
+                    val next = !managed
+                    Prefs.setPin(context, next, mode)
+                    services.background {
+                        if (next) PinMode.apply(mode)
+                        services.syncKeeper(context.applicationContext)
+                    }
+                    onBumpPrefs()
+                },
+                PmdQuickAction(PromptGlyph.Y, "Rebind IME") {
+                    services.background { PinMode.rebindIme(context) }
+                },
+            )
         },
+        content = { PinCard(prefsEpoch) },
     ),
     SettingsFeature(
         card = SettingsCardId.STICK_RGB,
