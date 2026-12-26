@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.audio
 
+import dev.popcat19.thorutil.apps.AppTasks
 import android.content.Context
 import android.os.IBinder
 import android.os.SystemClock
@@ -12,7 +13,6 @@ import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
-import dev.popcat19.thorutil.recents.RecentsTasks
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -359,7 +359,7 @@ object AppVolumeController {
             val entry = overrides[pkg] ?: AppVolumeEntry(AppVolumeCodec.DEFAULT_PERCENT, muted = false)
             AppAudioSnapshot(
                 pkg = pkg,
-                label = RecentsTasks.appLabel(app, pkg),
+                label = AppTasks.appLabel(app, pkg),
                 entry = entry,
                 playing = pkg in playingSet,
                 hasActivePlayer = pkg in activeSet,
@@ -409,7 +409,7 @@ object AppVolumeController {
         }
         val (pkg, display) = target
         val entry = stepPackage(app, pkg, deltaSteps, AppVolumeCodec.HW_STEP)
-        val label = RecentsTasks.appLabel(app, pkg)
+        val label = AppTasks.appLabel(app, pkg)
         val text = if (entry.muted) "$label: Muted" else "$label: ${entry.effectivePercent}%"
         Feedback.show(app, FeedbackType.APP_VOLUME, text, deltaSteps > 0, display)
         DiagLog.log(

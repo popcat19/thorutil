@@ -1,4 +1,4 @@
-package dev.popcat19.thorutil.recents
+package dev.popcat19.thorutil.apps
 
 import android.content.Context
 import android.graphics.drawable.Drawable
@@ -9,10 +9,9 @@ import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
-import dev.popcat19.thorutil.launcher.LauncherUsage
 import java.util.concurrent.ConcurrentHashMap
 
-data class RecentsTask(
+data class AppTask(
     val rootId: Int,
     val taskId: Int,
     val display: Int,
@@ -24,7 +23,7 @@ data class RecentsTask(
     val icon: Drawable?,
 )
 
-object RecentsTasks {
+object AppTasks {
     private const val TAG = "ThorUtil/Recents"
 
     private val HEAD = Regex("""^RootTask id=(\d+) .*displayId=(\d+)""")
@@ -130,9 +129,9 @@ object RecentsTasks {
         else -> null
     }
 
-    fun query(ctx: Context): List<RecentsTask> = parseStackList(Priv.sh("am stack list").out).map { raw ->
+    fun query(ctx: Context): List<AppTask> = parseStackList(Priv.sh("am stack list").out).map { raw ->
         val info = meta(ctx, raw.pkg)
-        RecentsTask(
+        AppTask(
             rootId = raw.rootId,
             taskId = raw.taskId,
             display = raw.display,
@@ -145,14 +144,14 @@ object RecentsTasks {
         )
     }
 
-    fun open(ctx: Context, task: RecentsTask): Boolean {
+    fun open(ctx: Context, task: AppTask): Boolean {
         val locked = AynActions.lockedDisplay()
         if (locked != null && task.display == locked) {
             Feedback.show(ctx, FeedbackType.SCREEN_LOCK, "${screenTitle(locked)} locked", false, locked)
             return false
         }
         Log.i(TAG, "open task=${task.taskId} root=${task.rootId} display=${task.display} pinned=${task.pinned} (${task.pkg})")
-        LauncherUsage.record(ctx, task.pkg)
+        AppUsage.record(ctx, task.pkg)
         if (task.pinned) {
             // Expand PiP back to fullscreen on its current screen (same flags as PipFix.expand).
             val r = Priv.sh("cmd activity start-activity --display ${task.display} --windowingMode 1 -f 0x30020000 -n '${task.component}'")
@@ -169,7 +168,7 @@ object RecentsTasks {
         return true
     }
 
-    fun close(ctx: Context, task: RecentsTask): Boolean {
+    fun close(ctx: Context, task: AppTask): Boolean {
         val locked = AynActions.lockedDisplay()
         if (locked != null && task.display == locked) {
             Feedback.show(ctx, FeedbackType.SCREEN_LOCK, "${screenTitle(locked)} locked", false, locked)
@@ -185,7 +184,7 @@ object RecentsTasks {
         return r.code == 0
     }
 
-    fun move(ctx: Context, task: RecentsTask): Int? {
+    fun move(ctx: Context, task: AppTask): Int? {
         val target = if (task.display == AynActions.BOTTOM) AynActions.TOP else AynActions.BOTTOM
         val locked = AynActions.lockedDisplay()
         if (locked != null && (target == locked || task.display == locked)) {
@@ -201,7 +200,7 @@ object RecentsTasks {
         return target
     }
 
-    fun openAppInfo(ctx: Context, task: RecentsTask, display: Int) =
+    fun openAppInfo(ctx: Context, task: AppTask, display: Int) =
         openAppInfoPkg(ctx, task.pkg, display)
 
     fun openAppInfoPkg(ctx: Context, pkg: String, display: Int) {
@@ -217,10 +216,10 @@ object RecentsTasks {
         Priv.sh("am start --display $target -a android.settings.APPLICATION_DETAILS_SETTINGS -d 'package:$safePkg' -f 0x10000000")
     }
 
-    fun clearAll(ctx: Context, tasks: List<RecentsTask>): ClearResult {
+    fun clearAll(ctx: Context, tasks: List<AppTask>): ClearResult {
         val lockedPkgs = Prefs.recentsLockedPackages(ctx)
         val lockedDisplay = AynActions.lockedDisplay()
-        val targets = ArrayList<RecentsTask>()
+        val targets = ArrayList<AppTask>()
         var skippedLocked = 0
         var skippedScreen = 0
         for (t in tasks) {

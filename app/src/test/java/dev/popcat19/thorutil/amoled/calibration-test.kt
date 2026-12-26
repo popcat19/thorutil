@@ -1,7 +1,7 @@
 // Purpose: Check upper preview bounds, native wire order and private task recognition.
 package dev.popcat19.thorutil.amoled
 
-import dev.popcat19.thorutil.recents.RecentsTasks
+import dev.popcat19.thorutil.apps.AppTasks
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -24,9 +24,9 @@ class CalibrationTest {
     }
 
     @Test fun identifyOnlyCalibrationTasks() {
-        assertEquals("Gray pattern", RecentsTasks.calibrationLabel("dev.popcat19.thorutil/dev.popcat19.thorutil.amoled.PatternActivity"))
-        assertEquals("AMOLED controls", RecentsTasks.calibrationLabel("dev.popcat19.thorutil/.amoled.CalibrationActivity"))
-        assertNull(RecentsTasks.calibrationLabel("com.termux/com.termux.app.TermuxActivity"))
-        assertNull(RecentsTasks.calibrationLabel("dev.popcat19.thorutil/.MainActivity"))
+        assertEquals("Gray pattern", AppTasks.calibrationLabel("dev.popcat19.thorutil/dev.popcat19.thorutil.amoled.PatternActivity"))
+        assertEquals("AMOLED controls", AppTasks.calibrationLabel("dev.popcat19.thorutil/.amoled.CalibrationActivity"))
+        assertNull(AppTasks.calibrationLabel("com.termux/com.termux.app.TermuxActivity"))
+        assertNull(AppTasks.calibrationLabel("dev.popcat19.thorutil/.MainActivity"))
     }
 }

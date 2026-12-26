@@ -1,8 +1,8 @@
 package dev.popcat19.thorutil.features
 
+import dev.popcat19.thorutil.apps.AppTask
 import android.content.Context
 import android.view.KeyEvent
-import dev.popcat19.thorutil.recents.RecentsTask
 
 // Purpose: Share input ownership and shell operations without coupling UI implementations.
 internal data class InputKey(val deviceId: Int, val keyCode: Int, val scanCode: Int)
@@ -40,7 +40,7 @@ internal interface PointerPort {
 
 internal interface HomePort {
     fun consumeBack(display: Int): Boolean
-    fun refreshTasksIfLive(tasks: List<RecentsTask>)
+    fun refreshTasksIfLive(tasks: List<AppTask>)
     fun refreshThemeIfLive()
     fun sync(ctx: Context)
     fun set(ctx: Context, on: Boolean)

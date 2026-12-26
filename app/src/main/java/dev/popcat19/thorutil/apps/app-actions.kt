@@ -1,4 +1,4 @@
-package dev.popcat19.thorutil.launcher
+package dev.popcat19.thorutil.apps
 
 import android.app.Activity
 import android.content.Context
@@ -10,7 +10,7 @@ import dev.popcat19.thorutil.Priv
 
 // Per-app actions for the home screen context menu. Launched from the home activity itself
 // so the system dialogs open on the same display and carry a real caller package.
-object LauncherActions {
+object AppActions {
     private fun safe(pkg: String) = pkg.filter { it.isLetterOrDigit() || it in "._" }
 
     fun appInfo(act: Activity, pkg: String) {
@@ -51,7 +51,7 @@ object LauncherActions {
     }
 
     fun toggleFavorite(ctx: Context, pkg: String): Boolean {
-        LauncherStore.toggleFavorite(ctx, pkg)
-        return LauncherStore.isFavorite(ctx, pkg)
+        AppLibrary.toggleFavorite(ctx, pkg)
+        return AppLibrary.isFavorite(ctx, pkg)
     }
 }

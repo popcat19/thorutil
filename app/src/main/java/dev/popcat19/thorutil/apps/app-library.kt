@@ -1,4 +1,4 @@
-package dev.popcat19.thorutil.launcher
+package dev.popcat19.thorutil.apps
 
 import android.content.Context
 import dev.popcat19.thorutil.Prefs
@@ -6,7 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // Favorites (ordered package list) and user tags (package -> tag set) for the home screen.
-object LauncherStore {
+object AppLibrary {
     fun favorites(ctx: Context): List<String> =
         Prefs.launcherFavorites(ctx).split('\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 

@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.recents
 
+import dev.popcat19.thorutil.apps.AppTasks
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -131,7 +132,7 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
             PmdDivider()
             Text("Locked apps (protected from close / clear all)", style = MaterialTheme.typography.labelLarge)
             for (pkg in locked) {
-                val label = remember(pkg) { RecentsTasks.appLabel(ctx, pkg) }
+                val label = remember(pkg) { AppTasks.appLabel(ctx, pkg) }
                 Row(
                     Modifier.fillMaxWidth().controlNest(),
                     verticalAlignment = Alignment.CenterVertically,

@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.ayn
 
+import dev.popcat19.thorutil.apps.AppTasks
 import dev.popcat19.thorutil.features.assembly
 import android.content.Context
 import android.content.Intent
@@ -14,7 +15,6 @@ import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.brightness.BrightnessLink
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
-import dev.popcat19.thorutil.recents.RecentsTasks
 
 // Shell-side actions. screen_focus_lock steers gamepad keys only (Odin Settings maps it
 // to persist.sys.input.dispaly for inputflinger). Touch never moves pad focus, but the
@@ -453,7 +453,7 @@ object AynActions {
             val visible = TASK_VISIBLE.containsMatchIn(line)
             // Home can be a standard root on display 4 and must still occlude apps behind it.
             if (foregroundOnly && (!visible || !foregroundDisplays.add(display))) continue
-            if (!standard || RecentsTasks.isHomeComponent(comp) || RecentsTasks.isHomeComponent(top)) continue
+            if (!standard || AppTasks.isHomeComponent(comp) || AppTasks.isHomeComponent(top)) continue
             if (res.none { it.rootId == root }) res.add(Task(root, display, comp, visible))
         }
         return res
@@ -504,7 +504,7 @@ object AynActions {
 
     private fun bringToFront(t: Task): Boolean {
         // Shell cannot start private activities by name. Focus the existing task instead.
-        if (RecentsTasks.calibrationLabel(t.component) != null) {
+        if (AppTasks.calibrationLabel(t.component) != null) {
             val result = Priv.sh("cmd activity task focus ${t.rootId}")
             return result.code == 0 && !result.out.contains("Error:") && !result.out.contains("Failed")
         }

@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.launcher
 
+import dev.popcat19.thorutil.apps.AppUsage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,11 +21,11 @@ class LauncherUsageTest {
                 package=com.example.old totalTimeUsed=600000 appLaunchCount=5
         """.trimIndent()
 
-        assertEquals(mapOf("com.example.current" to 12.0), LauncherUsage.parsePersistedWeeklyDump(dump))
+        assertEquals(mapOf("com.example.current" to 12.0), AppUsage.parsePersistedWeeklyDump(dump))
     }
 
     @Test
     fun missingWeeklyFileProducesNoSystemScores() {
-        assertTrue(LauncherUsage.parsePersistedWeeklyDump("the specified interval does not exist.").isEmpty())
+        assertTrue(AppUsage.parsePersistedWeeklyDump("the specified interval does not exist.").isEmpty())
     }
 }

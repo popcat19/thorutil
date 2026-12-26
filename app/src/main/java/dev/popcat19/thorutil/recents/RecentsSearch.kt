@@ -1,14 +1,10 @@
 package dev.popcat19.thorutil.recents
 
-import android.graphics.Typeface
+import dev.popcat19.thorutil.apps.AppCatalog
+import dev.popcat19.thorutil.apps.AppEntry
+import dev.popcat19.thorutil.apps.AppTask
 import android.graphics.drawable.Drawable
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import dev.popcat19.thorutil.ayn.AynActions
-import dev.popcat19.thorutil.launcher.LauncherApp
-import dev.popcat19.thorutil.launcher.LauncherApps
 
 sealed interface RecentsItem {
     val pkg: String
@@ -17,7 +13,7 @@ sealed interface RecentsItem {
     val matchIndices: IntArray
 
     data class TaskItem(
-        val task: RecentsTask,
+        val task: AppTask,
         override val matchIndices: IntArray = IntArray(0),
     ) : RecentsItem {
         override val pkg: String get() = task.pkg
@@ -26,7 +22,7 @@ sealed interface RecentsItem {
     }
 
     data class AppItem(
-        val app: LauncherApp,
+        val app: AppEntry,
         override val matchIndices: IntArray = IntArray(0),
     ) : RecentsItem {
         override val pkg: String get() = app.pkg
@@ -37,9 +33,8 @@ sealed interface RecentsItem {
 
 object RecentsSearch {
     private const val MAX_APP_RESULTS = 40
-    private const val HIGHLIGHT_COLOR = 0xFF60A5FA.toInt()
 
-    fun tasksForTab(allTasks: List<RecentsTask>, tab: RecentsTab): List<RecentsTask> = when (tab) {
+    fun tasksForTab(allTasks: List<AppTask>, tab: RecentsTab): List<AppTask> = when (tab) {
         RecentsTab.TOP -> allTasks.filter { it.display == AynActions.TOP }
         RecentsTab.BOTTOM -> allTasks.filter { it.display == AynActions.BOTTOM }
         RecentsTab.ALL -> allTasks
@@ -49,8 +44,8 @@ object RecentsSearch {
     // Non-empty query: matching running tasks (active tab first, then other screen),
     // followed by matching installed apps not already represented as a running task.
     fun buildItems(
-        allTasks: List<RecentsTask>,
-        installedApps: List<LauncherApp>,
+        allTasks: List<AppTask>,
+        installedApps: List<AppEntry>,
         usageScores: Map<String, Double>,
         activeTab: RecentsTab,
         query: String,
@@ -66,12 +61,12 @@ object RecentsSearch {
             RecentsTab.ALL -> null
         }
 
-        data class ScoredTask(val task: RecentsTask, val onActiveTab: Boolean, val score: Int, val indices: IntArray)
+        data class ScoredTask(val task: AppTask, val onActiveTab: Boolean, val score: Int, val indices: IntArray)
         val matchedTasks = ArrayList<ScoredTask>()
         val matchedTaskPkgs = HashSet<String>()
 
         for (task in allTasks) {
-            val m = LauncherApps.matchApp(task.label, task.pkg, q) ?: continue
+            val m = AppCatalog.matchApp(task.label, task.pkg, q) ?: continue
             val onTab = tabDisplay == null || task.display == tabDisplay
             matchedTasks.add(ScoredTask(task, onTab, m.score, m.indices))
             matchedTaskPkgs.add(task.pkg)
@@ -83,11 +78,11 @@ object RecentsSearch {
                 .thenBy { it.task.label.lowercase() },
         )
 
-        data class ScoredApp(val app: LauncherApp, val score: Int, val indices: IntArray)
+        data class ScoredApp(val app: AppEntry, val score: Int, val indices: IntArray)
         val matchedApps = ArrayList<ScoredApp>()
         for (app in installedApps) {
             if (app.pkg in matchedTaskPkgs) continue
-            val m = LauncherApps.matchApp(app.label, app.pkg, q) ?: continue
+            val m = AppCatalog.matchApp(app.label, app.pkg, q) ?: continue
             matchedApps.add(ScoredApp(app, m.score, m.indices))
         }
         matchedApps.sortWith(
@@ -100,27 +95,5 @@ object RecentsSearch {
         for (t in matchedTasks) out.add(RecentsItem.TaskItem(t.task, t.indices))
         for (a in matchedApps.take(MAX_APP_RESULTS)) out.add(RecentsItem.AppItem(a.app, a.indices))
         return out
-    }
-
-    fun highlightLabel(label: String, indices: IntArray, highlightColor: Int = HIGHLIGHT_COLOR): CharSequence {
-        if (indices.isEmpty() || label.isEmpty()) return label
-        val span = SpannableString(label)
-        var i = 0
-        while (i < indices.size) {
-            val start = indices[i]
-            if (start !in label.indices) {
-                i++
-                continue
-            }
-            var end = start + 1
-            while (i + 1 < indices.size && indices[i + 1] == end && end < label.length) {
-                end++
-                i++
-            }
-            span.setSpan(ForegroundColorSpan(highlightColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            span.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            i++
-        }
-        return span
     }
 }

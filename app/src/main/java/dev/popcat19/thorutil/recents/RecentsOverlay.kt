@@ -1,5 +1,12 @@
 package dev.popcat19.thorutil.recents
 
+import dev.popcat19.thorutil.apps.AppActions
+import dev.popcat19.thorutil.apps.AppCatalog
+import dev.popcat19.thorutil.apps.AppEntry
+import dev.popcat19.thorutil.apps.AppLibrary
+import dev.popcat19.thorutil.apps.AppTask
+import dev.popcat19.thorutil.apps.AppTasks
+import dev.popcat19.thorutil.apps.AppUsage
 import dev.popcat19.thorutil.features.assembly
 import dev.popcat19.thorutil.features.BackSession
 import dev.popcat19.thorutil.features.InputKey
@@ -51,11 +58,6 @@ import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
-import dev.popcat19.thorutil.launcher.LauncherActions
-import dev.popcat19.thorutil.launcher.LauncherApp
-import dev.popcat19.thorutil.launcher.LauncherApps
-import dev.popcat19.thorutil.launcher.LauncherStore
-import dev.popcat19.thorutil.launcher.LauncherUsage
 import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
 import dev.popcat19.thorutil.pmd.PmdColor
@@ -158,8 +160,8 @@ internal object RecentsOverlay : RecentsPort {
 
     private var overlayDisplay = AynActions.TOP
     private var activeTab = RecentsTab.TOP
-    private var allTasks: List<RecentsTask> = emptyList()
-    private var installedApps: List<LauncherApp> = emptyList()
+    private var allTasks: List<AppTask> = emptyList()
+    private var installedApps: List<AppEntry> = emptyList()
     private var usageScores: Map<String, Double> = emptyMap()
     private var shownItems: List<RecentsItem> = emptyList()
     private var selectedIndex = 0
@@ -290,10 +292,10 @@ internal object RecentsOverlay : RecentsPort {
                 display != null -> display
                 else -> AynActions.targetDisplay(app)
             }
-            val tasks = RecentsTasks.query(app)
+            val tasks = AppTasks.query(app)
             val pkgs = Prefs.recentsLockedPackages(app)
-            val favs = LauncherStore.favorites(app).toHashSet()
-            val quickScores = LauncherUsage.scores(app, refreshSystem = false)
+            val favs = AppLibrary.favorites(app).toHashSet()
+            val quickScores = AppUsage.scores(app, refreshSystem = false)
             val volOn = Prefs.appVolumeEnabled(app)
             val playing = if (volOn) {
                 AppVolumeController.refreshActive(app)
@@ -326,8 +328,8 @@ internal object RecentsOverlay : RecentsPort {
                 // Only an attached window can acquire input or receive its catalog results.
                 Bg.post {
                     if (!AynActions.acquireFocusLockOverride(app, targetDisplay) { shownSessionSeq == seq }) return@post
-                    val apps = LauncherApps.load(app)
-                    val freshScores = LauncherUsage.scores(app, refreshSystem = true)
+                    val apps = AppCatalog.load(app)
+                    val freshScores = AppUsage.scores(app, refreshSystem = true)
                     main.post {
                         if (shownSessionSeq != seq) return@post
                         installedApps = apps
@@ -376,9 +378,9 @@ internal object RecentsOverlay : RecentsPort {
         val seq = sessionSeq.get()
         val mseq = mutateSeq.get()
         Bg.post {
-            val tasks = RecentsTasks.query(app)
+            val tasks = AppTasks.query(app)
             val pkgs = Prefs.recentsLockedPackages(app)
-            val favs = LauncherStore.favorites(app).toHashSet()
+            val favs = AppLibrary.favorites(app).toHashSet()
             main.post {
                 if (!openFlag || sessionSeq.get() != seq || mutateSeq.get() != mseq) return@post
                 allTasks = tasks
@@ -1027,7 +1029,7 @@ internal object RecentsOverlay : RecentsPort {
     private fun showOnMain(
         app: Context,
         displayId: Int,
-        tasks: List<RecentsTask>,
+        tasks: List<AppTask>,
         pkgs: Set<String>,
         favs: Set<String>,
         scores: Map<String, Double>,
@@ -1636,7 +1638,7 @@ internal object RecentsOverlay : RecentsPort {
         }
     }
 
-    private fun clearableTasks(): List<RecentsTask> =
+    private fun clearableTasks(): List<AppTask> =
         if (searchQuery.isBlank()) {
             RecentsSearch.tasksForTab(allTasks, activeTab)
         } else {
@@ -2168,7 +2170,7 @@ internal object RecentsOverlay : RecentsPort {
         }
     }
 
-    private fun triggerLaunchApp(ctx: Context, appItem: LauncherApp, targetDisplay: Int) {
+    private fun triggerLaunchApp(ctx: Context, appItem: AppEntry, targetDisplay: Int) {
         val locked = AynActions.lockedDisplay()
         if (locked != null && targetDisplay == locked) {
             val name = RecentsState.screenName(locked)
@@ -2176,18 +2178,18 @@ internal object RecentsOverlay : RecentsPort {
             return
         }
         dismiss()
-        LauncherApps.launch(appItem, targetDisplay, ctx)
+        AppCatalog.launch(appItem, targetDisplay, ctx)
     }
 
-    private fun triggerFavorite(ctx: Context, appItem: LauncherApp) {
-        val fav = LauncherActions.toggleFavorite(ctx, appItem.pkg)
-        favoritePkgs = LauncherStore.favorites(ctx).toHashSet()
+    private fun triggerFavorite(ctx: Context, appItem: AppEntry) {
+        val fav = AppActions.toggleFavorite(ctx, appItem.pkg)
+        favoritePkgs = AppLibrary.favorites(ctx).toHashSet()
         val msg = if (fav) "Favorited: ${appItem.label}" else "Unfavorited: ${appItem.label}"
         Feedback.show(ctx, FeedbackType.RECENTS, msg, fav, overlayDisplay)
         rebuildList(keepSelection = true)
     }
 
-    private fun triggerOpen(ctx: Context, task: RecentsTask) {
+    private fun triggerOpen(ctx: Context, task: AppTask) {
         val locked = AynActions.lockedDisplay()
         if (locked != null && task.display == locked) {
             val name = RecentsState.screenName(locked)
@@ -2195,10 +2197,10 @@ internal object RecentsOverlay : RecentsPort {
             return
         }
         dismiss()
-        Bg.post { RecentsTasks.open(ctx, task) }
+        Bg.post { AppTasks.open(ctx, task) }
     }
 
-    private fun triggerClose(ctx: Context, task: RecentsTask) {
+    private fun triggerClose(ctx: Context, task: AppTask) {
         val locked = AynActions.lockedDisplay()
         if (locked != null && task.display == locked) {
             val name = RecentsState.screenName(locked)
@@ -2215,8 +2217,8 @@ internal object RecentsOverlay : RecentsPort {
         buzz(ctx, false)
         rebuildList(keepSelection = true)
         Bg.post {
-            val closed = RecentsTasks.close(ctx, task)
-            val updated = RecentsTasks.query(ctx)
+            val closed = AppTasks.close(ctx, task)
+            val updated = AppTasks.query(ctx)
             assembly.home.refreshTasksIfLive(updated)
             val pkgs = Prefs.recentsLockedPackages(ctx)
             main.post {
@@ -2231,7 +2233,7 @@ internal object RecentsOverlay : RecentsPort {
         }
     }
 
-    private fun triggerLock(ctx: Context, task: RecentsTask) {
+    private fun triggerLock(ctx: Context, task: AppTask) {
         val nowLocked = Prefs.toggleRecentsLockedPackage(ctx, task.pkg)
         lockedPkgs = Prefs.recentsLockedPackages(ctx)
         val msg = if (nowLocked) "Locked: ${task.label}" else "Unlocked: ${task.label}"
@@ -2239,7 +2241,7 @@ internal object RecentsOverlay : RecentsPort {
         rebuildList(keepSelection = true)
     }
 
-    private fun triggerMove(ctx: Context, task: RecentsTask) {
+    private fun triggerMove(ctx: Context, task: AppTask) {
         val target = RecentsState.otherDisplay(task.display)
         val locked = AynActions.lockedDisplay()
         if (locked != null && (target == locked || task.display == locked)) {
@@ -2252,8 +2254,8 @@ internal object RecentsOverlay : RecentsPort {
         allTasks = allTasks.map { if (it.rootId == task.rootId) it.copy(display = target) else it }
         rebuildList(keepSelection = true)
         Bg.post {
-            val moved = RecentsTasks.move(ctx, task) != null
-            val updated = RecentsTasks.query(ctx)
+            val moved = AppTasks.move(ctx, task) != null
+            val updated = AppTasks.query(ctx)
             assembly.home.refreshTasksIfLive(updated)
             val pkgs = Prefs.recentsLockedPackages(ctx)
             main.post {
@@ -2271,7 +2273,7 @@ internal object RecentsOverlay : RecentsPort {
     private fun triggerAppInfo(ctx: Context, pkg: String) {
         val display = overlayDisplay
         dismiss()
-        Bg.post { RecentsTasks.openAppInfoPkg(ctx, pkg, display) }
+        Bg.post { AppTasks.openAppInfoPkg(ctx, pkg, display) }
     }
 
     private fun triggerClearAll(ctx: Context) {
@@ -2288,7 +2290,7 @@ internal object RecentsOverlay : RecentsPort {
             rebuildList(keepSelection = true)
         }
         Bg.post {
-            val res = RecentsTasks.clearAll(ctx, targets)
+            val res = AppTasks.clearAll(ctx, targets)
             val msg = when {
                 res.cleared == 0 && res.skippedScreenLocked > 0 -> "Screen locked"
                 res.cleared == 0 && res.skippedLocked > 0 -> "All apps locked"
@@ -2297,7 +2299,7 @@ internal object RecentsOverlay : RecentsPort {
                 else -> "Cleared ${res.cleared}"
             }
             Feedback.show(ctx, FeedbackType.RECENTS, msg, res.cleared > 0, overlayDisplay)
-            val updated = RecentsTasks.query(ctx)
+            val updated = AppTasks.query(ctx)
             assembly.home.refreshTasksIfLive(updated)
             val pkgs = Prefs.recentsLockedPackages(ctx)
             main.post {

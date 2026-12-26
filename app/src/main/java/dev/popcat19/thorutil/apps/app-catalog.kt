@@ -1,4 +1,4 @@
-package dev.popcat19.thorutil.launcher
+package dev.popcat19.thorutil.apps
 
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -12,7 +12,7 @@ import dev.popcat19.thorutil.diag.DiagDomain
 import dev.popcat19.thorutil.diag.DiagLog
 import java.util.concurrent.Executors
 
-data class LauncherApp(
+data class AppEntry(
     val pkg: String,
     val label: String,
     val component: ComponentName,
@@ -21,8 +21,8 @@ data class LauncherApp(
 
 data class FuzzyMatch(val score: Int, val indices: IntArray)
 
-object LauncherApps {
-    internal data class HomeCatalog(val apps: List<LauncherApp>, val homePackages: Set<String>)
+object AppCatalog {
+    internal data class HomeCatalog(val apps: List<AppEntry>, val homePackages: Set<String>)
 
     private var homeCatalog: HomeCatalog? = null
     private var catalogLocales: String? = null
@@ -50,24 +50,24 @@ object LauncherApps {
         val locales = ctx.resources.configuration.locales.toLanguageTags()
         val cached = homeCatalog
         if (!stale.getAndSet(false) && !force && cached != null && catalogLocales == locales) return cached
-        return HomeCatalog(load(ctx), LauncherUsage.homePackages(ctx)).also {
+        return HomeCatalog(load(ctx), AppUsage.homePackages(ctx)).also {
             homeCatalog = it
             catalogLocales = locales
         }
     }
 
-    fun load(ctx: Context): List<LauncherApp> {
+    fun load(ctx: Context): List<AppEntry> {
         val pm = ctx.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val seen = HashSet<String>()
-        val out = ArrayList<LauncherApp>()
+        val out = ArrayList<AppEntry>()
         for (ri in pm.queryIntentActivities(intent, 0)) {
             val ai = ri.activityInfo ?: continue
             val comp = ComponentName(ai.packageName, ai.name)
             if (!seen.add(comp.flattenToShortString())) continue
             val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(ai.packageName)
             val icon = runCatching { ri.loadIcon(pm) }.getOrElse { pm.defaultActivityIcon }
-            out.add(LauncherApp(ai.packageName, label, comp, icon))
+            out.add(AppEntry(ai.packageName, label, comp, icon))
         }
         return out.sortedBy { it.label.lowercase() }
     }
@@ -117,27 +117,27 @@ object LauncherApps {
     fun score(label: String, query: String): Int? = match(label, query)?.score
 
     fun filter(
-        apps: List<LauncherApp>,
+        apps: List<AppEntry>,
         query: String,
         usageScores: Map<String, Double> = emptyMap(),
-    ): List<LauncherApp> {
+    ): List<AppEntry> {
         if (query.isBlank()) return apps
         return apps.mapNotNull { a -> matchApp(a.label, a.pkg, query)?.let { a to it.score } }
             .sortedWith(
-                compareByDescending<Pair<LauncherApp, Int>> { it.second }
+                compareByDescending<Pair<AppEntry, Int>> { it.second }
                     .thenByDescending { usageScores[it.first.pkg] ?: 0.0 }
                     .thenBy { it.first.label.lowercase() },
             )
             .map { it.first }
     }
 
-    fun launch(app: LauncherApp, display: Int, ctx: Context, dismissOtherIme: Boolean = false) {
+    fun launch(app: AppEntry, display: Int, ctx: Context, dismissOtherIme: Boolean = false) {
         val requested = SystemClock.uptimeMillis()
         val context = ctx.applicationContext
         val comp = app.component.flattenToShortString().filter { it.isLetterOrDigit() || it in "._/$" }
         launches.execute {
             val dequeued = SystemClock.uptimeMillis()
-            if (dismissOtherIme) LauncherIme.dismissOtherNow(context)
+            if (dismissOtherIme) OtherIme.dismissOtherNow(context)
             val sent = SystemClock.uptimeMillis()
             val result = Priv.sh("am start --display $display -f 0x10200000 -n '$comp'")
             if (DiagLog.isEnabled()) {
@@ -146,7 +146,7 @@ object LauncherApps {
                     "commandMs" to SystemClock.uptimeMillis() - sent, "code" to result.code,
                 ))
             }
-            if (result.code == 0 && !result.out.contains("Error:")) LauncherUsage.record(context, app.pkg)
+            if (result.code == 0 && !result.out.contains("Error:")) AppUsage.record(context, app.pkg)
         }
     }
 }

@@ -1,5 +1,14 @@
 package dev.popcat19.thorutil.launcher
 
+import dev.popcat19.thorutil.apps.AppActions
+import dev.popcat19.thorutil.apps.AppCatalog
+import dev.popcat19.thorutil.apps.AppEntry
+import dev.popcat19.thorutil.apps.AppLibrary
+import dev.popcat19.thorutil.apps.AppTask
+import dev.popcat19.thorutil.apps.AppTasks
+import dev.popcat19.thorutil.apps.AppUsage
+import dev.popcat19.thorutil.apps.OtherIme
+import dev.popcat19.thorutil.apps.highlightLabel
 import dev.popcat19.thorutil.features.assembly
 // Purpose: Render Home panels and route overlay requests through the Recents port.
 
@@ -77,9 +86,6 @@ import dev.popcat19.thorutil.pmd.resolvePmdButtonArgb
 import dev.popcat19.thorutil.pmd.resolvePmdInputArgb
 import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.PromptRowBar
-import dev.popcat19.thorutil.recents.RecentsSearch
-import dev.popcat19.thorutil.recents.RecentsTask
-import dev.popcat19.thorutil.recents.RecentsTasks
 import java.util.EnumMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -87,17 +93,17 @@ import kotlin.math.abs
 import kotlin.math.max
 
 open class LauncherActivity : Activity() {
-    private var all: List<LauncherApp> = emptyList()
+    private var all: List<AppEntry> = emptyList()
     private var homePackages: Set<String> = emptySet()
     private var catalogLoaded = false
     private var renderedQuery: String? = null
     private var renderedCols = 0
     private var renderedFavCols = 0
-    private var shown: List<LauncherApp> = emptyList()
+    private var shown: List<AppEntry> = emptyList()
     private var usageScores: Map<String, Double> = emptyMap()
-    private var favApps: List<LauncherApp> = emptyList()
-    private var freqApps: List<LauncherApp> = emptyList()
-    private var visibleTasks: List<RecentsTask> = emptyList()
+    private var favApps: List<AppEntry> = emptyList()
+    private var freqApps: List<AppEntry> = emptyList()
+    private var visibleTasks: List<AppTask> = emptyList()
     private var display = 0
 
     @Volatile private var imeUp = false
@@ -219,7 +225,7 @@ open class LauncherActivity : Activity() {
             return true
         }
 
-        fun refreshTasksIfLive(tasks: List<RecentsTask>) {
+        fun refreshTasksIfLive(tasks: List<AppTask>) {
             for (a in live.values) {
                 a.runOnUiThread { a.renderTasks(tasks) }
             }
@@ -942,8 +948,8 @@ open class LauncherActivity : Activity() {
         fun current() = generation == refreshGen && !isFinishing && !isDestroyed
         homeLoad.execute {
             val started = SystemClock.uptimeMillis()
-            val catalog = LauncherApps.homeCatalog(ctx, force)
-            val scores = LauncherUsage.scores(ctx, refreshSystem = false)
+            val catalog = AppCatalog.homeCatalog(ctx, force)
+            val scores = AppUsage.scores(ctx, refreshSystem = false)
             val loaded = SystemClock.uptimeMillis()
             runOnUiThread {
                 if (!current()) return@runOnUiThread
@@ -964,13 +970,13 @@ open class LauncherActivity : Activity() {
                     ))
                 }
             }
-            val tasks = RecentsTasks.query(ctx)
+            val tasks = AppTasks.query(ctx)
             runOnUiThread {
                 if (!current()) return@runOnUiThread
                 renderTasks(tasks)
                 onApps()
             }
-            val freshScores = LauncherUsage.scores(ctx)
+            val freshScores = AppUsage.scores(ctx)
             runOnUiThread {
                 if (!current()) return@runOnUiThread
                 usageScores = freshScores
@@ -1235,7 +1241,7 @@ open class LauncherActivity : Activity() {
         if (card !in availableCards()) return
         userInteractedSinceResume = true
         if (card != BentoCard.ALL_APPS && (imeActive || imeUp)) dismissIme()
-        if (dismissOtherIme && display == AynActions.BOTTOM) LauncherIme.dismissOther(this)
+        if (dismissOtherIme && display == AynActions.BOTTOM) OtherIme.dismissOther(this)
         if (navLevel == NavLevel.INSIDE && selectedCard != card) {
             navLevel = NavLevel.CARDS
         }
@@ -1475,7 +1481,7 @@ open class LauncherActivity : Activity() {
     private fun isMediaActive(): Boolean =
         ::mediaCard.isInitialized && mediaCard.visibility == View.VISIBLE && mediaOk
 
-    private fun currentSelectedApp(): LauncherApp? = when (selectedCard) {
+    private fun currentSelectedApp(): AppEntry? = when (selectedCard) {
         BentoCard.FAVORITES -> favApps.getOrNull(innerIdx(BentoCard.FAVORITES))
         BentoCard.FREQUENT -> freqApps.getOrNull(innerIdx(BentoCard.FREQUENT))
         BentoCard.ALL_APPS -> shown.getOrNull(innerIdx(BentoCard.ALL_APPS))
@@ -1552,7 +1558,7 @@ open class LauncherActivity : Activity() {
                             add(promptItem(PromptGlyph.START, "→ $other", enabled = !isEmpty))
                         } else {
                             val selApp = currentSelectedApp()
-                            val fav = selApp != null && LauncherStore.isFavorite(this@LauncherActivity, selApp.pkg)
+                            val fav = selApp != null && AppLibrary.isFavorite(this@LauncherActivity, selApp.pkg)
                             add(promptItem(PromptGlyph.L2L3, if (fav) "Unfav" else "Fav", enabled = !isEmpty, selected = fav))
                             val other = if (display == AynActions.BOTTOM) "Top" else "Bot"
                             add(promptItem(PromptGlyph.START, "→ $other", enabled = !isEmpty))
@@ -1600,10 +1606,10 @@ open class LauncherActivity : Activity() {
 
     private fun applyFilter(force: Boolean = false): Boolean {
         val q = search.text.toString()
-        val fav = LauncherStore.favorites(this)
+        val fav = AppLibrary.favorites(this)
         val favorites = fav.mapNotNull { p -> all.firstOrNull { it.pkg == p } }
-        val frequent = LauncherUsage.topFrequent(all, usageScores, exclude = fav.toHashSet(), homes = homePackages)
-        val filtered = LauncherApps.filter(all, q, usageScores)
+        val frequent = AppUsage.topFrequent(all, usageScores, exclude = fav.toHashSet(), homes = homePackages)
+        val filtered = AppCatalog.filter(all, q, usageScores)
         val cols = favCols()
         var changed = false
         val rebuildBento = force || cols != renderedFavCols
@@ -1676,7 +1682,7 @@ open class LauncherActivity : Activity() {
                     })
                     continue
                 }
-                val match = if (query.isNotBlank()) LauncherApps.matchApp(a.label, a.pkg, query) else null
+                val match = if (query.isNotBlank()) AppCatalog.matchApp(a.label, a.pkg, query) else null
                 val cell = LinearLayout(uiCtx).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
@@ -1698,7 +1704,7 @@ open class LauncherActivity : Activity() {
                         typeface = PmdFonts.fredokaTypeface(this@LauncherActivity, 500)
                         setTextColor(pmd.base05Argb)
                         text = if (match != null && match.indices.isNotEmpty()) {
-                            RecentsSearch.highlightLabel(a.label, match.indices, pmd.base07Argb)
+                            highlightLabel(a.label, match.indices, pmd.base07Argb)
                         } else {
                             a.label
                         }
@@ -1728,7 +1734,7 @@ open class LauncherActivity : Activity() {
         container: LinearLayout,
         card: LinearLayout,
         cardId: BentoCard,
-        apps: List<LauncherApp>,
+        apps: List<AppEntry>,
         cols: Int,
     ): List<View> {
         container.removeAllViews()
@@ -1801,9 +1807,9 @@ open class LauncherActivity : Activity() {
         return cells
     }
 
-    private fun renderTasks(tasks: List<RecentsTask>, force: Boolean = false) {
+    private fun renderTasks(tasks: List<AppTask>, force: Boolean = false) {
         val next = tasks.sortedWith(
-            compareByDescending<RecentsTask> { it.display == display }
+            compareByDescending<AppTask> { it.display == display }
                 .thenByDescending { it.visible },
         ).take(6)
         if (!force && next == visibleTasks && tasksList.childCount != 0) return
@@ -1872,7 +1878,7 @@ open class LauncherActivity : Activity() {
                 })
                 setOnClickListener {
                     selectCardForPointerAction(BentoCard.RUNNING, idx)
-                    Bg.post { RecentsTasks.open(applicationContext, task) }
+                    Bg.post { AppTasks.open(applicationContext, task) }
                 }
                 setOnLongClickListener {
                     selectCardForPointerAction(BentoCard.RUNNING, idx)
@@ -2247,24 +2253,24 @@ open class LauncherActivity : Activity() {
         scrim.requestFocus()
     }
 
-    private fun showTaskMenu(task: RecentsTask) {
+    private fun showTaskMenu(task: AppTask) {
         val other = if (task.display == AynActions.BOTTOM) "Top" else "Bottom"
         showPmdMenu(
             title = task.label,
             items = listOf(
                 PmdMenuItem(if (task.pinned) "Restore ${task.label}" else "Switch to ${task.label}") {
-                    Bg.post { RecentsTasks.open(applicationContext, task) }
+                    Bg.post { AppTasks.open(applicationContext, task) }
                 },
                 PmdMenuItem("Move to $other") {
                     Bg.post {
-                        if (RecentsTasks.move(applicationContext, task) != null) {
-                            val updated = RecentsTasks.query(applicationContext)
+                        if (AppTasks.move(applicationContext, task) != null) {
+                            val updated = AppTasks.query(applicationContext)
                             refreshTasksIfLive(updated)
                         }
                     }
                 },
                 PmdMenuItem("App info") {
-                    LauncherActions.appInfo(this, task.pkg)
+                    AppActions.appInfo(this, task.pkg)
                 },
                 PmdMenuItem("Close", danger = true) {
                     val lockedDisp = AynActions.lockedDisplay()
@@ -2275,8 +2281,8 @@ open class LauncherActivity : Activity() {
                         renderTasks(visibleTasks.filterNot { it.rootId == task.rootId })
                     }
                     Bg.post {
-                        RecentsTasks.close(applicationContext, task)
-                        val updated = RecentsTasks.query(applicationContext)
+                        AppTasks.close(applicationContext, task)
+                        val updated = AppTasks.query(applicationContext)
                         refreshTasksIfLive(updated)
                     }
                 },
@@ -2284,9 +2290,9 @@ open class LauncherActivity : Activity() {
         )
     }
 
-    private fun launchApp(a: LauncherApp, targetDisplay: Int = display) {
+    private fun launchApp(a: AppEntry, targetDisplay: Int = display) {
         if (imeActive || imeUp) dismissIme()
-        LauncherApps.launch(a, targetDisplay, applicationContext, dismissOtherIme = display == AynActions.BOTTOM)
+        AppCatalog.launch(a, targetDisplay, applicationContext, dismissOtherIme = display == AynActions.BOTTOM)
     }
 
     private fun openThorUtilSettings() {
@@ -2331,7 +2337,7 @@ open class LauncherActivity : Activity() {
             }
             BentoCard.FAVORITES, BentoCard.FREQUENT, BentoCard.ALL_APPS -> {
                 val app = currentSelectedApp() ?: return
-                LauncherActions.toggleFavorite(this, app.pkg)
+                AppActions.toggleFavorite(this, app.pkg)
                 applyFilter()
             }
             BentoCard.MEDIA -> Unit
@@ -2344,8 +2350,8 @@ open class LauncherActivity : Activity() {
             BentoCard.RUNNING -> {
                 val task = visibleTasks.getOrNull(innerIdx(BentoCard.RUNNING)) ?: return
                 Bg.post {
-                    if (RecentsTasks.move(applicationContext, task) != null) {
-                        val updated = RecentsTasks.query(applicationContext)
+                    if (AppTasks.move(applicationContext, task) != null) {
+                        val updated = AppTasks.query(applicationContext)
                         refreshTasksIfLive(updated)
                     }
                 }
@@ -2367,7 +2373,7 @@ open class LauncherActivity : Activity() {
             BentoCard.MEDIA -> null
         } ?: return
         if (imeActive || imeUp) dismissIme()
-        LauncherActions.appInfo(this, pkg)
+        AppActions.appInfo(this, pkg)
     }
 
     private fun triggerCardQuickX() {
@@ -2555,7 +2561,7 @@ open class LauncherActivity : Activity() {
             }
             BentoCard.RUNNING -> {
                 visibleTasks.getOrNull(innerIdx(BentoCard.RUNNING))?.let { task ->
-                    Bg.post { RecentsTasks.open(applicationContext, task) }
+                    Bg.post { AppTasks.open(applicationContext, task) }
                 }
             }
             BentoCard.FAVORITES -> favApps.getOrNull(innerIdx(BentoCard.FAVORITES))?.let { launchApp(it) }
@@ -2643,8 +2649,8 @@ open class LauncherActivity : Activity() {
         }
     }
 
-    private fun showMenu(a: LauncherApp) {
-        val fav = LauncherStore.isFavorite(this, a.pkg)
+    private fun showMenu(a: AppEntry) {
+        val fav = AppLibrary.isFavorite(this, a.pkg)
         val other = if (display == AynActions.BOTTOM) "Top" else "Bottom"
         val otherDisplay = if (display == AynActions.BOTTOM) AynActions.TOP else AynActions.BOTTOM
         val items = ArrayList<PmdMenuItem>()
@@ -2652,14 +2658,14 @@ open class LauncherActivity : Activity() {
             launchApp(a, otherDisplay)
         })
         items.add(PmdMenuItem(if (fav) "Unfavorite" else "Favorite") {
-            LauncherActions.toggleFavorite(this, a.pkg)
+            AppActions.toggleFavorite(this, a.pkg)
             applyFilter()
         })
         if (fav) {
             val favIdx = favApps.indexOfFirst { it.pkg == a.pkg }
             if (favIdx > 0) {
                 items.add(PmdMenuItem("Move earlier") {
-                    LauncherStore.moveFavorite(this, a.pkg, -1)
+                    AppLibrary.moveFavorite(this, a.pkg, -1)
                     applyFilter()
                     val i = favApps.indexOfFirst { it.pkg == a.pkg }
                     if (i >= 0) {
@@ -2670,7 +2676,7 @@ open class LauncherActivity : Activity() {
             }
             if (favIdx in 0 until favApps.lastIndex) {
                 items.add(PmdMenuItem("Move later") {
-                    LauncherStore.moveFavorite(this, a.pkg, 1)
+                    AppLibrary.moveFavorite(this, a.pkg, 1)
                     applyFilter()
                     val i = favApps.indexOfFirst { it.pkg == a.pkg }
                     if (i >= 0) {
@@ -2681,10 +2687,10 @@ open class LauncherActivity : Activity() {
             }
         }
         items.add(PmdMenuItem("App info") {
-            LauncherActions.appInfo(this, a.pkg)
+            AppActions.appInfo(this, a.pkg)
         })
         items.add(PmdMenuItem("Uninstall", danger = true) {
-            LauncherActions.uninstall(
+            AppActions.uninstall(
                 act = this,
                 pkg = a.pkg,
                 onPrivilegedFallback = { confirmUninstall ->

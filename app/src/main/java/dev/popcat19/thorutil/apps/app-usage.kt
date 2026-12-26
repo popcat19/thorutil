@@ -1,4 +1,4 @@
-package dev.popcat19.thorutil.launcher
+package dev.popcat19.thorutil.apps
 
 import android.content.Context
 import android.content.Intent
@@ -10,7 +10,7 @@ import kotlin.math.sqrt
 // Combines Android's weekly usage stats (via privileged dumpsys) with local launch frecency
 // so the Home "Frequent" row and fuzzy search tie-breaking work immediately without requiring
 // manual Usage Access permission.
-object LauncherUsage {
+object AppUsage {
     private const val SYS_CACHE_MS = 5 * 60_000L
     private const val HALF_LIFE_MS = 7.0 * 24.0 * 3600.0 * 1000.0
     private const val RECENT_BOOST_MS = 24.0 * 3600.0 * 1000.0
@@ -26,7 +26,7 @@ object LauncherUsage {
     private var cachedSysAt = 0L
 
     fun record(ctx: Context, pkg: String) {
-        LauncherStore.recordLaunch(ctx, pkg)
+        AppLibrary.recordLaunch(ctx, pkg)
     }
 
     fun homePackages(ctx: Context): Set<String> {
@@ -48,7 +48,7 @@ object LauncherUsage {
             out[pkg] = score
         }
         val now = System.currentTimeMillis()
-        for ((pkg, pair) in LauncherStore.localUsage(ctx)) {
+        for ((pkg, pair) in AppLibrary.localUsage(ctx)) {
             val (count, lastAt) = pair
             val localScore = scoreLocal(count, lastAt, now)
             if (localScore > 0.05) {
@@ -67,19 +67,19 @@ object LauncherUsage {
     }
 
     fun topFrequent(
-        apps: List<LauncherApp>,
+        apps: List<AppEntry>,
         scores: Map<String, Double>,
         exclude: Set<String>,
         homes: Set<String>,
         limit: Int = 8,
-    ): List<LauncherApp> {
+    ): List<AppEntry> {
         return apps.asSequence()
             .filter { it.pkg !in exclude && it.pkg !in homes }
             .mapNotNull { a ->
                 val s = scores[a.pkg] ?: 0.0
                 if (s > 0.05) a to s else null
             }
-            .sortedWith(compareByDescending<Pair<LauncherApp, Double>> { it.second }.thenBy { it.first.label.lowercase() })
+            .sortedWith(compareByDescending<Pair<AppEntry, Double>> { it.second }.thenBy { it.first.label.lowercase() })
             .take(limit)
             .map { it.first }
             .toList()

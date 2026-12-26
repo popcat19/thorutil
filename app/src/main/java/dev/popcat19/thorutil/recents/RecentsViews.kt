@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.recents
 
+import dev.popcat19.thorutil.apps.highlightLabel
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -621,7 +622,7 @@ internal object RecentsViews {
             }
         }
         val titleTv = TextView(ctx).apply {
-            text = RecentsSearch.highlightLabel(item.label, item.matchIndices, pmd.base07Argb)
+            text = highlightLabel(item.label, item.matchIndices, pmd.base07Argb)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = PmdFonts.fredokaTypeface(ctx, 500)
             setTextColor(pmd.base05Argb)

@@ -1,4 +1,4 @@
-package dev.popcat19.thorutil.launcher
+package dev.popcat19.thorutil.apps
 
 import android.content.Context
 import dev.popcat19.thorutil.Bg
@@ -11,7 +11,7 @@ import dev.popcat19.thorutil.diag.DiagLog
 
 // Bottom home cannot hide a keyboard owned by the top screen (hideSoftInput only reaches our own
 // window), so a tap or launch there sends Back to the screen holding the IME instead.
-object LauncherIme {
+object OtherIme {
     private fun imeShown(): Boolean =
         Priv.sh("dumpsys input_method | grep -m1 'mInputShown='").out.contains("mInputShown=true")
 
