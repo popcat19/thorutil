@@ -84,7 +84,7 @@ internal fun SaturationCard(uiActive: Boolean) {
             Text(editor.message.ifEmpty { "Checking both screens…" }, style = MaterialTheme.typography.bodySmall)
             if (editor.message.isNotEmpty()) PmdActionRow { PmdButton("Check again", editor::refresh) }
         } else {
-            val presets = listOf(SaturationControl.DEFAULT_LEVEL, 80, 90, 100)
+            val presets = listOf(70, 80, 90, 100)
             Text(
                 if (editor.comparing) "Comparing original · ${current.original}%"
                 else "Both screens · ${current.level}% · Original ${current.original}%",

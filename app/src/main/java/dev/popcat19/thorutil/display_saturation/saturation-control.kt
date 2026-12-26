@@ -86,7 +86,7 @@ internal class SaturationControl(
     }
 
     companion object {
-        const val DEFAULT_LEVEL = 70
+        const val DEFAULT_LEVEL = 80
         private var instance: SaturationControl? = null
 
         @Synchronized

@@ -101,17 +101,17 @@ class SaturationTest {
 
     @Test fun stockStaysUntouchedUntilOptInAndRestoreDisablesAuto() {
         assertEquals(SaturationState(100, 100, false), control.inspect())
-        assertEquals(70, control.optInLevel(100))
+        assertEquals(80, control.optInLevel(100))
         control.reapply()
         assertTrue(shell.writes.isEmpty())
-        assertEquals(SaturationState(70, 100, true), control.auto(true))
-        assertEquals(70, shell.level)
+        assertEquals(SaturationState(80, 100, true), control.auto(true))
+        assertEquals(80, shell.level)
         shell.level = 100
         SaturationControl(prefs, shell.display).reapply()
-        assertEquals(70, shell.level)
+        assertEquals(80, shell.level)
         assertEquals(SaturationState(100, 100, false), control.restore())
         control.reapply()
-        assertEquals(listOf(70, 70, 100), shell.writes)
+        assertEquals(listOf(80, 80, 100), shell.writes)
     }
 
     @Test fun optingInRespectsCustomAndExplicitStockSelections() {
