@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.trackpad
 
+import dev.popcat19.thorutil.ThemePalette
 import dev.popcat19.thorutil.features.assembly
 import dev.popcat19.thorutil.features.PointerPort
 import android.app.KeyguardManager
@@ -21,7 +22,6 @@ import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.feedback.Feedback
-import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdPalette
 import java.io.IOException
 import java.io.InputStream
@@ -95,7 +95,7 @@ internal object TrackpadSession : PointerPort {
                 if (!switchMode) return@launch
                 previous?.join()
             }
-            val palette = PmdColor.resolve(ctx)
+            val palette = ThemePalette.resolve(ctx)
             if (absolute && Prefs.trackpadAimMirror(ctx)) requestTrackpadMirror(ctx)
             else start(ctx, palette, flat = absolute || Feedback.a11y != null, absolute, fromShortcut = true)
         }
@@ -163,7 +163,7 @@ internal object TrackpadSession : PointerPort {
             try {
                 previous.cancel()
                 previous.join()
-                val palette = PmdColor.resolve(ctx)
+                val palette = ThemePalette.resolve(ctx)
                 if (nextAbsolute && Prefs.trackpadAimMirror(ctx)) requestTrackpadMirror(ctx)
                 else start(ctx, palette, flat = nextAbsolute || (relativeFlat ?: (Feedback.a11y != null)),
                     absolute = nextAbsolute, fromShortcut = true)

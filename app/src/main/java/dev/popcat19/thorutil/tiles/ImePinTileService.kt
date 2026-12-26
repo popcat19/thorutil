@@ -1,9 +1,8 @@
 package dev.popcat19.thorutil.tiles
 
+import dev.popcat19.thorutil.settings_actions.PinActions
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import dev.popcat19.thorutil.Bg
-import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.PinMode
 import dev.popcat19.thorutil.Prefs
 
@@ -17,11 +16,7 @@ class ImePinTileService : TileService() {
             Prefs.pinMode(this) == PinMode.BOTTOM -> PinMode.TOP
             else -> PinMode.OFF
         }
-        Prefs.setPin(this, next != PinMode.OFF, if (next == PinMode.OFF) Prefs.pinMode(this) else next)
-        Bg.post {
-            PinMode.apply(next)
-            KeeperService.sync(applicationContext)
-        }
+        PinActions.set(this, next != PinMode.OFF, if (next == PinMode.OFF) Prefs.pinMode(this) else next, apply = next)
         render()
     }
 

@@ -1,6 +1,7 @@
 package dev.popcat19.thorutil.features
 
-import androidx.compose.foundation.background
+import dev.popcat19.thorutil.settings_actions.FanActions
+import dev.popcat19.thorutil.settings_actions.PerfActions
 import dev.popcat19.thorutil.*
 import dev.popcat19.thorutil.pmd.*
 
@@ -25,12 +26,7 @@ internal val performanceFeatures = listOf(
             val managed = Prefs.fanManaged(context)
             listOf(
                 PmdQuickAction(PromptGlyph.X, if (managed) "Smart off" else "Smart on") {
-                    val next = !managed
-                    Prefs.setFanManaged(context, next)
-                    services.background {
-                        if (next) FanDaemon.start(context, forceTakeover = true) else FanDaemon.stop(context)
-                        services.syncKeeper(context.applicationContext)
-                    }
+                    FanActions.setManaged(context, !managed)
                     onBumpPrefs()
                 },
             )
@@ -51,12 +47,7 @@ internal val performanceFeatures = listOf(
             val on = Prefs.perfAdaptive(context)
             listOf(
                 PmdQuickAction(PromptGlyph.X, if (on) "Adaptive off" else "Adaptive on") {
-                    val next = !on
-                    Prefs.setPerfAdaptive(context, next)
-                    services.background {
-                        if (next) PerfDaemon.start(context) else PerfDaemon.stop(context)
-                        services.syncKeeper(context.applicationContext)
-                    }
+                    PerfActions.setAdaptive(context, !on)
                     onBumpPrefs()
                 },
             )

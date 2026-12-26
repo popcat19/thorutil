@@ -59,10 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.popcat19.thorutil.Bg
-import dev.popcat19.thorutil.PinMode
-import dev.popcat19.thorutil.diag.DiagDomain
-import dev.popcat19.thorutil.diag.DiagLog
 
 // Purpose: Paints the PMD field shell and placeholder and manages native editing.
 
@@ -113,9 +109,7 @@ fun PmdTextField(
         keyboardController?.hide()
         val imm = ctx.getSystemService(InputMethodManager::class.java)
         val ok = imm?.hideSoftInputFromWindow(view.windowToken, 0)
-        DiagLog.log(
-            "settings",
-            DiagDomain.IME,
+        PmdFieldHost.current.log(
             "textfield_hide_ime",
             mapOf("placeholder" to placeholder, "immOk" to ok, "imeVis" to imeVisible),
         )
@@ -126,11 +120,9 @@ fun PmdTextField(
         imeWasVisible = false
         imeOpenedAtMs = SystemClock.uptimeMillis()
         editing = true
-        DiagLog.log(
-            "settings",
-            DiagDomain.IME,
+        PmdFieldHost.current.log(
             "textfield_start_edit",
-            mapOf("placeholder" to placeholder, "pin" to PinMode.current(ctx.applicationContext).label),
+            mapOf("placeholder" to placeholder, "pin" to PmdFieldHost.current.keyboardTarget(ctx)),
         )
         onEditingChange?.invoke(true, false)
     }
@@ -140,9 +132,7 @@ fun PmdTextField(
         editing = false
         inputHadFocus = false
         imeWasVisible = false
-        DiagLog.log(
-            "settings",
-            DiagDomain.IME,
+        PmdFieldHost.current.log(
             "textfield_finish_edit",
             mapOf("placeholder" to placeholder, "restoreShell" to restoreShell),
         )
@@ -159,9 +149,7 @@ fun PmdTextField(
 
     LaunchedEffect(imeVisible, editing) {
         if (editing) {
-            DiagLog.log(
-                "settings",
-                DiagDomain.IME,
+            PmdFieldHost.current.log(
                 "textfield_insets",
                 mapOf(
                     "placeholder" to placeholder,
@@ -225,33 +213,25 @@ fun PmdTextField(
                     imm?.restartInput(view)
                     val shown = imm?.showSoftInput(view, 0)
                     view.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
-                    DiagLog.log(
-                        "settings",
-                        DiagDomain.IME,
+                    PmdFieldHost.current.log(
                         "textfield_show_ime",
                         mapOf("pass" to "initial", "immOk" to shown, "hasFocus" to view.hasFocus()),
                     )
                 }
             }
-            val app = ctx.applicationContext
-            if (PinMode.current(app) != PinMode.OFF) {
-                Bg.post {
-                    val rebound = PinMode.rebindIme(app)
-                    view.postDelayed({
-                        if (editing) {
-                            keyboardController?.show()
-                            imm?.restartInput(view)
-                            val shown = imm?.showSoftInput(view, 0)
-                            view.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
-                            DiagLog.log(
-                                "settings",
-                                DiagDomain.IME,
-                                "textfield_show_ime",
-                                mapOf("pass" to "rebind", "rebound" to rebound, "immOk" to shown),
-                            )
-                        }
-                    }, 90L)
-                }
+            PmdFieldHost.current.retargetKeyboard(ctx) { rebound ->
+                view.postDelayed({
+                    if (editing) {
+                        keyboardController?.show()
+                        imm?.restartInput(view)
+                        val shown = imm?.showSoftInput(view, 0)
+                        view.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+                        PmdFieldHost.current.log(
+                            "textfield_show_ime",
+                            mapOf("pass" to "rebind", "rebound" to rebound, "immOk" to shown),
+                        )
+                    }
+                }, 90L)
             }
         }
     }

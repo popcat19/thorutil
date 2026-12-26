@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.features
 
+import dev.popcat19.thorutil.settings_actions.AutoLaunchActions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,7 +90,7 @@ internal val systemFeatures = listOf(
             if (apps.isNotEmpty()) {
                 listOf(
                     PmdQuickAction(PromptGlyph.X, "Run now") {
-                        services.background { AutoLaunch.runBootLaunch(context) }
+                        AutoLaunchActions.runNow(context)
                     },
                 )
             } else {
@@ -137,7 +138,7 @@ internal val systemFeatures = listOf(
             )
         },
         content = {
-            PmdThemeCard(
+            ThemeCard(
                 inheritM3 = inheritM3,
                 m3Hue = m3SeedHue,
                 manualHue = manualHue,

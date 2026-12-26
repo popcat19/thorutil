@@ -1,11 +1,11 @@
 package dev.popcat19.thorutil.tiles
 
+import dev.popcat19.thorutil.settings_actions.RotationActions
 import dev.popcat19.thorutil.feedback.Feedback
 import dev.popcat19.thorutil.feedback.FeedbackType
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import dev.popcat19.thorutil.Bg
-import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.Rotation
 import dev.popcat19.thorutil.RotationMode
@@ -27,8 +27,7 @@ class RotationTileService : TileService() {
 
     private fun cycle() {
         val mode = Prefs.rotation(this).next(Prefs.rotationReverseInCycle(this))
-        Prefs.setRotation(this, mode)
-        KeeperService.sync(applicationContext)
+        RotationActions.setMode(this, mode)
         Feedback.show(this, FeedbackType.ROTATION, "Rotation: ${mode.label}", mode == RotationMode.AUTO)
         render()
     }

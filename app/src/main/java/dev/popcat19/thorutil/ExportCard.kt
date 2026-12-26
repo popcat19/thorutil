@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.settings_actions.ImportEffects
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,10 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import dev.popcat19.thorutil.audio.AppVolumeController
-import dev.popcat19.thorutil.audio.AppVolumeStore
-import dev.popcat19.thorutil.ayn.AynActions
-import dev.popcat19.thorutil.features.assembly
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
 import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdBadge
@@ -95,26 +92,7 @@ fun ExportCard(
             val r = withContext(Dispatchers.IO) {
                 runCatching {
                     val n = import.apply(Prefs.prefs(ctx))
-                    if (Export.Section.VOLUME in selected) {
-                        AppVolumeStore.reload(ctx)
-                        AppVolumeController.sync(ctx.applicationContext)
-                    }
-                    KeeperService.sync(ctx.applicationContext)
-                    if (Export.Section.MOUSE in selected && Daemon.state().running) Daemon.restart(ctx)
-                    if (Export.Section.FAN in selected && FanDaemon.state().running) {
-                        if (Prefs.fanManaged(ctx)) FanDaemon.restart(ctx) else FanDaemon.stop(ctx)
-                    }
-                    if (Export.Section.PERF in selected) {
-                        if (Prefs.perfAdaptive(ctx)) {
-                            if (!PerfDaemon.state().running) PerfDaemon.start(ctx)
-                        } else if (PerfDaemon.state().running) {
-                            PerfDaemon.stop(ctx)
-                        }
-                    }
-                    if (Export.Section.AYN in selected && !Prefs.aynScreenLock(ctx)) AynActions.unlock(ctx, notify = false)
-                    if (Export.Section.RECENTS in selected && !Prefs.recentsOverlay(ctx)) assembly.recents.dismiss()
-                    if (Export.Section.LAUNCHER in selected) assembly.home.sync(ctx)
-                    if (Export.Section.THEME in selected) assembly.home.refreshThemeIfLive()
+                    ImportEffects.apply(ctx.applicationContext, selected)
                     n
                 }
             }

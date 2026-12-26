@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.settings_actions.AutoLaunchActions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +16,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,29 +36,23 @@ import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.controlNest
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
 fun AutoLaunchCard(epoch: Int = 0) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var apps by remember(epoch) { mutableStateOf(AutoLaunch.list(ctx)) }
     var showPicker by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
 
     fun update(next: List<ManagedApp>) {
         apps = next
-        AutoLaunch.save(ctx, next)
-        KeeperService.sync(ctx.applicationContext)
+        AutoLaunchActions.save(ctx, next)
     }
 
     fun runBootNow() {
         status = "Applying whitelist & launching..."
-        scope.launch {
-            withContext(Dispatchers.IO) { AutoLaunch.runBootLaunch(ctx) }
-            status = "Whitelist applied and boot apps checked"
-        }
+        AutoLaunchActions.runNow(ctx) { status = "Whitelist applied and boot apps checked" }
     }
 
     val quickActions = LocalPmdQuickActions.current
@@ -167,7 +161,7 @@ fun AutoLaunchCard(epoch: Int = 0) {
                             onClick = {
                                 val added = ManagedApp(pkg = pkg, label = label)
                                 update(apps + added)
-                                Bg.post { AutoLaunch.whitelist(pkg) }
+                                AutoLaunchActions.whitelist(pkg)
                                 showPicker = false
                             },
                         )

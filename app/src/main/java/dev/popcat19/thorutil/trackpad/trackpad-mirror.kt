@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.trackpad
 
+import dev.popcat19.thorutil.ThemePalette
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.Notification
@@ -24,7 +25,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.popcat19.thorutil.R
 import dev.popcat19.thorutil.ayn.AynActions
-import dev.popcat19.thorutil.pmd.PmdColor
 
 // Purpose: Capture the top display with Android consent for the Absolute aim preview.
 class TrackpadMirrorConsent : ComponentActivity() {
@@ -88,7 +88,7 @@ class TrackpadMirrorService : Service() {
                 .getMediaProjection(Activity.RESULT_OK, data))
             val capture = TrackpadMirror(projection, ::stopSelf)
             mirror = capture
-            TrackpadSession.startMirrored(this, PmdColor.resolve(this), capture)
+            TrackpadSession.startMirrored(this, ThemePalette.resolve(this), capture)
         }.onFailure {
             TrackpadSession.reportError(this, "Could not start the Absolute aim mirror.")
             stopSelf()

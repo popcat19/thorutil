@@ -23,6 +23,7 @@ class ThorApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.prefs(this)
+        dev.popcat19.thorutil.pmd.PmdFieldHost.current = ThorFieldHost
         dev.popcat19.thorutil.diag.DiagLog.init(this)
         Shizuku.addBinderReceivedListenerSticky(onBinder)
         Shizuku.addBinderDeadListener(onBinderDead)

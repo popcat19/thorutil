@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.features
 
+import dev.popcat19.thorutil.settings_actions.RotationActions
+import dev.popcat19.thorutil.settings_actions.PipActions
 import androidx.compose.foundation.background
 import dev.popcat19.thorutil.*
 import dev.popcat19.thorutil.pmd.*
@@ -31,8 +33,7 @@ internal val displayFeatures = listOf(
             val next = entries[(entries.indexOf(mode) + 1) % entries.size]
             listOf(
                 PmdQuickAction(PromptGlyph.X, "→ ${next.shortLabel}") {
-                    Prefs.setRotation(context, next)
-                    services.syncKeeper(context.applicationContext)
+                    RotationActions.setMode(context, next)
                     onBumpPrefs()
                 },
             )
@@ -103,8 +104,7 @@ internal val displayFeatures = listOf(
             val next = entries[(entries.indexOf(mode) + 1) % entries.size]
             listOf(
                 PmdQuickAction(PromptGlyph.X, "→ ${next.shortLabel}") {
-                    Prefs.setPipFixMode(context, next)
-                    services.syncKeeper(context.applicationContext)
+                    PipActions.setMode(context, next)
                     onBumpPrefs()
                 },
             )

@@ -1,9 +1,8 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.settings_actions.PinActions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,20 +12,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.LocalPmdQuickActions
-import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PmdSegmentedRow
 import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.PromptGlyph
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun PinCard(epoch: Int) {
@@ -40,23 +34,15 @@ fun PinCard(epoch: Int) {
     fun commit(newManaged: Boolean, newMode: PinMode) {
         managed = newManaged
         mode = newMode
-        Prefs.setPin(ctx, newManaged, newMode)
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                if (newManaged) PinMode.apply(newMode)
-                KeeperService.sync(ctx.applicationContext)
+        PinActions.set(ctx, newManaged, newMode) {
+            scope.launch {
+                delay(300)
+                live = PinMode.current(ctx)
             }
-            delay(300)
-            live = PinMode.current(ctx)
         }
     }
 
-    fun rebindNow() {
-        scope.launch {
-            withContext(Dispatchers.IO) { PinMode.rebindIme(ctx) }
-            live = PinMode.current(ctx)
-        }
-    }
+    fun rebindNow() = PinActions.rebind(ctx) { live = PinMode.current(ctx) }
 
     val quickActions = LocalPmdQuickActions.current
     DisposableEffect(quickActions, managed, mode) {
@@ -86,8 +72,7 @@ fun PinCard(epoch: Int) {
             checked = rebindFix,
         ) {
             rebindFix = it
-            Prefs.setImeRebindFix(ctx, it)
-            KeeperService.sync(ctx.applicationContext)
+            PinActions.setAutoRebind(ctx, it)
         }
         Text("System: ${live.label}", style = MaterialTheme.typography.bodySmall)
     }

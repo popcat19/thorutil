@@ -26,4 +26,24 @@ class ImportGuardTest {
             assertEquals(emptyList<String>(), references(user, listOf("launcher", "recents")))
         }
     }
+
+    @Test fun pmdKnowsNothingAboutTheApp() {
+        val app = Regex("""^import dev\.popcat19\.thorutil\.(?!pmd\.|R$)""")
+        val leaks = File(root, "pmd").walk().filter { it.extension == "kt" }.flatMap { file ->
+            file.readLines().filter(app::containsMatchIn).map { "${file.name}: $it" }
+        }.toList()
+        assertEquals(emptyList<String>(), leaks)
+    }
+
+    @Test fun settingsCardsLeaveSideEffectsToTheirHandlers() {
+        // DSP cards are replaced by per-output profiles, and saturation serializes its own hold-to-compare.
+        val exempt = setOf("dsp-card.kt", "saturation-card.kt")
+        val effect = Regex("""\b(KeeperService\.sync|Bg\.post|Priv\.sh|(Fan|Perf)?Daemon\.(start|stop|restart|toggle)\w*)\(""")
+        val cards = root.walk().filter { it.name.endsWith("Card.kt") || it.name.endsWith("-card.kt") }
+        val closed = File("src/features/settings").walk().filter { it.extension == "kt" }
+        val leaks = (cards + closed).filter { it.name !in exempt }.flatMap { file ->
+            file.readLines().filter(effect::containsMatchIn).map { "${file.name}: ${it.trim()}" }
+        }.toList()
+        assertEquals(emptyList<String>(), leaks)
+    }
 }

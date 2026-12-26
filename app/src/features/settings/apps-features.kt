@@ -1,7 +1,7 @@
 package dev.popcat19.thorutil.features
 
-import android.content.Intent
-import android.provider.Settings
+import dev.popcat19.thorutil.settings_actions.RecentsActions
+import dev.popcat19.thorutil.settings_actions.HomeActions
 import dev.popcat19.thorutil.*
 import dev.popcat19.thorutil.launcher.LauncherCard
 import dev.popcat19.thorutil.pmd.*
@@ -26,13 +26,11 @@ internal val appsFeatures = listOf(
             val on = Prefs.launcherHome(context)
             listOf(
                 PmdQuickAction(PromptGlyph.X, if (on) "Turn off" else "Turn on") {
-                    assembly.home.set(context, !on)
+                    HomeActions.set(context, !on)
                     onBumpPrefs()
                 },
                 PmdQuickAction(PromptGlyph.Y, "Home app") {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
+                    HomeActions.chooseHomeApp(context)
                 },
             )
         },
@@ -60,13 +58,11 @@ internal val appsFeatures = listOf(
             val on = Prefs.recentsOverlay(context)
             listOf(
                 PmdQuickAction(PromptGlyph.X, if (on) "Turn off" else "Turn on") {
-                    val next = !on
-                    Prefs.setRecentsOverlay(context, next)
-                    if (!next) assembly.recents.dismiss()
+                    RecentsActions.set(context, !on)
                     onBumpPrefs()
                 },
                 PmdQuickAction(PromptGlyph.Y, "Open now") {
-                    assembly.recents.open(context)
+                    RecentsActions.open(context)
                 },
             )
         },

@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.display_chrome
 
+import dev.popcat19.thorutil.KeeperService
 import android.content.Context
 import android.os.Build
 import android.os.Handler
@@ -21,6 +22,11 @@ internal object GesturePillKeeper {
     val supported get() = Build.MODEL == "AYN Thor" && Build.VERSION.SDK_INT == 33
 
     fun requested(ctx: Context) = supported && Prefs.gesturePillHidden(ctx)
+
+    fun set(ctx: Context, on: Boolean) {
+        Prefs.setGesturePillHidden(ctx, on)
+        KeeperService.sync(ctx)
+    }
 
     fun onEvent(ctx: Context, event: FeatureEvent) {
         if (!requested(ctx)) return

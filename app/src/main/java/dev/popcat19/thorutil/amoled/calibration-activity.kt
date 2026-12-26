@@ -1,6 +1,7 @@
 // Purpose: Keep upper-panel preview controls in a separate lower display task.
 package dev.popcat19.thorutil.amoled
 
+import dev.popcat19.thorutil.ThemePalette
 import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Context
@@ -33,7 +34,6 @@ import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.ayn.AynActions
 import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
-import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +83,7 @@ class CalibrationActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             BackHandler { finishAndRemoveTask() }
-            PmdTheme(remember { PmdColor.resolve(this) }) {
+            PmdTheme(remember { ThemePalette.resolve(this) }) {
                 Surface(Modifier.fillMaxSize()) { Controls() }
             }
         }

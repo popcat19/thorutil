@@ -6,7 +6,6 @@
 - `PmdFonts.kt` Purpose: Provide Fredoka and Fira Code in Compose and native Views.
 - `PmdPrompts.kt` Purpose: Render native View actions, controller prompts, and search shell state from PMD paint.
 - `PmdQuickActions.kt` Purpose: Register settings shortcuts and render press and hold prompt chips.
-- `PmdThemeCard.kt` Purpose: Expose theme preferences and display palette samples.
 - `SettingsNav.kt` Purpose: Map settings identities and pane layouts to Stratified navigation.
 - `settings-microns.kt` Purpose: Compose numbered headings, counts and disclosure states from shared PMD atoms.
 - `settings-macros.kt` Purpose: Keep tab and column reveal in sync and limit inner focus to the open disclosure.
@@ -18,5 +17,6 @@
 - `pmd-action.kt` Purpose: Render ordinary, selected, and danger actions with the pinned PMD states.
 - `pmd-atom-contract.kt` Purpose: Resolve native atom geometry and paint against the active PMD palette.
 - `pmd-field.kt` Purpose: Paint the PMD field shell and placeholder and manage native editing.
+- `pmd-field-host.kt` Purpose: Let the app observe text fields and fix keyboard placement without PMD knowing how.
 - `slider-navigation.kt` Purpose: Keep one controller focus stop per paired slider and route its nested actions.
 - `stratified.kt` Purpose: Interpret the pinned Stratified policy for Compose, Home and native lists.

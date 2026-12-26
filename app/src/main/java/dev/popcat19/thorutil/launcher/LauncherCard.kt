@@ -1,7 +1,6 @@
 package dev.popcat19.thorutil.launcher
 
-import android.content.Intent
-import android.provider.Settings
+import dev.popcat19.thorutil.settings_actions.HomeActions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +30,7 @@ fun LauncherCard(epoch: Int) {
             checked = enabled,
         ) { on ->
             enabled = on
-            LauncherSwitch.set(ctx, on)
+            HomeActions.set(ctx, on)
         }
         if (enabled) {
             SwitchRow(
@@ -43,13 +42,7 @@ fun LauncherCard(epoch: Int) {
                 Prefs.setLauncherImeDismiss(ctx, it)
             }
             PmdActionRow {
-                PmdButton("Choose home app", onClick = {
-                    runCatching {
-                        ctx.startActivity(
-                            Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
-                })
+                PmdButton("Choose home app", onClick = { HomeActions.chooseHomeApp(ctx) })
                 PmdButton("Media access", onClick = { LauncherMedia.openListenerSettings(ctx) })
             }
             Text(

@@ -1,8 +1,6 @@
 package dev.popcat19.thorutil.ayn
 
-import android.content.ComponentName
-import android.content.Context
-import android.provider.Settings
+import dev.popcat19.thorutil.settings_actions.AynSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,38 +17,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import dev.popcat19.thorutil.Bg
 import dev.popcat19.thorutil.Prefs
-import dev.popcat19.thorutil.Priv
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdDivider
 import dev.popcat19.thorutil.pmd.controlNest
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-object AynService {
-    private const val KEY = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-
-    private fun id(ctx: Context) = ComponentName(ctx, AynKeyService::class.java).flattenToString()
-
-    private fun list(ctx: Context): List<String> =
-        (Settings.Secure.getString(ctx.contentResolver, KEY) ?: "").split(':').filter { it.isNotBlank() }
-
-    fun enabled(ctx: Context) = id(ctx) in list(ctx)
-
-    // Shell holds WRITE_SECURE_SETTINGS, so no trip through the accessibility settings page.
-    fun set(ctx: Context, on: Boolean): Boolean {
-        val me = id(ctx)
-        val next = list(ctx).filter { it != me } + if (on) listOf(me) else emptyList()
-        val v = next.joinToString(":").filter { it.isLetterOrDigit() || it in "._/:$" }
-        val cmd = if (v.isEmpty()) "settings delete secure $KEY" else "settings put secure $KEY '$v'"
-        return Priv.sh("$cmd && settings put secure accessibility_enabled 1").code == 0
-    }
-}
 
 @Composable
 fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
@@ -76,10 +50,11 @@ fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
 
     Column(verticalArrangement = Arrangement.spacedBy(PmdDimen.space0md)) {
         SwitchRow("Enable AYN button bindings", on) { want ->
-            scope.launch {
-                withContext(Dispatchers.IO) { AynService.set(ctx, want) }
-                delay(300)
-                on = AynService.enabled(ctx)
+            AynSettings.setService(ctx, want) {
+                scope.launch {
+                    delay(300)
+                    on = AynService.enabled(ctx)
+                }
             }
         }
 
@@ -139,11 +114,8 @@ fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
             checked = screenLock,
         ) {
             screenLock = it
-            Prefs.setAynScreenLock(ctx, it)
-            if (!it) {
-                locked = null
-                Bg.post { AynActions.unlock(ctx, notify = false) }
-            }
+            if (!it) locked = null
+            AynSettings.setScreenLock(ctx, it)
         }
         if (locked != null) {
             val label = if (locked == AynActions.BOTTOM) "bottom" else "top"
@@ -158,10 +130,7 @@ fun AynCard(epoch: Int = 0, uiActive: Boolean = true) {
                     modifier = Modifier.weight(1f),
                 )
                 PmdButton("Unlock", onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { AynActions.unlock(ctx, notify = true) }
-                        locked = AynActions.lockedDisplay()
-                    }
+                    AynSettings.unlock(ctx, notify = true) { locked = AynActions.lockedDisplay() }
                 })
             }
         }

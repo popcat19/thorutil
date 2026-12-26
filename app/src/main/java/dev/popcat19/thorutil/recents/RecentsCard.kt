@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil.recents
 
+import dev.popcat19.thorutil.settings_actions.RecentsActions
+import dev.popcat19.thorutil.settings_actions.OverlayAccess
 import dev.popcat19.thorutil.apps.AppTasks
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,15 +33,12 @@ import dev.popcat19.thorutil.pmd.PmdQuickAction
 import dev.popcat19.thorutil.pmd.PromptGlyph
 import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.controlNest
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var enabled by remember(epoch) { mutableStateOf(Prefs.recentsOverlay(ctx)) }
     var locked by remember(epoch) { mutableStateOf(Prefs.recentsLockedPackages(ctx).sorted()) }
     var overlay by remember { mutableStateOf(Rotation.canOverlay(ctx)) }
@@ -57,16 +55,9 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
         }
     }
 
-    fun openRecentsNow() {
-        if (!hasA11y && !overlay) {
-            scope.launch {
-                withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                overlay = Rotation.canOverlay(ctx)
-                RecentsOverlay.open(ctx)
-            }
-        } else {
-            RecentsOverlay.open(ctx)
-        }
+    fun setEnabled(on: Boolean) {
+        enabled = on
+        RecentsActions.set(ctx, on) { overlay = it }
     }
 
     val quickActions = LocalPmdQuickActions.current
@@ -75,19 +66,11 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
             SettingsCardId.RECENTS,
             listOf(
                 PmdQuickAction(PromptGlyph.X, if (enabled) "Turn off" else "Turn on") {
-                    val next = !enabled
-                    enabled = next
-                    Prefs.setRecentsOverlay(ctx, next)
-                    if (!next) {
-                        RecentsOverlay.dismiss()
-                    } else if (!hasA11y && !overlay) {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                            overlay = Rotation.canOverlay(ctx)
-                        }
-                    }
+                    setEnabled(!enabled)
                 },
-                PmdQuickAction(PromptGlyph.Y, "Open now", style = PmdButtonStyle.CTA) { openRecentsNow() },
+                PmdQuickAction(PromptGlyph.Y, "Open now", style = PmdButtonStyle.CTA) {
+                    RecentsActions.open(ctx) { overlay = it }
+                },
             ),
         )
         onDispose { quickActions?.clear(SettingsCardId.RECENTS) }
@@ -98,26 +81,10 @@ fun RecentsCard(epoch: Int, uiActive: Boolean = true) {
             title = "Custom recents overlay",
             subtitle = "Replaces stock Recents with a gamepad and touch switcher on the active screen. Respects AYN + Y screen lock. Mouse emu pauses while it is open so the pad reaches the overlay.",
             checked = enabled,
-        ) { on ->
-            enabled = on
-            Prefs.setRecentsOverlay(ctx, on)
-            if (!on) {
-                RecentsOverlay.dismiss()
-            } else if (!hasA11y && !overlay) {
-                scope.launch {
-                    withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                    overlay = Rotation.canOverlay(ctx)
-                }
-            }
-        }
+        ) { setEnabled(it) }
 
         if (enabled && !hasA11y && !overlay) {
-            PmdButton("Grant overlay", onClick = {
-                scope.launch {
-                    withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                    overlay = Rotation.canOverlay(ctx)
-                }
-            })
+            PmdButton("Grant overlay", onClick = { OverlayAccess.grant(ctx) { overlay = it } })
         }
 
         if (enabled) {

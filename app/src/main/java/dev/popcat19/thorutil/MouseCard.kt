@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.settings_actions.MouseActions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,16 +59,16 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
     }
     LaunchedEffect(uiActive) { while (uiActive) { refresh(); delay(2000) } }
 
-    fun act(block: () -> Unit) = scope.launch {
-        withContext(Dispatchers.IO) { block() }
-        delay(300)
-        refresh()
+    val refreshSoon: () -> Unit = {
+        scope.launch {
+            delay(300)
+            refresh()
+        }
     }
 
-    fun applyTuning() {
-        Prefs.setTuning(ctx, dz, ptr, scr)
-        Prefs.setMouseIdleHideSec(ctx, idleSec.roundToInt())
-        act { if (Daemon.state().running) Daemon.restart(ctx) }
+    fun applyTuning() = MouseActions.saveAndRestart(ctx, refreshSoon) {
+        Prefs.setTuning(it, dz, ptr, scr)
+        Prefs.setMouseIdleHideSec(it, idleSec.roundToInt())
     }
 
     val quickActions = LocalPmdQuickActions.current
@@ -77,11 +78,11 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             listOf(
                 if (state.running) {
                     PmdQuickAction(PromptGlyph.X, if (state.active) "Mouse off" else "Mouse on") {
-                        act { Daemon.toggle() }
+                        MouseActions.toggle(ctx, refreshSoon)
                     }
                 } else {
                     PmdQuickAction(PromptGlyph.X, "Start daemon", style = PmdButtonStyle.CTA) {
-                        act { Daemon.startManually(ctx) }
+                        MouseActions.toggle(ctx, refreshSoon)
                     }
                 },
                 PmdQuickAction(
@@ -90,7 +91,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
                     enabled = state.running,
                     style = PmdButtonStyle.DANGER,
                 ) {
-                    act { Daemon.stopManually(ctx) }
+                    MouseActions.stop(ctx, refreshSoon)
                 },
                 PmdQuickAction(
                     glyph = PromptGlyph.START,
@@ -117,13 +118,11 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
         )
         SwitchRow("Keep daemon running", onBoot) {
             onBoot = it
-            Prefs.setDaemonOnBoot(ctx, it)
-            KeeperService.sync(ctx.applicationContext)
+            MouseActions.setKeepRunning(ctx, it)
         }
         SwitchRow("Off on lockscreen", lockOff) {
             lockOff = it
-            Prefs.setLockSuspend(ctx, it)
-            KeeperService.sync(ctx.applicationContext)
+            MouseActions.setLockSuspend(ctx, it)
         }
         SwitchRow(
             title = "Rotate D-pad in portrait",
@@ -131,8 +130,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             checked = rotDpad,
         ) {
             rotDpad = it
-            Prefs.setMouseRotateDpad(ctx, it)
-            act { if (Daemon.state().running) Daemon.restart(ctx) }
+            MouseActions.saveAndRestart(ctx, refreshSoon) { app -> Prefs.setMouseRotateDpad(app, it) }
         }
         SwitchRow(
             title = "Ignore touch focus",
@@ -140,16 +138,14 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             checked = ignoreTouch,
         ) {
             ignoreTouch = it
-            Prefs.setMouseIgnoreTouchFocus(ctx, it)
-            act { if (Daemon.state().running) Daemon.restart(ctx) }
+            MouseActions.saveAndRestart(ctx, refreshSoon) { app -> Prefs.setMouseIgnoreTouchFocus(app, it) }
         }
         SwitchRow(
             title = "Convert D-pad to keyboard arrows",
             subtitle = "Send HID arrows in Mouse Emu and all Absolute aim modes. Restart Absolute aim after changing this setting.",
             checked = Prefs.mouseDpadArrows(ctx),
         ) {
-            Prefs.setMouseDpadArrows(ctx, it)
-            act { if (Daemon.state().running) Daemon.restart(ctx) }
+            MouseActions.saveAndRestart(ctx, refreshSoon) { app -> Prefs.setMouseDpadArrows(app, it) }
         }
         SwitchRow(
             title = "Allow Mouse Emu with Trackpad",
@@ -157,7 +153,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             checked = withTrackpad,
         ) {
             withTrackpad = it
-            Prefs.setMouseWithTrackpad(ctx, it)
+            MouseActions.setWithTrackpad(ctx, it)
         }
         SwitchRow(
             title = "Pass face buttons to apps",
@@ -165,8 +161,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             checked = passFaceButtons,
         ) {
             passFaceButtons = it
-            Prefs.setMousePassFaceButtons(ctx, it)
-            act { Daemon.applyButtonMapping(ctx) }
+            MouseActions.setPassFaceButtons(ctx, it, refreshSoon)
         }
         SwitchRow(
             title = "Hide cursor when idle",
@@ -174,8 +169,7 @@ fun MouseCard(epoch: Int, uiActive: Boolean = true) {
             checked = idleHide,
         ) {
             idleHide = it
-            Prefs.setMouseIdleHide(ctx, it)
-            act { if (Daemon.state().running) Daemon.restart(ctx) }
+            MouseActions.saveAndRestart(ctx, refreshSoon) { app -> Prefs.setMouseIdleHide(app, it) }
         }
         if (idleHide) {
             NumberSetting("Idle hide delay", idleSec, 1f..15f, 1f, 0, "s", inlineRail = true) { idleSec = it }

@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.settings_actions.VolumeActions
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +49,6 @@ import dev.popcat19.thorutil.pmd.SettingsCardId
 import dev.popcat19.thorutil.pmd.controlNest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -57,7 +56,6 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
     val ctx = LocalContext.current
     val p = LocalPmdPalette.current
     val cardRefocus = LocalPmdCardRefocus.current
-    val scope = rememberCoroutineScope()
 
     var appVolEnabled by remember(epoch) { mutableStateOf(Prefs.appVolumeEnabled(ctx)) }
     var multiSound by remember(epoch) { mutableStateOf(Prefs.multiSound(ctx)) }
@@ -69,8 +67,6 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
     var snapshots by remember { mutableStateOf<List<AppAudioSnapshot>>(emptyList()) }
     var audioTick by remember { mutableIntStateOf(0) }
     var showPicker by remember { mutableStateOf(false) }
-
-    fun resyncBottom() = Bg.post { VolumeLink.sync(ctx.applicationContext, force = true) }
 
     DisposableEffect(Unit) {
         val main = Handler(Looper.getMainLooper())
@@ -147,12 +143,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
                     if (overrideCount > 0) PmdBadge("$overrideCount")
                     PmdPillToggle(checked = appVolEnabled, label = "Per-app volume", onCheckedChange = { on ->
                         appVolEnabled = on
-                        Prefs.setAppVolumeEnabled(ctx, on)
-                        KeeperService.sync(ctx.applicationContext)
-                        scope.launch {
-                            withContext(Dispatchers.IO) { AppVolumeController.sync(ctx.applicationContext, force = true) }
-                            audioTick++
-                        }
+                        VolumeActions.setPerApp(ctx, on) { audioTick++ }
                     })
                 }
             },
@@ -172,9 +163,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
             checked = multiSound,
         ) { on ->
             multiSound = on
-            Prefs.setMultiSound(ctx, on)
-            KeeperService.sync(ctx.applicationContext)
-            Bg.post { AppVolumeController.setMultiSound(ctx.applicationContext, on) }
+            VolumeActions.setMultiSound(ctx, on)
         }
 
         SwitchRow(
@@ -184,7 +173,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
             enabled = appVolEnabled,
         ) { on ->
             backVolBind = on
-            Prefs.setAppVolumeBackVol(ctx, on)
+            VolumeActions.setBackCombo(ctx, on)
         }
 
         if (snapshots.isEmpty()) {
@@ -225,9 +214,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
             checked = link,
         ) {
             link = it
-            Prefs.setVolumeLink(ctx, it)
-            KeeperService.sync(ctx.applicationContext)
-            if (it) resyncBottom()
+            VolumeActions.setBottomLink(ctx, it)
         }
         NumberSetting(
             label = "Offset",
@@ -239,8 +226,7 @@ fun VolumeCard(epoch: Int = 0, uiActive: Boolean = true) {
             slider = false,
         ) {
             offset = it.toInt()
-            Prefs.setVolumeOffset(ctx, offset)
-            if (link) resyncBottom()
+            VolumeActions.setBottomOffset(ctx, offset)
         }
     }
 

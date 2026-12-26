@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.recents
 
+import dev.popcat19.thorutil.ThemePalette
 import dev.popcat19.thorutil.apps.AppActions
 import dev.popcat19.thorutil.apps.AppCatalog
 import dev.popcat19.thorutil.apps.AppEntry
@@ -1056,7 +1057,7 @@ internal object RecentsOverlay : RecentsPort {
         val dm = wctx.resources.displayMetrics
 
         appCtx = app
-        pmd = PmdColor.resolve(app)
+        pmd = ThemePalette.resolve(app)
         overlayDisplay = displayId
         activeTab = if (displayId == AynActions.BOTTOM) RecentsTab.BOTTOM else RecentsTab.TOP
         allTasks = tasks

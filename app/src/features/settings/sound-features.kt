@@ -1,8 +1,7 @@
 package dev.popcat19.thorutil.features
 
-import androidx.compose.foundation.background
+import dev.popcat19.thorutil.settings_actions.VolumeActions
 import dev.popcat19.thorutil.*
-import dev.popcat19.thorutil.audio.AppVolumeController
 import dev.popcat19.thorutil.audio.AppVolumeStore
 import dev.popcat19.thorutil.pmd.*
 
@@ -38,17 +37,11 @@ internal val soundFeatures = listOf(
             val multi = Prefs.multiSound(context)
             listOf(
                 PmdQuickAction(PromptGlyph.X, if (appVol) "Apps off" else "Apps on") {
-                    val next = !appVol
-                    Prefs.setAppVolumeEnabled(context, next)
-                    services.syncKeeper(context.applicationContext)
-                    services.background { AppVolumeController.sync(context.applicationContext, force = true) }
+                    VolumeActions.setPerApp(context, !appVol)
                     onBumpPrefs()
                 },
                 PmdQuickAction(PromptGlyph.Y, if (multi) "Multi off" else "Multi on") {
-                    val next = !multi
-                    Prefs.setMultiSound(context, next)
-                    services.syncKeeper(context.applicationContext)
-                    services.background { AppVolumeController.setMultiSound(context.applicationContext, next) }
+                    VolumeActions.setMultiSound(context, !multi)
                     onBumpPrefs()
                 },
             )

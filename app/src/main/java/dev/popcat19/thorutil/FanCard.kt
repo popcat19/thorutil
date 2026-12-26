@@ -1,5 +1,7 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.settings_actions.FanActions
+import dev.popcat19.thorutil.settings_actions.FanTuning
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -66,33 +68,21 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
         }
     }
 
-    fun apply() {
-        // Snapshot Compose state on the main thread before posting daemon restart to Bg.
-        val curve = format(points.toList())
-        val curTau = tau
-        val curHyst = hyst
-        val curUp = up
-        val curDown = down
-        val curGuardC = guardC
-        val curGuardS = guardS.toInt()
-        val curZeroBat = zeroBat
-        val curZeroOff = zeroOff
-        val curZeroOn = zeroOn
-        Prefs.setFanCurve(ctx, curve)
-        Prefs.setFanTau(ctx, curTau)
-        Prefs.setFanHyst(ctx, curHyst)
-        Prefs.setFanSlewUp(ctx, curUp)
-        Prefs.setFanSlewDown(ctx, curDown)
-        Prefs.setFanGuardC(ctx, curGuardC)
-        Prefs.setFanGuardS(ctx, curGuardS)
-        Prefs.setFanZeroBattery(ctx, curZeroBat)
-        Prefs.setFanZeroOffC(ctx, curZeroOff)
-        Prefs.setFanZeroOnC(ctx, curZeroOn)
-        val shouldRestart = Prefs.fanManaged(ctx)
-        Bg.post {
-            if (shouldRestart) FanDaemon.restart(ctx)
-        }
-    }
+    fun apply() = FanActions.save(
+        ctx,
+        FanTuning(
+            curve = format(points.toList()),
+            tau = tau,
+            hyst = hyst,
+            slewUp = up,
+            slewDown = down,
+            guardC = guardC,
+            guardS = guardS.toInt(),
+            zeroBattery = zeroBat,
+            zeroOffC = zeroOff,
+            zeroOnC = zeroOn,
+        ),
+    )
 
     fun resetDefaults() {
         points.clear(); points.addAll(parse(Prefs.FAN_CURVE_DEFAULT))
@@ -109,11 +99,7 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
 
     fun toggleManaged(next: Boolean) {
         managed = next
-        Prefs.setFanManaged(ctx, next)
-        Bg.post {
-            if (next) FanDaemon.start(ctx, forceTakeover = true) else FanDaemon.stop(ctx)
-            KeeperService.sync(ctx.applicationContext)
-        }
+        FanActions.setManaged(ctx, next)
     }
 
     val quickActions = LocalPmdQuickActions.current
@@ -183,8 +169,7 @@ fun FanCard(epoch: Int = 0, uiActive: Boolean = true) {
             checked = zeroBat,
         ) {
             zeroBat = it
-            Prefs.setFanZeroBattery(ctx, it)
-            if (Prefs.fanManaged(ctx)) Bg.post { FanDaemon.restart(ctx) }
+            FanActions.setZeroBattery(ctx, it)
         }
         if (zeroBat) {
             NumberSetting("Stop below (soak)", zeroOff, 32f..55f, 1f, 0, "°C", slider = false) {

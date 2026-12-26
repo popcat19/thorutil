@@ -1,8 +1,8 @@
 package dev.popcat19.thorutil.features
 
-import android.os.Handler
-import android.os.Looper
-import androidx.compose.foundation.background
+import dev.popcat19.thorutil.settings_actions.AynSettings
+import dev.popcat19.thorutil.settings_actions.MouseActions
+import dev.popcat19.thorutil.settings_actions.PinActions
 import dev.popcat19.thorutil.*
 import dev.popcat19.thorutil.ayn.AynCard
 import dev.popcat19.thorutil.ayn.AynService
@@ -30,10 +30,7 @@ internal val controlsFeatures = listOf(
             val on = AynService.enabled(context)
             listOf(
                 PmdQuickAction(PromptGlyph.X, if (on) "Turn off" else "Turn on") {
-                    services.background {
-                        AynService.set(context, !on)
-                        Handler(Looper.getMainLooper()).post { onBumpPrefs() }
-                    }
+                    AynSettings.setService(context, !on) { onBumpPrefs() }
                 },
             )
         },
@@ -58,12 +55,10 @@ internal val controlsFeatures = listOf(
         actions = {
             listOf(
                 PmdQuickAction(PromptGlyph.X, "Toggle") {
-                    services.background {
-                        if (Daemon.state().running) Daemon.toggle() else Daemon.startManually(context)
-                    }
+                    MouseActions.toggle(context)
                 },
                 PmdQuickAction(PromptGlyph.Y, "Stop", style = PmdButtonStyle.DANGER) {
-                    services.background { Daemon.stopManually(context) }
+                    MouseActions.stop(context)
                 },
             )
         },
@@ -90,16 +85,11 @@ internal val controlsFeatures = listOf(
             val mode = Prefs.pinMode(context)
             listOf(
                 PmdQuickAction(PromptGlyph.X, if (managed) "Pin off" else "Pin on") {
-                    val next = !managed
-                    Prefs.setPin(context, next, mode)
-                    services.background {
-                        if (next) PinMode.apply(mode)
-                        services.syncKeeper(context.applicationContext)
-                    }
+                    PinActions.set(context, !managed, mode)
                     onBumpPrefs()
                 },
                 PmdQuickAction(PromptGlyph.Y, "Rebind IME") {
-                    services.background { PinMode.rebindIme(context) }
+                    PinActions.rebind(context)
                 },
             )
         },

@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil.launcher
 
+import dev.popcat19.thorutil.ThemePalette
 import dev.popcat19.thorutil.apps.AppActions
 import dev.popcat19.thorutil.apps.AppCatalog
 import dev.popcat19.thorutil.apps.AppEntry
@@ -65,7 +66,6 @@ import dev.popcat19.thorutil.diag.DiagLog
 import dev.popcat19.thorutil.pmd.PmdAtomTokens
 import dev.popcat19.thorutil.pmd.PmdButtonArgb
 import dev.popcat19.thorutil.pmd.PmdButtonStyle
-import dev.popcat19.thorutil.pmd.PmdColor
 import dev.popcat19.thorutil.pmd.PmdDisplayScale
 import dev.popcat19.thorutil.pmd.PmdFonts
 import dev.popcat19.thorutil.pmd.PmdPalette
@@ -509,7 +509,7 @@ open class LauncherActivity : Activity() {
         super.onCreate(b)
         @Suppress("DEPRECATION")
         display = windowManager.defaultDisplay.displayId
-        pmd = PmdColor.resolve(this)
+        pmd = ThemePalette.resolve(this)
         buildLayout()
     }
 
@@ -1031,7 +1031,7 @@ open class LauncherActivity : Activity() {
     }
 
     private fun applyPmdTheme() {
-        val next = PmdColor.resolve(this)
+        val next = ThemePalette.resolve(this)
         if (themeApplied && pmd == next) return
         themeApplied = true
         pmd = next

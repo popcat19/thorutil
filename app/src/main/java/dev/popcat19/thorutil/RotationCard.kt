@@ -1,26 +1,23 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.settings_actions.RotationActions
+import dev.popcat19.thorutil.settings_actions.OverlayAccess
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdSegmentedRow
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun RotationCard(epoch: Int) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var mode by remember(epoch) { mutableStateOf(Prefs.rotation(ctx)) }
     var overlay by remember { mutableStateOf(Rotation.canOverlay(ctx)) }
     var hint by remember(epoch) { mutableStateOf(Prefs.rotationHint(ctx)) }
@@ -36,37 +33,28 @@ fun RotationCard(epoch: Int) {
             onSelect = { idx ->
                 val m = RotationMode.entries[idx]
                 mode = m
-                Prefs.setRotation(ctx, m)
-                KeeperService.sync(ctx.applicationContext)
+                RotationActions.setMode(ctx, m)
             },
         )
         SwitchRow("Rotate hint when held the other way", hint, enabled = overlay) {
             hint = it
-            Prefs.setRotationHint(ctx, it)
-            KeeperService.sync(ctx.applicationContext)
+            RotationActions.setHint(ctx, it)
         }
         SwitchRow("Bottom screen follows", bottom, enabled = overlay) {
             bottom = it
-            Prefs.setRotationBottom(ctx, it)
-            KeeperService.sync(ctx.applicationContext)
+            RotationActions.setBottomFollows(ctx, it)
         }
         SwitchRow("Force landscape on lockscreen", lockLand) {
             lockLand = it
-            Prefs.setRotationLockscreenLandscape(ctx, it)
-            KeeperService.sync(ctx.applicationContext)
+            RotationActions.setLockscreenLandscape(ctx, it)
         }
         SwitchRow("Include Reverse Portrait in tile & hint", revCycle, enabled = overlay) {
             revCycle = it
-            Prefs.setRotationReverseInCycle(ctx, it)
+            RotationActions.setReverseInCycle(ctx, it)
         }
         if (!overlay) {
             PmdActionRow {
-                PmdButton("Grant overlay", onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                        overlay = Rotation.canOverlay(ctx)
-                    }
-                })
+                PmdButton("Grant overlay", onClick = { OverlayAccess.grant(ctx) { overlay = it } })
             }
         }
     }

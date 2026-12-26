@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import dev.popcat19.thorutil.KeeperService
 import dev.popcat19.thorutil.Prefs
 import dev.popcat19.thorutil.SwitchRow
 import dev.popcat19.thorutil.pmd.PmdDimen
@@ -45,9 +44,8 @@ internal fun GesturePillCard(prefsEpoch: Int, uiActive: Boolean, onChanged: () -
             enabled = supported && !busy,
         ) { on ->
             busy = true
-            Prefs.setGesturePillHidden(ctx, on)
+            GesturePillKeeper.set(ctx, on)
             onChanged()
-            KeeperService.sync(ctx)
             scope.launch {
                 try {
                     bar = withContext(Dispatchers.IO) { GesturePill().run { if (on) hide() else bar() } }

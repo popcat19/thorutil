@@ -1,4 +1,4 @@
-package dev.popcat19.thorutil.pmd
+package dev.popcat19.thorutil
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,12 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import dev.popcat19.thorutil.NumberSetting
-import dev.popcat19.thorutil.SwitchRow
+import dev.popcat19.thorutil.pmd.*
 
+// Purpose: Expose theme preferences and display palette samples.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PmdThemeCard(
+fun ThemeCard(
     inheritM3: Boolean,
     m3Hue: Int?,
     manualHue: Int,

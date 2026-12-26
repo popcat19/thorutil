@@ -1,5 +1,6 @@
 package dev.popcat19.thorutil
 
+import dev.popcat19.thorutil.settings_actions.PipActions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -8,21 +9,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import dev.popcat19.thorutil.pmd.PmdActionRow
 import dev.popcat19.thorutil.pmd.PmdButton
 import dev.popcat19.thorutil.pmd.PmdDimen
 import dev.popcat19.thorutil.pmd.PmdSegmentedRow
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun PipCard(epoch: Int) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var mode by remember(epoch) { mutableStateOf(Prefs.pipFixMode(ctx)) }
     var overlay by remember { mutableStateOf(Rotation.canOverlay(ctx)) }
 
@@ -41,27 +37,12 @@ fun PipCard(epoch: Int) {
             onSelect = { idx ->
                 val m = PipFixMode.entries[idx]
                 mode = m
-                Prefs.setPipFixMode(ctx, m)
-                if (m == PipFixMode.OVERLAY && !overlay) {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                        overlay = Rotation.canOverlay(ctx)
-                        KeeperService.sync(ctx.applicationContext)
-                    }
-                } else {
-                    KeeperService.sync(ctx.applicationContext)
-                }
+                PipActions.setMode(ctx, m) { overlay = it }
             },
         )
         if (mode == PipFixMode.OVERLAY && !overlay) {
             PmdActionRow {
-                PmdButton("Grant overlay", onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { Rotation.grantOverlay(ctx) }
-                        overlay = Rotation.canOverlay(ctx)
-                        KeeperService.sync(ctx.applicationContext)
-                    }
-                })
+                PmdButton("Grant overlay", onClick = { PipActions.grantOverlay(ctx) { overlay = it } })
             }
         }
     }

@@ -8,7 +8,6 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import dev.popcat19.thorutil.Prefs
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.cos
@@ -137,15 +136,6 @@ object PmdColor {
         }.getOrNull() ?: runCatching {
             argbToOklchHue(dynamicDarkColorScheme(ctx).primary.toArgb())
         }.getOrNull()
-    }
-
-    // Resolves the active user-configured PMD palette (M3 seed fallback + manual hue + dark/light).
-    fun resolve(ctx: Context): PmdPalette {
-        val inheritM3 = Prefs.pmdInheritM3Hue(ctx)
-        val manualHue = Prefs.pmdHueDeg(ctx)
-        val dark = Prefs.pmdDark(ctx)
-        val seed = if (inheritM3) m3SeedHue(ctx) else null
-        return generate(seed ?: manualHue, dark = dark)
     }
 
     fun generate(hue: Int, dark: Boolean = true): PmdPalette {
